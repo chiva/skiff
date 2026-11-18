@@ -254,17 +254,36 @@ void app_heartbeat_done(skiff_app *app) {
     }
 }
 
+const char *const APP_PLATFORM_SLUGS[APP_PLATFORM_COUNT] = {
+    [APP_PLATFORM_LIBRARY] = SKIFF_APP_PLATFORM_SLUG,
+    [APP_PLATFORM_PS1] = SKIFF_APP_PS1_PLATFORM_SLUG,
+};
+
+const skiff_installer *app_installer_for(const skiff_app *app, uint64_t platform_id) {
+    for (int i = 0; i < APP_PLATFORM_COUNT; i++) {
+        if (app->platforms[i].id != 0 && app->platforms[i].id == platform_id) {
+            return skiff_install_find_installer(APP_PLATFORM_SLUGS[i]);
+        }
+    }
+    return NULL;
+}
+
 void app_platform_done(skiff_app *app) {
     skiff_err err = app->call.err;
-    app->platform = app->call.platform;
-    skiff_log_write(app->log, SKIFF_LOG_INFO, SKIFF_APP_LOG_TAG, "platform %s: %s (%d)",
-                    SKIFF_APP_PLATFORM_SLUG, skiff_err_name(err), (int)err);
-    if (err != SKIFF_OK && err != SKIFF_ERR_ROMM_NOT_FOUND) {
+    memcpy(app->platforms, app->call.platforms, sizeof app->platforms);
+    app->platform = app->platforms[APP_PLATFORM_LIBRARY];
+    skiff_log_write(app->log, SKIFF_LOG_INFO, SKIFF_APP_LOG_TAG,
+                    "platforms: %s (%d), " SKIFF_APP_PLATFORM_SLUG
+                    " %llu, " SKIFF_APP_PS1_PLATFORM_SLUG " %llu",
+                    skiff_err_name(err), (int)err,
+                    (unsigned long long)app->platforms[APP_PLATFORM_LIBRARY].id,
+                    (unsigned long long)app->platforms[APP_PLATFORM_PS1].id);
+    if (err != SKIFF_OK) {
         connect_failed(app, err);
         return;
     }
     /* No PSP platform in RomM: the library is empty, which is not an error. */
-    app->has_platform = err == SKIFF_OK;
+    app->has_platform = app->platform.id != 0;
     app->connect = CONNECT_DONE;
     err = app_start_worker(app);
     if (err != SKIFF_OK) {

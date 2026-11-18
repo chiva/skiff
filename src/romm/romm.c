@@ -1027,28 +1027,44 @@ static const cJSON *find_by_slug(const cJSON *platforms, const char *slug) {
     return NULL;
 }
 
-skiff_err skiff_romm_find_platform(skiff_romm_client *client, const char *slug,
-                                   skiff_romm_platform *out) {
-    if (out != NULL) {
-        memset(out, 0, sizeof *out);
+skiff_err skiff_romm_find_platforms(skiff_romm_client *client, const char *const *slugs,
+                                    size_t count, skiff_romm_platform *out) {
+    if (out != NULL && count > 0) {
+        memset(out, 0, count * sizeof *out);
     }
-    if (!client_ready(client) || slug == NULL || slug[0] == '\0' || out == NULL) {
+    if (!client_ready(client) || slugs == NULL || count == 0 || out == NULL) {
         return SKIFF_ERR_INVALID_ARG;
+    }
+    for (size_t i = 0; i < count; i++) {
+        if (slugs[i] == NULL || slugs[i][0] == '\0') {
+            return SKIFF_ERR_INVALID_ARG;
+        }
     }
     cJSON *root = NULL;
     skiff_err err = get_json(client, PATH_PLATFORMS, 1, &root);
-    if (err == SKIFF_OK) {
-        const cJSON *match = find_by_slug(root, slug);
-        err = !cJSON_IsArray(root)         ? SKIFF_ERR_ROMM_BAD_RESPONSE
-              : match == NULL              ? SKIFF_ERR_ROMM_NOT_FOUND
-              : parse_platform(match, out) ? SKIFF_OK
-                                           : SKIFF_ERR_ROMM_BAD_RESPONSE;
+    if (err == SKIFF_OK && !cJSON_IsArray(root)) {
+        err = SKIFF_ERR_ROMM_BAD_RESPONSE;
+    }
+    for (size_t i = 0; err == SKIFF_OK && i < count; i++) {
+        const cJSON *match = find_by_slug(root, slugs[i]);
+        if (match != NULL && (!parse_platform(match, &out[i]) || out[i].id == 0)) {
+            err = SKIFF_ERR_ROMM_BAD_RESPONSE;
+        }
     }
     cJSON_Delete(root);
     if (err != SKIFF_OK) {
-        memset(out, 0, sizeof *out);
+        memset(out, 0, count * sizeof *out);
     }
     return err;
+}
+
+skiff_err skiff_romm_find_platform(skiff_romm_client *client, const char *slug,
+                                   skiff_romm_platform *out) {
+    if (out == NULL) {
+        return SKIFF_ERR_INVALID_ARG;
+    }
+    const skiff_err err = skiff_romm_find_platforms(client, &slug, 1, out);
+    return err == SKIFF_OK && out->id == 0 ? SKIFF_ERR_ROMM_NOT_FOUND : err;
 }
 
 skiff_err skiff_romm_list_roms(skiff_romm_client *client, const skiff_romm_list_query *query,

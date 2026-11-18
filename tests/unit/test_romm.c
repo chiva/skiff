@@ -279,6 +279,44 @@ static void test_a_missing_platform_is_not_found(void) {
     TEST_ASSERT_EQUAL_UINT64(0, platform.id);
 }
 
+static void test_several_platforms_are_found_with_one_request(void) {
+    serve_raw("/api/platforms",
+              JSON_OK "[{\"id\":3,\"slug\":\"psx\",\"display_name\":\"PlayStation\","
+                      "\"rom_count\":4},{\"id\":1,\"slug\":\"psp\",\"rom_count\":2}]");
+    static const char *const SLUGS[] = {"psp", "ps2", "psx"};
+    skiff_romm_platform platforms[3];
+    memset(platforms, 0xAB, sizeof platforms);
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_romm_find_platforms(&client, SLUGS, 3, platforms));
+    TEST_ASSERT_EQUAL_size_t(1, fake.log_count);
+    TEST_ASSERT_EQUAL_UINT64(1, platforms[0].id);
+    TEST_PRINTF("one RomM does not have: zeroed, and no error");
+    TEST_ASSERT_EQUAL_UINT64(0, platforms[1].id);
+    TEST_ASSERT_EQUAL_STRING("", platforms[1].slug);
+    TEST_ASSERT_EQUAL_UINT64(3, platforms[2].id);
+    TEST_ASSERT_EQUAL_STRING("PlayStation", platforms[2].name);
+    TEST_ASSERT_EQUAL_UINT64(4, platforms[2].rom_count);
+
+    TEST_PRINTF("bad arguments");
+    TEST_ASSERT_EQUAL_INT(SKIFF_ERR_INVALID_ARG,
+                          skiff_romm_find_platforms(&client, NULL, 3, platforms));
+    TEST_ASSERT_EQUAL_INT(SKIFF_ERR_INVALID_ARG,
+                          skiff_romm_find_platforms(&client, SLUGS, 0, platforms));
+    TEST_ASSERT_EQUAL_INT(SKIFF_ERR_INVALID_ARG,
+                          skiff_romm_find_platforms(&client, SLUGS, 3, NULL));
+    static const char *const WITH_EMPTY[] = {"psp", ""};
+    TEST_ASSERT_EQUAL_INT(SKIFF_ERR_INVALID_ARG,
+                          skiff_romm_find_platforms(&client, WITH_EMPTY, 2, platforms));
+    TEST_ASSERT_EQUAL_UINT64(0, platforms[0].id);
+}
+
+static void test_a_platform_with_the_id_of_none_is_a_bad_response(void) {
+    serve_raw("/api/platforms", JSON_OK "[{\"id\":0,\"slug\":\"psp\",\"rom_count\":2}]");
+    static const char *const SLUGS[] = {"psp", "psx"};
+    skiff_romm_platform platforms[2];
+    TEST_ASSERT_EQUAL_INT(SKIFF_ERR_ROMM_BAD_RESPONSE,
+                          skiff_romm_find_platforms(&client, SLUGS, 2, platforms));
+}
+
 static void test_a_rejected_token_is_a_romm_refusal(void) {
     serve_fixture("/api/platforms", "romm/roms-unauthorized.http");
     skiff_romm_platform platform;
@@ -2385,6 +2423,8 @@ int main(void) {
     RUN_TEST(test_a_heartbeat_without_a_version_is_a_bad_response);
     RUN_TEST(test_the_psp_platform_is_found_with_the_token);
     RUN_TEST(test_a_missing_platform_is_not_found);
+    RUN_TEST(test_several_platforms_are_found_with_one_request);
+    RUN_TEST(test_a_platform_with_the_id_of_none_is_a_bad_response);
     RUN_TEST(test_a_rejected_token_is_a_romm_refusal);
     RUN_TEST(test_a_platform_list_that_is_not_an_array_is_a_bad_response);
     RUN_TEST(test_a_psp_platform_with_a_bad_field_is_a_bad_response);

@@ -90,9 +90,16 @@ static size_t make_iso(void) {
 #define PBP_OFFSET_AT(segment) ((size_t)8 + 4 * (size_t)(segment))
 #define PBP_SFO_VALUE_AT (PBP_SFO_AT + 48)
 
+/* text's characters at at, without a terminator. */
+static void put_text(unsigned char *at, const char *text) {
+    for (size_t i = 0; text[i] != '\0'; i++) {
+        at[i] = (unsigned char)text[i];
+    }
+}
+
 static size_t make_pbp(const char *category, const char *psar_start) {
     memset(image, 0, sizeof image);
-    memcpy(image, "\0PBP", 4);
+    put_text(image + 1, "PBP");
     put_u32(image + 4, 0x00010000U);
     put_u32(image + PBP_OFFSET_AT(0), (uint32_t)PBP_SFO_AT);
     for (int segment = 1; segment <= 6; segment++) {
@@ -100,7 +107,7 @@ static size_t make_pbp(const char *category, const char *psar_start) {
     }
     put_u32(image + PBP_OFFSET_AT(7), (uint32_t)PBP_PSAR_AT);
     unsigned char *sfo = image + PBP_SFO_AT;
-    memcpy(sfo, "\0PSF", 4);
+    put_text(sfo + 1, "PSF");
     put_u32(sfo + 4, 0x00000101U);
     put_u32(sfo + 8, 36);
     put_u32(sfo + 12, 48);
@@ -110,9 +117,9 @@ static size_t make_pbp(const char *category, const char *psar_start) {
     sfo[23] = 0x02;
     put_u32(sfo + 24, 3);
     put_u32(sfo + 28, 4);
-    memcpy(sfo + 36, "CATEGORY", 8);
-    memcpy(sfo + 48, category, 2);
-    memcpy(image + PBP_PSAR_AT, psar_start, strlen(psar_start));
+    put_text(sfo + 36, "CATEGORY");
+    put_text(sfo + 48, category);
+    put_text(image + PBP_PSAR_AT, psar_start);
     return PBP_BYTES;
 }
 
@@ -266,7 +273,7 @@ static void test_a_pbp_whose_segments_do_not_fit_is_refused(void) {
         TEST_ASSERT_EQUAL_INT(SKIFF_ERR_ROMM_CONVERTED_DAMAGED, check(size, SKIFF_ROMM_FORMAT_PBP));
     }
     TEST_PRINTF("a PARAM.SFO over the size the check reads");
-    size_t size = make_pbp("ME", "PSISOIMG0000");
+    (void)make_pbp("ME", "PSISOIMG0000");
     for (int segment = 1; segment <= 7; segment++) {
         put_u32(image + PBP_OFFSET_AT(segment),
                 (uint32_t)(PBP_SFO_AT + SKIFF_DISC_IMAGE_PBP_SFO_MAX + 1));
@@ -275,7 +282,7 @@ static void test_a_pbp_whose_segments_do_not_fit_is_refused(void) {
         SKIFF_ERR_ROMM_CONVERTED_DAMAGED,
         check(PBP_SFO_AT + SKIFF_DISC_IMAGE_PBP_SFO_MAX + 64, SKIFF_ROMM_FORMAT_PBP));
     TEST_PRINTF("cut inside the header, and cut before its stated size");
-    size = make_pbp("ME", "PSISOIMG0000");
+    const size_t size = make_pbp("ME", "PSISOIMG0000");
     TEST_ASSERT_EQUAL_INT(SKIFF_ERR_ROMM_CONVERTED_DAMAGED,
                           check(PBP_HEADER_BYTES - 1, SKIFF_ROMM_FORMAT_PBP));
     write_image(PBP_PSAR_AT + 4);

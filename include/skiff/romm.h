@@ -393,6 +393,12 @@ skiff_err skiff_romm_heartbeat(skiff_romm_client *client, skiff_romm_server *out
 skiff_err skiff_romm_find_platform(skiff_romm_client *client, const char *slug,
                                    skiff_romm_platform *out);
 
+/* GET /api/platforms, once for count slugs: out[i] is the platform whose slug is slugs[i], zeroed
+ * (an id of 0, which RomM gives no platform) when RomM has none. SKIFF_ERR_INVALID_ARG for a NULL
+ * argument, an empty slug or no slugs; out is zeroed on any error. */
+skiff_err skiff_romm_find_platforms(skiff_romm_client *client, const char *const *slugs,
+                                    size_t count, skiff_romm_platform *out);
+
 /*
  * GET /api/roms: up to limit (1 to SKIFF_ROMM_PAGE_SIZE) ROMs of query's platform and filter from
  * offset, ordered by name, without the per-library extras RomM adds by default (and with each ROM's

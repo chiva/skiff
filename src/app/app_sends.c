@@ -357,7 +357,8 @@ static void refuse(const skiff_app *app, app_send *send) {
     } else if (rom->file.size > SKIFF_STORAGE_MAX_FILE_BYTES) {
         fail_error(app, send, "too large", SKIFF_ERR_STORAGE_FILE_TOO_LARGE);
     } else {
-        const skiff_install_support support = skiff_install_check(app->installer, rom, &rom->file);
+        const skiff_install_support support =
+            skiff_install_check(app_installer_for(app, rom->platform_id), rom, &rom->file);
         fail_text(app, send,
                   support == SKIFF_INSTALL_UNUSABLE_NAME ? "unusable name" : "not a disc image",
                   app_install_support_text(support));
@@ -383,12 +384,12 @@ static size_t game_of(const app_batch *batch, uint64_t rom_id) {
     return game;
 }
 
-/* A send whose game RomM described: a PSP game of one file, then Download all's rules. */
+/* A send whose game RomM described: a PSP or PS1 game of one file, then Download all's rules. */
 static void sort_game(skiff_app *app, app_sends_round *round, app_send *send) {
     const skiff_romm_rom_summary *rom = &send->rom;
     /* RomM sends any platform's games but Windows ones to any device. */
-    if (!app->has_platform || rom->platform_id != app->platform.id) {
-        fail_error(app, send, "not a PSP game", SKIFF_ERR_ROMM_SEND_NOT_PSP);
+    if (app_installer_for(app, rom->platform_id) == NULL) {
+        fail_error(app, send, "not a platform Skiff installs", SKIFF_ERR_ROMM_SEND_NOT_PSP);
         return;
     }
     /* RomM sends a game's update and DLC files with it, and Skiff installs one file. */

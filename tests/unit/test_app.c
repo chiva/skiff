@@ -6978,6 +6978,53 @@ static void test_a_game_sent_from_romm_is_added_right_after_connecting(void) {
     TEST_ASSERT_NULL(strstr(log_text, TOKEN));
 }
 
+/* A RomM with a PS1 platform beside the PSP one, which converts downloads and takes sends. */
+#define PS1_PLATFORM 7U
+static void open_sends_library_with_ps1(void) {
+    write_sends_config(SENDS_SCOPES, "");
+    serve_raw("/api/heartbeat",
+              JSON_OK "{\"SYSTEM\":{\"VERSION\":\"" SAVES_ROMM "\"},\"DEVICE_INSTALL\":{"
+                      "\"ENABLED\":true},\"CONVERTO\":{\"ENABLED\":true}}");
+    serve_raw("/api/platforms",
+              JSON_OK "[{\"id\":1,\"slug\":\"psp\",\"display_name\":\"PlayStation Portable\","
+                      "\"rom_count\":3},{\"id\":7,\"slug\":\"psx\",\"display_name\":"
+                      "\"PlayStation\",\"rom_count\":2}]");
+    serve_page(0, 3, 3);
+    create_app();
+    run_until(SKIFF_APP_SCREEN_LIBRARY);
+}
+
+static void test_a_ps1_game_sent_from_romm_gets_a_folder_in_psp_game(void) {
+    serve_register(1);
+    const unsigned roms[] = {61, 62, 63};
+    serve_claim(roms, NULL, 3)->max_uses = 1;
+    serve_empty_claim();
+    TEST_PRINTF("61 a disc stored as CHD; 62 an EBOOT as stored; 63 a cue sheet, which is not one "
+                "file's worth of game");
+    serve_sent_rom(61, PS1_PLATFORM, "Sent 61 (USA).chd", BODY_BYTES, 1);
+    serve_sent_rom(62, PS1_PLATFORM, "Sent 62.pbp", BODY_BYTES, 1);
+    serve_sent_rom(63, PS1_PLATFORM, "Sent 63.cue", BODY_BYTES, 1);
+    serve_report(1, "done");
+    serve_report(2, "done");
+    open_sends_library_with_ps1();
+    assert_reported(1, "done", NULL);
+    assert_reported(2, "done", NULL);
+    assert_reported(3, "failed", english(SKIFF_TEXT_INSTALL_UNKNOWN_EXTENSION));
+
+    skiff_job jobs[SKIFF_JOBS_MAX];
+    TEST_ASSERT_EQUAL_size_t(2, list_jobs(jobs));
+    TEST_PRINTF("the disc is asked for as an EBOOT, the EBOOT as RomM stores it");
+    assert_job_target(&jobs[0], 61, "PSP/GAME/Sent 61 (USA)/EBOOT.PBP");
+    TEST_ASSERT_EQUAL_INT(SKIFF_ROMM_FORMAT_PBP, jobs[0].format);
+    TEST_ASSERT_EQUAL_INT(1, jobs[0].own_folder);
+    assert_job_target(&jobs[1], 62, "PSP/GAME/Sent 62/EBOOT.PBP");
+    TEST_ASSERT_EQUAL_INT(SKIFF_ROMM_FORMAT_STORED, jobs[1].format);
+    TEST_ASSERT_EQUAL_INT(1, jobs[1].own_folder);
+    TEST_ASSERT_EQUAL_STRING("From RomM: 2 added, 1 not added (see RomM)", view()->status);
+    TEST_PRINTF("the library still lists the PSP's games");
+    TEST_ASSERT_EQUAL_INT(SKIFF_APP_SCREEN_LIBRARY, view()->screen);
+}
+
 static void test_claims_repeat_every_interval_and_empty_ones_leave_no_trace(void) {
     serve_register(1);
     serve_empty_claim();
@@ -7251,7 +7298,7 @@ static void test_sends_romm_cannot_describe_or_skiff_cannot_install_are_refused_
     assert_reported(1, "failed", "RomM could not find that item [202]");
     assert_reported(2, "failed", "Your RomM user is not allowed to do this [201]");
     assert_reported(3, "failed", "RomM sent a response Skiff does not understand [204]");
-    assert_reported(4, "failed", "That game is not a PSP game [219]");
+    assert_reported(4, "failed", "Skiff can't install games of that platform [219]");
     assert_reported(5, "failed", english(SKIFF_TEXT_INSTALL_MULTIPLE_FILES));
     assert_reported(6, "failed", english(SKIFF_TEXT_INSTALL_UNKNOWN_EXTENSION));
     assert_reported(7, "failed", english(SKIFF_TEXT_NAME_UNSUPPORTED));
@@ -7265,7 +7312,7 @@ static void test_sends_romm_cannot_describe_or_skiff_cannot_install_are_refused_
     TEST_ASSERT_EQUAL_STRING("From RomM: 0 added, 10 not added (see RomM)", view()->status);
     static char log_text[SENDS_LOG_MAX];
     read_log(log_text, sizeof log_text);
-    TEST_ASSERT_NOT_NULL(strstr(log_text, "rom 44 -> failed (not a PSP game: "
+    TEST_ASSERT_NOT_NULL(strstr(log_text, "rom 44 -> failed (not a platform Skiff installs: "
                                           "SKIFF_ERR_ROMM_SEND_NOT_PSP); report: "
                                           "SKIFF_ERR_ROMM_NOT_FOUND"));
     TEST_PRINTF("claims go on as before");
@@ -7644,7 +7691,7 @@ static void test_a_refusal_is_said_in_the_psps_language(void) {
     const skiff_app_env env = make_env();
     TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_app_create(&config, &env, &app));
     run_until(SKIFF_APP_SCREEN_LIBRARY);
-    assert_reported(1, "failed", "Ese juego no es de PSP [219]");
+    assert_reported(1, "failed", "Skiff no puede instalar juegos de esa plataforma [219]");
     TEST_ASSERT_EQUAL_STRING("Desde RomM: 0 añadidos, 1 no añadidos (mira RomM)", view()->status);
 }
 
@@ -7817,6 +7864,7 @@ int main(void) {
     RUN_TEST(test_the_choice_fits_in_spanish);
     RUN_TEST(test_a_rom_read_twice_across_shifted_pages_is_one_game);
     RUN_TEST(test_a_game_sent_from_romm_is_added_right_after_connecting);
+    RUN_TEST(test_a_ps1_game_sent_from_romm_gets_a_folder_in_psp_game);
     RUN_TEST(test_claims_repeat_every_interval_and_empty_ones_leave_no_trace);
     RUN_TEST(test_sends_wait_for_pages_download_all_dialogs_server_changes_and_pairing);
     RUN_TEST(test_a_lost_connection_pauses_claims_until_the_wifi_is_joined_again);

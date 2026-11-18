@@ -490,6 +490,7 @@ skiff_err app_reset_server(skiff_app *app) {
     app_drop_client(app);
     app->has_server = 0;
     app->has_platform = 0;
+    memset(app->platforms, 0, sizeof app->platforms);
     app->total_known = 0;
     app->has_rom = 0;
     /* A cover of the old server's: a ROM of the new one may have the same id. */

@@ -809,6 +809,81 @@ enum {
     SELFTEST_CSO_BYTES = SELFTEST_CSO_DATA_AT + 2048,
 };
 
+/* A PS1 EBOOT's skeleton, as the check of a converted one reads it: the PBP header, a PARAM.SFO
+ * with CATEGORY "ME" alone, an empty DATA.PSP and a DATA.PSAR that starts as one disc. */
+enum {
+    SELFTEST_PBP_HEADER = 40,
+    SELFTEST_PBP_SFO = 52,
+    SELFTEST_PBP_PSAR_AT = SELFTEST_PBP_HEADER + SELFTEST_PBP_SFO,
+    SELFTEST_PBP_BYTES = SELFTEST_PBP_PSAR_AT + 16,
+    SELFTEST_PBP_SEGMENTS = 8,
+    SELFTEST_PBP_CATEGORY_AT = SELFTEST_PBP_HEADER + 48,
+};
+
+static const unsigned char SELFTEST_PBP_MAGIC[] = {0x00, 'P', 'B', 'P'};
+static const unsigned char SELFTEST_SFO_MAGIC[] = {0x00, 'P', 'S', 'F'};
+static const unsigned char SELFTEST_SFO_KEY[] = {'C', 'A', 'T', 'E', 'G', 'O', 'R', 'Y'};
+static const unsigned char SELFTEST_PSAR_START[] = {'P', 'S', 'I', 'S', 'O', 'I',
+                                                    'M', 'G', '0', '0', '0', '0'};
+
+static void selftest_put_u32(unsigned char *at, uint32_t value) {
+    for (size_t i = 0; i < sizeof value; i++) {
+        at[i] = (unsigned char)(value >> (8U * i));
+    }
+}
+
+/* The PARAM.SFO's CATEGORY: two letters, "ME" for a PS1 game. */
+static void selftest_set_category(unsigned char *pbp, char first, char second) {
+    pbp[SELFTEST_PBP_CATEGORY_AT] = (unsigned char)first;
+    pbp[SELFTEST_PBP_CATEGORY_AT + 1] = (unsigned char)second;
+}
+
+static void selftest_make_pbp(unsigned char *pbp) {
+    memset(pbp, 0, SELFTEST_PBP_BYTES);
+    memcpy(pbp, SELFTEST_PBP_MAGIC, sizeof SELFTEST_PBP_MAGIC);
+    selftest_put_u32(pbp + 4, 0x00010000U);
+    selftest_put_u32(pbp + 8, SELFTEST_PBP_HEADER);
+    for (size_t segment = 1; segment < SELFTEST_PBP_SEGMENTS; segment++) {
+        selftest_put_u32(pbp + 8 + 4 * segment, SELFTEST_PBP_PSAR_AT);
+    }
+    unsigned char *sfo = pbp + SELFTEST_PBP_HEADER;
+    memcpy(sfo, SELFTEST_SFO_MAGIC, sizeof SELFTEST_SFO_MAGIC);
+    selftest_put_u32(sfo + 4, SKIFF_SFO_VERSION_1_1);
+    selftest_put_u32(sfo + 8, SKIFF_SFO_HEADER_BYTES + SKIFF_SFO_INDEX_ENTRY_BYTES);
+    selftest_put_u32(sfo + 12, 48);
+    selftest_put_u32(sfo + 16, 1);
+    sfo[22] = (unsigned char)(SKIFF_SFO_FORMAT_TEXT & 0xFF);
+    sfo[23] = (unsigned char)(SKIFF_SFO_FORMAT_TEXT >> 8);
+    selftest_put_u32(sfo + 24, 3);
+    selftest_put_u32(sfo + 28, 4);
+    memcpy(sfo + 36, SELFTEST_SFO_KEY, sizeof SELFTEST_SFO_KEY);
+    selftest_set_category(pbp, 'M', 'E');
+    memcpy(pbp + SELFTEST_PBP_PSAR_AT, SELFTEST_PSAR_START, sizeof SELFTEST_PSAR_START);
+}
+
+/* A whole PS1 EBOOT passes at path, and one that says it is a PSP game does not. */
+static const char *check_ps1_eboot(const char *path) {
+    static unsigned char pbp[SELFTEST_PBP_BYTES];
+    selftest_make_pbp(pbp);
+    skiff_err err = skiff_storage_replace_whole(run_env->storage, path, pbp, sizeof pbp);
+    if (err != SKIFF_OK) {
+        return storage_failure("could not write the scratch EBOOT", err);
+    }
+    err = skiff_disc_image_check(run_env->storage, path, sizeof pbp, SKIFF_ROMM_FORMAT_PBP);
+    if (err != SKIFF_OK) {
+        return storage_failure("a whole PS1 EBOOT did not pass", err);
+    }
+    selftest_set_category(pbp, 'E', 'G');
+    err = skiff_storage_replace_whole(run_env->storage, path, pbp, sizeof pbp);
+    if (err != SKIFF_OK) {
+        return storage_failure("could not write the scratch EBOOT again", err);
+    }
+    return skiff_disc_image_check(run_env->storage, path, sizeof pbp, SKIFF_ROMM_FORMAT_PBP) ==
+                   SKIFF_ERR_ROMM_CONVERTED_DAMAGED
+               ? NULL
+               : "a PSP game's EBOOT passed as a PS1 one";
+}
+
 static const char *check_disc_image(void) {
     if (run_env == NULL || run_env->storage == NULL || run_env->roots == NULL) {
         return "no storage to check";
@@ -866,6 +941,9 @@ static const char *check_disc_image(void) {
                skiff_disc_image_check(run_env->storage, path, sizeof cso, SKIFF_ROMM_FORMAT_ISO) !=
                    SKIFF_ERR_ROMM_CONVERTED_DAMAGED) {
         failure = "a cut CSO, or a CSO taken for an ISO, passed";
+    }
+    if (failure == NULL) {
+        failure = check_ps1_eboot(path);
     }
     err = skiff_storage_remove(run_env->storage, path);
     if (err != SKIFF_OK && failure == NULL) {

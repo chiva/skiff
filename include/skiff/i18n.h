@@ -103,6 +103,10 @@ typedef enum skiff_language {
     X(SKIFF_TEXT_LIBRARY_LOADING, 0, "Loading...", "Cargando...")                                  \
     X(SKIFF_TEXT_LIBRARY_EMPTY, 0, "There are no PSP games in this RomM library",                  \
       "No hay juegos de PSP en esta biblioteca de RomM")                                           \
+    X(SKIFF_TEXT_LIBRARY_EMPTY_PS1, 0, "There are no PS1 games in this RomM library",              \
+      "No hay juegos de PS1 en esta biblioteca de RomM")                                           \
+    /* A list's title when RomM has PSP and PS1 games: the list, then the platform listed. */      \
+    X(SKIFF_TEXT_TITLE_ON_PLATFORM, 2, "{1} ({2})", "{1} ({2})")                                   \
     X(SKIFF_TEXT_LIBRARY_COUNT, 1, "{1} games", "{1} juegos")                                      \
     X(SKIFF_TEXT_FAVOURITES_EMPTY, 0,                                                              \
       "No favourites yet. Mark games as favourites in RomM, then come back.",                      \
@@ -120,6 +124,8 @@ typedef enum skiff_language {
       "Vincula de nuevo para ver tus colecciones, y permítelas al aprobar esta PSP en RomM.")      \
     X(SKIFF_TEXT_COLLECTION_EMPTY, 0, "There are no PSP games in this collection",                 \
       "No hay juegos de PSP en esta colección")                                                    \
+    X(SKIFF_TEXT_COLLECTION_EMPTY_PS1, 0, "There are no PS1 games in this collection",             \
+      "No hay juegos de PS1 en esta colección")                                                    \
     X(SKIFF_TEXT_COLLECTION_UNNAMED, 0, "Untitled collection", "Colección sin nombre")             \
     /* "Download all" (the favourites, or an open collection). */                                  \
     X(SKIFF_TEXT_DOWNLOAD_ALL, 0, "Download all", "Descargar todo")                                \
@@ -168,6 +174,9 @@ typedef enum skiff_language {
       "Skiff can't install this file: PSP games must be .iso, .cso or .zso files",                 \
       "Skiff no puede instalar este archivo: los juegos de PSP deben ser archivos .iso, .cso o "   \
       ".zso")                                                                                      \
+    X(SKIFF_TEXT_INSTALL_UNKNOWN_EXTENSION_PS1, 0,                                                 \
+      "Skiff can't install this file: PS1 games must be .pbp or .chd files",                       \
+      "Skiff no puede instalar este archivo: los juegos de PS1 deben ser archivos .pbp o .chd")    \
     X(SKIFF_TEXT_INSTALL_NO_CONVERSION, 0,                                                         \
       "This RomM doesn't convert this file for the PSP; its admin can turn on download "           \
       "conversion",                                                                                \

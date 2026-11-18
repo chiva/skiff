@@ -7009,7 +7009,7 @@ static void test_a_ps1_game_sent_from_romm_gets_a_folder_in_psp_game(void) {
     open_sends_library_with_ps1();
     assert_reported(1, "done", NULL);
     assert_reported(2, "done", NULL);
-    assert_reported(3, "failed", english(SKIFF_TEXT_INSTALL_UNKNOWN_EXTENSION));
+    assert_reported(3, "failed", english(SKIFF_TEXT_INSTALL_UNKNOWN_EXTENSION_PS1));
 
     skiff_job jobs[SKIFF_JOBS_MAX];
     TEST_ASSERT_EQUAL_size_t(2, list_jobs(jobs));
@@ -7023,6 +7023,90 @@ static void test_a_ps1_game_sent_from_romm_gets_a_folder_in_psp_game(void) {
     TEST_ASSERT_EQUAL_STRING("From RomM: 2 added, 1 not added (see RomM)", view()->status);
     TEST_PRINTF("the library still lists the PSP's games");
     TEST_ASSERT_EQUAL_INT(SKIFF_APP_SCREEN_LIBRARY, view()->screen);
+}
+
+#define PS1_PAGE_PATH "/api/roms?platform_ids=7&limit=25&offset=0" LIST_QUERY
+/* RomM's PS1 games: 71 a disc stored as CHD, 72 a cue sheet. */
+static void serve_ps1_page(void) {
+    char raw[1024];
+    snprintf(raw, sizeof raw,
+             JSON_OK "{\"items\":[{\"id\":71,\"platform_id\":7,\"name\":\"Disc 71\",\"fs_name\":"
+                     "\"Disc 71 (USA).chd\",\"fs_size_bytes\":%u,\"crc_hash\":\"%08x\"},"
+                     "{\"id\":72,\"platform_id\":7,\"name\":\"Disc 72\",\"fs_name\":"
+                     "\"Disc 72.cue\",\"fs_size_bytes\":%u,\"crc_hash\":\"%08x\"}],"
+                     "\"total\":2,\"limit\":25,\"offset\":0}",
+             BODY_BYTES, (unsigned)body_crc, BODY_BYTES, (unsigned)body_crc);
+    serve_raw(PS1_PAGE_PATH, raw);
+}
+
+static void test_the_dpad_switches_the_library_between_psp_and_ps1_games(void) {
+    serve_register(1);
+    serve_empty_claim();
+    serve_ps1_page();
+    open_sends_library_with_ps1();
+    TEST_PRINTF("RomM has both platforms: the title says which is listed, PSP first");
+    TEST_ASSERT_EQUAL_STRING("Library (PSP)", view()->title);
+    TEST_ASSERT_TRUE(shows("Game 1"));
+    TEST_PRINTF("left of PSP there is nothing");
+    frame(SKIFF_UI_ACTION_LEFT);
+    run_until(SKIFF_APP_SCREEN_LIBRARY);
+    TEST_ASSERT_EQUAL_STRING("Library (PSP)", view()->title);
+    TEST_ASSERT_EQUAL_size_t(0, requests_to(PS1_PAGE_PATH));
+
+    TEST_PRINTF("right: the PS1 games, from their first page");
+    frame(SKIFF_UI_ACTION_DOWN);
+    frame(SKIFF_UI_ACTION_RIGHT);
+    run_until(SKIFF_APP_SCREEN_LIBRARY);
+    wait_ms(200);
+    finish_call();
+    TEST_ASSERT_EQUAL_STRING("Library (PS1)", view()->title);
+    TEST_ASSERT_TRUE(shows("Disc 71"));
+    TEST_ASSERT_FALSE(shows("Game 1"));
+    TEST_ASSERT_EQUAL_size_t(0, view()->list.selected);
+    TEST_PRINTF("a button held there asks for nothing more");
+    frame(SKIFF_UI_ACTION_RIGHT);
+    frame(SKIFF_UI_ACTION_RIGHT);
+    TEST_ASSERT_EQUAL_size_t(1, requests_to(PS1_PAGE_PATH));
+    TEST_ASSERT_TRUE(shows("Disc 71"));
+
+    TEST_PRINTF("left again: the PSP games");
+    frame(SKIFF_UI_ACTION_LEFT);
+    run_until(SKIFF_APP_SCREEN_LIBRARY);
+    wait_ms(200);
+    finish_call();
+    TEST_ASSERT_EQUAL_STRING("Library (PSP)", view()->title);
+    TEST_ASSERT_TRUE(shows("Game 1"));
+    TEST_ASSERT_FALSE(shows("Disc 71"));
+}
+
+static void test_a_romm_with_psp_games_alone_offers_no_switch(void) {
+    open_paired_library(3);
+    TEST_ASSERT_EQUAL_STRING(english(SKIFF_TEXT_TITLE_LIBRARY), view()->title);
+    const size_t requests = transport.request_count;
+    frame(SKIFF_UI_ACTION_RIGHT);
+    frame(SKIFF_UI_ACTION_LEFT);
+    TEST_ASSERT_EQUAL_size_t(requests, transport.request_count);
+    TEST_ASSERT_EQUAL_STRING(english(SKIFF_TEXT_TITLE_LIBRARY), view()->title);
+    TEST_ASSERT_TRUE(shows("Game 1"));
+}
+
+static void test_a_romm_with_ps1_games_alone_lists_them(void) {
+    write_sends_config(SENDS_SCOPES, "");
+    serve_sends_heartbeat(SAVES_ROMM, "false");
+    serve_raw("/api/platforms", JSON_OK "[{\"id\":7,\"slug\":\"psx\",\"display_name\":"
+                                        "\"PlayStation\",\"rom_count\":2}]");
+    serve_ps1_page();
+    create_app();
+    run_until(SKIFF_APP_SCREEN_LIBRARY);
+    finish_call();
+    TEST_ASSERT_EQUAL_STRING(english(SKIFF_TEXT_TITLE_LIBRARY), view()->title);
+    TEST_ASSERT_TRUE(shows("Disc 71"));
+    TEST_PRINTF("a cue sheet is not a file Skiff installs for PS1, and its details say so");
+    serve_sent_rom(72, PS1_PLATFORM, "Disc 72.cue", BODY_BYTES, 1);
+    frame(SKIFF_UI_ACTION_DOWN);
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    run_until(SKIFF_APP_SCREEN_DETAILS);
+    TEST_ASSERT_EQUAL_INT(SKIFF_TEXT_INSTALL_UNKNOWN_EXTENSION_PS1, app_details_refusal(app));
 }
 
 static void test_claims_repeat_every_interval_and_empty_ones_leave_no_trace(void) {
@@ -7865,6 +7949,9 @@ int main(void) {
     RUN_TEST(test_a_rom_read_twice_across_shifted_pages_is_one_game);
     RUN_TEST(test_a_game_sent_from_romm_is_added_right_after_connecting);
     RUN_TEST(test_a_ps1_game_sent_from_romm_gets_a_folder_in_psp_game);
+    RUN_TEST(test_the_dpad_switches_the_library_between_psp_and_ps1_games);
+    RUN_TEST(test_a_romm_with_psp_games_alone_offers_no_switch);
+    RUN_TEST(test_a_romm_with_ps1_games_alone_lists_them);
     RUN_TEST(test_claims_repeat_every_interval_and_empty_ones_leave_no_trace);
     RUN_TEST(test_sends_wait_for_pages_download_all_dialogs_server_changes_and_pairing);
     RUN_TEST(test_a_lost_connection_pauses_claims_until_the_wifi_is_joined_again);

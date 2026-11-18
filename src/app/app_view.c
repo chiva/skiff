@@ -649,8 +649,17 @@ static void library_title(skiff_app *app) {
                 app->view.title, sizeof app->view.title);
         return;
     }
-    set_title(app, app_text(app, app->source == SOURCE_FAVOURITES ? SKIFF_TEXT_TITLE_FAVOURITES
-                                                                  : SKIFF_TEXT_TITLE_LIBRARY));
+    const char *list = app_text(app, app->source == SOURCE_FAVOURITES ? SKIFF_TEXT_TITLE_FAVOURITES
+                                                                      : SKIFF_TEXT_TITLE_LIBRARY);
+    if (!app_platforms_both(app)) {
+        set_title(app, list);
+        return;
+    }
+    /* Which platform's games: the d-pad's left and right switch between them. */
+    const char *args[] = {list, app_platform_label(app->listed_platform)};
+    char title[SKIFF_TEXT_MAX];
+    app_format(app, SKIFF_TEXT_TITLE_ON_PLATFORM, args, 2, title);
+    set_title(app, title);
 }
 
 /* The text an empty list shows. */
@@ -697,7 +706,7 @@ static void library_view(skiff_app *app) {
         set_status(app, app_text(app, SKIFF_TEXT_BATCH_ADDING));
     }
     if (!app->has_platform || (app->total_known && app->total == 0)) {
-        add_text(app, empty_text(app));
+        add_text(app, app_platform_text(app, app->platform.id, empty_text(app)));
     } else if (!app->total_known) {
         add_text(app, SKIFF_TEXT_LIBRARY_LOADING);
     } else {

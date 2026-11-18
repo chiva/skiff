@@ -99,8 +99,8 @@ static int call_for_listed_games(const skiff_app *app) {
     skiff_romm_list_filter filter = SKIFF_ROMM_LIST_ALL;
     uint64_t collection_id = 0;
     app_current_list(app, &filter, &collection_id);
-    return app_games_listed(app) && app->call.filter == filter &&
-           app->call.collection_id == collection_id;
+    return app_games_listed(app) && app->call.platform_id == app->platform.id &&
+           app->call.filter == filter && app->call.collection_id == collection_id;
 }
 
 /* The page is on its way: a call for it runs, and its result will be kept. */
@@ -423,6 +423,19 @@ static void show_source(skiff_app *app, app_source source) {
     (void)request_missing_page(app);
 }
 
+/* Left or right on the d-pad: the library lists the platform on that side, in the list it was
+ * showing, when RomM has both and it is not the one listed already (so a held button stops at
+ * the last one). */
+static void show_platform(skiff_app *app, int index) {
+    if (!app_platforms_both(app) || index == app->listed_platform) {
+        return;
+    }
+    app_list_platform(app, index);
+    skiff_log_write(app->log, SKIFF_LOG_INFO, SKIFF_APP_LOG_TAG, "library: %s games",
+                    app_platform_label(index));
+    show_source(app, app->source);
+}
+
 static app_source next_source(app_source source) {
     switch (source) {
     case SOURCE_ALL:
@@ -473,6 +486,11 @@ void app_library_update(skiff_app *app, unsigned actions) {
     }
     if ((actions & SKIFF_UI_ACTION_SELECT) && app->has_platform) {
         show_source(app, next_source(app->source));
+        return;
+    }
+    if (actions & (SKIFF_UI_ACTION_LEFT | SKIFF_UI_ACTION_RIGHT)) {
+        show_platform(app, (actions & SKIFF_UI_ACTION_RIGHT) != 0 ? APP_PLATFORM_PS1
+                                                                  : APP_PLATFORM_LIBRARY);
         return;
     }
     /* Back walks out of the collections: from a collection's games to the list, from the list on
@@ -552,16 +570,18 @@ skiff_text_id app_details_refusal(const skiff_app *app) {
         return SKIFF_TEXT_INSTALL_MULTIPLE_FILES;
     }
     const skiff_romm_file *file = only_file(&app->rom);
+    const uint64_t platform_id = app->rom.summary.platform_id;
     if (file == NULL) {
-        return SKIFF_TEXT_INSTALL_UNKNOWN_EXTENSION;
+        return app_platform_text(app, platform_id, SKIFF_TEXT_INSTALL_UNKNOWN_EXTENSION);
     }
     const skiff_install_support support = support_of(app, &app->rom.summary, file);
     if (support == SKIFF_INSTALL_NEEDS_CONVERSION &&
         app_details_format(app) != SKIFF_ROMM_FORMAT_STORED) {
         return SKIFF_TEXT_COUNT;
     }
-    return support == SKIFF_INSTALL_SUPPORTED ? SKIFF_TEXT_COUNT
-                                              : app_install_support_text(support);
+    return support == SKIFF_INSTALL_SUPPORTED
+               ? SKIFF_TEXT_COUNT
+               : app_platform_text(app, platform_id, app_install_support_text(support));
 }
 
 /* A logical path a queued download is promised: skiff_install_plan_download()'s taken hook. */
@@ -591,7 +611,7 @@ static void queue_download(skiff_app *app) {
     app_unlock_manifest(app);
     char games[SKIFF_STORAGE_PATH_MAX];
     if (err == SKIFF_OK) {
-        err = skiff_storage_resolve(&app->config.roots, SKIFF_STORAGE_ROOT_GAMES, games,
+        err = skiff_storage_resolve(&app->config.roots, app->installer->target_dir, games,
                                     sizeof games);
     }
     if (err == SKIFF_OK) {

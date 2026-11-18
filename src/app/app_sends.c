@@ -351,7 +351,8 @@ static void fail_error(const skiff_app *app, app_send *send, const char *why, sk
 static void refuse(const skiff_app *app, app_send *send) {
     const skiff_romm_rom_summary *rom = &send->rom;
     if (!rom->has_file) {
-        fail_text(app, send, "no single file", SKIFF_TEXT_INSTALL_UNKNOWN_EXTENSION);
+        fail_text(app, send, "no single file",
+                  app_platform_text(app, rom->platform_id, SKIFF_TEXT_INSTALL_UNKNOWN_EXTENSION));
     } else if (rom->file.size == 0) {
         fail_text(app, send, "empty file", SKIFF_TEXT_INSTALL_EMPTY_FILE);
     } else if (rom->file.size > SKIFF_STORAGE_MAX_FILE_BYTES) {
@@ -361,7 +362,7 @@ static void refuse(const skiff_app *app, app_send *send) {
             skiff_install_check(app_installer_for(app, rom->platform_id), rom, &rom->file);
         fail_text(app, send,
                   support == SKIFF_INSTALL_UNUSABLE_NAME ? "unusable name" : "not a disc image",
-                  app_install_support_text(support));
+                  app_platform_text(app, rom->platform_id, app_install_support_text(support)));
     }
 }
 

@@ -259,6 +259,47 @@ const char *const APP_PLATFORM_SLUGS[APP_PLATFORM_COUNT] = {
     [APP_PLATFORM_PS1] = SKIFF_APP_PS1_PLATFORM_SLUG,
 };
 
+static const char *const PLATFORM_LABELS[APP_PLATFORM_COUNT] = {
+    [APP_PLATFORM_LIBRARY] = "PSP",
+    [APP_PLATFORM_PS1] = "PS1",
+};
+
+const char *app_platform_label(int index) {
+    return index >= 0 && index < APP_PLATFORM_COUNT ? PLATFORM_LABELS[index] : "";
+}
+
+int app_platforms_both(const skiff_app *app) {
+    return app->platforms[APP_PLATFORM_LIBRARY].id != 0 && app->platforms[APP_PLATFORM_PS1].id != 0;
+}
+
+void app_list_platform(skiff_app *app, int index) {
+    app->listed_platform = index;
+    app->platform = app->platforms[index];
+    app->has_platform = app->platform.id != 0;
+    app->installer = skiff_install_find_installer(APP_PLATFORM_SLUGS[index]);
+}
+
+skiff_text_id app_platform_text(const skiff_app *app, uint64_t platform_id, skiff_text_id text) {
+    static const struct {
+        skiff_text_id psp;
+        skiff_text_id ps1;
+    } WORDINGS[] = {
+        {SKIFF_TEXT_LIBRARY_EMPTY, SKIFF_TEXT_LIBRARY_EMPTY_PS1},
+        {SKIFF_TEXT_COLLECTION_EMPTY, SKIFF_TEXT_COLLECTION_EMPTY_PS1},
+        {SKIFF_TEXT_INSTALL_UNKNOWN_EXTENSION, SKIFF_TEXT_INSTALL_UNKNOWN_EXTENSION_PS1},
+    };
+    const uint64_t ps1 = app->platforms[APP_PLATFORM_PS1].id;
+    if (ps1 == 0 || platform_id != ps1) {
+        return text;
+    }
+    for (size_t i = 0; i < sizeof WORDINGS / sizeof WORDINGS[0]; i++) {
+        if (WORDINGS[i].psp == text) {
+            return WORDINGS[i].ps1;
+        }
+    }
+    return text;
+}
+
 const skiff_installer *app_installer_for(const skiff_app *app, uint64_t platform_id) {
     for (int i = 0; i < APP_PLATFORM_COUNT; i++) {
         if (app->platforms[i].id != 0 && app->platforms[i].id == platform_id) {
@@ -271,7 +312,16 @@ const skiff_installer *app_installer_for(const skiff_app *app, uint64_t platform
 void app_platform_done(skiff_app *app) {
     skiff_err err = app->call.err;
     memcpy(app->platforms, app->call.platforms, sizeof app->platforms);
-    app->platform = app->platforms[APP_PLATFORM_LIBRARY];
+    /* The platform listed before (a reconnection) if RomM still has it, else the first it has:
+     * PSP, or PS1 for a RomM with PS1 games alone. */
+    int listed = app->listed_platform;
+    if (app->platforms[listed].id == 0) {
+        listed =
+            app->platforms[APP_PLATFORM_LIBRARY].id == 0 && app->platforms[APP_PLATFORM_PS1].id != 0
+                ? APP_PLATFORM_PS1
+                : APP_PLATFORM_LIBRARY;
+    }
+    app_list_platform(app, listed);
     skiff_log_write(app->log, SKIFF_LOG_INFO, SKIFF_APP_LOG_TAG,
                     "platforms: %s (%d), " SKIFF_APP_PLATFORM_SLUG
                     " %llu, " SKIFF_APP_PS1_PLATFORM_SLUG " %llu",
@@ -282,8 +332,7 @@ void app_platform_done(skiff_app *app) {
         connect_failed(app, err);
         return;
     }
-    /* No PSP platform in RomM: the library is empty, which is not an error. */
-    app->has_platform = app->platform.id != 0;
+    /* No platform of ours in RomM: the library is empty, which is not an error. */
     app->connect = CONNECT_DONE;
     err = app_start_worker(app);
     if (err != SKIFF_OK) {

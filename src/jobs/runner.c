@@ -348,7 +348,7 @@ static void conclude(run *r, const skiff_job *taken, skiff_job_state state, skif
      * queue. Files that cannot be deleted fail the job with the Memory Stick's error; a retry
      * resumes from them. */
     if (state == SKIFF_JOB_CANCELLED && saved == SKIFF_OK) {
-        const skiff_err err = skiff_download_discard(jobs->storage, taken->target);
+        const skiff_err err = jobs_discard_download(jobs, taken->target, taken->own_folder);
         if (err != SKIFF_OK) {
             state = SKIFF_JOB_FAILED;
             error = err;

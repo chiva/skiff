@@ -635,7 +635,9 @@ static void test_the_queue_file_round_trips(void) {
     written[0].attempts = 6;
     written[0].replace_target = 1;
     written[0].replace_size = 123456789;
+    written[0].own_folder = 1;
     written[1] = written[0];
+    written[1].own_folder = 0;
     written[1].replace_target = 0;
     written[1].replace_size = 0;
     written[1].id = 4;
@@ -1431,6 +1433,84 @@ static void test_a_queued_job_cancels_at_once(void) {
     TEST_ASSERT_EQUAL_INT(0, ran);
 }
 
+static int folder_exists(const char *path) {
+    skiff_storage_info info;
+    return skiff_storage_stat(posix, path, &info) == SKIFF_OK && info.is_dir;
+}
+
+/* A job whose target is the EBOOT of a game folder, with a partial download in it. */
+static uint32_t add_game_folder_job(int own_folder, char *folder, size_t folder_size) {
+    char eboot[TEMP_DIR_PATH_MAX];
+    char eboot_part[TEMP_DIR_PATH_MAX + sizeof SKIFF_DOWNLOAD_PART_SUFFIX];
+    TEST_ASSERT_TRUE(temp_dir_path(dir, "PSP/GAME/Game", folder, folder_size));
+    TEST_ASSERT_TRUE(temp_dir_path(dir, "PSP/GAME/Game/EBOOT.PBP", eboot, sizeof eboot));
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_storage_mkdirs(posix, folder));
+    snprintf(eboot_part, sizeof eboot_part, "%s" SKIFF_DOWNLOAD_PART_SUFFIX, eboot);
+    write_text(eboot_part, "partial");
+    skiff_job_request request = request_for(FILE_NAME, eboot);
+    request.own_folder = own_folder;
+    uint32_t id = 0;
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_jobs_add(jobs, &request, &id));
+    TEST_ASSERT_EQUAL_INT(own_folder, job_with(id).own_folder);
+    return id;
+}
+
+static void test_a_cancel_removes_the_game_folder_the_download_made(void) {
+    char folder[TEMP_DIR_PATH_MAX];
+    uint32_t id = add_game_folder_job(1, folder, sizeof folder);
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_jobs_cancel(jobs, id));
+    TEST_ASSERT_EQUAL_INT(SKIFF_JOB_CANCELLED, job_with(id).state);
+    TEST_ASSERT_FALSE(folder_exists(folder));
+
+    TEST_PRINTF("something else in the folder by then: it stays, and the cancel still counts");
+    id = add_game_folder_job(1, folder, sizeof folder);
+    char other[TEMP_DIR_PATH_MAX];
+    TEST_ASSERT_TRUE(temp_dir_path(dir, "PSP/GAME/Game/KEYS.BIN", other, sizeof other));
+    write_text(other, "the player's");
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_jobs_cancel(jobs, id));
+    TEST_ASSERT_EQUAL_INT(SKIFF_JOB_CANCELLED, job_with(id).state);
+    TEST_ASSERT_TRUE(exists(other));
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_storage_remove(posix, other));
+
+    TEST_PRINTF("a folder games share is never removed, even when the cancel empties it");
+    id = add_game_folder_job(0, folder, sizeof folder);
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_jobs_cancel(jobs, id));
+    TEST_ASSERT_TRUE(folder_exists(folder));
+}
+
+static void test_a_queue_file_says_whether_the_folder_is_the_jobs_own(void) {
+    static const char JOB[] =
+        "{\"version\":2,\"next_id\":2,\"jobs\":[{\"id\":1,\"rom_id\":7,\"title\":\"\","
+        "\"file_name\":\"Game.chd\",\"target\":\"ms0:/PSP/GAME/Game/EBOOT.PBP\",\"size\":10,"
+        "\"crc32\":null,\"state\":\"queued\",\"error\":0,\"attempts\":0,\"format\":\"pbp\"%s}]}";
+    static const struct {
+        const char *field;
+        size_t count;
+        int own_folder;
+    } CASES[] = {
+        {"", 1, 0},
+        {",\"own_folder\":true", 1, 1},
+        {",\"own_folder\":false", 1, 0},
+        {",\"own_folder\":1", 0, 0},
+    };
+    for (size_t i = 0; i < sizeof CASES / sizeof CASES[0]; i++) {
+        char text[TEXT_MAX];
+        const int length = snprintf(text, sizeof text, JOB, CASES[i].field);
+        skiff_job read[SKIFF_JOBS_MAX];
+        size_t count = 0;
+        uint32_t next_id = 0;
+        size_t dropped = 0;
+        TEST_PRINTF("'%s'", CASES[i].field);
+        TEST_ASSERT_EQUAL_INT(
+            SKIFF_OK, skiff_jobs_parse(text, (size_t)length, read, &count, &next_id, &dropped));
+        TEST_ASSERT_EQUAL_size_t(CASES[i].count, count);
+        if (count == 1) {
+            TEST_ASSERT_EQUAL_INT(CASES[i].own_folder, read[0].own_folder);
+            TEST_ASSERT_EQUAL_INT(SKIFF_ROMM_FORMAT_PBP, read[0].format);
+        }
+    }
+}
+
 static void test_a_quit_leaves_the_job_queued_and_it_resumes(void) {
     const uint32_t id = add_job();
     env_state.stop_at = 1200;
@@ -2128,6 +2208,8 @@ int main(void) {
     RUN_TEST(test_an_active_cancel_the_file_refuses_keeps_the_progress);
     RUN_TEST(test_a_retry_cannot_take_another_jobs_target);
     RUN_TEST(test_a_queued_job_cancels_at_once);
+    RUN_TEST(test_a_cancel_removes_the_game_folder_the_download_made);
+    RUN_TEST(test_a_queue_file_says_whether_the_folder_is_the_jobs_own);
     RUN_TEST(test_a_quit_leaves_the_job_queued_and_it_resumes);
     RUN_TEST(test_a_stop_asked_for_between_jobs_starts_no_job);
     RUN_TEST(test_a_transport_that_cannot_open_fails_the_job);

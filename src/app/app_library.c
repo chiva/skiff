@@ -609,6 +609,7 @@ static void queue_download(skiff_app *app) {
             .has_crc32 = file->has_crc32,
             .crc32 = file->crc32,
             .replace_target = plan.replaces_own,
+            .own_folder = app->installer->folder_file_name != NULL,
             .replace_size = plan.own_size,
         };
         err = skiff_jobs_add(app->jobs, &request, &id);

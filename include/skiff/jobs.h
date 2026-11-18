@@ -110,6 +110,10 @@ typedef struct skiff_job {
      * download finishes is never removed (skiff_download_spec.replace_target). */
     int replace_target;
     uint64_t replace_size;
+    /* The target's folder is this game's alone (a PS1 game's in PSP/GAME, skiff/install.h): made
+     * for the download, so a cancel removes it again with the partial files, unless something else
+     * is in it by then. 0 for a file in a folder games share. */
+    int own_folder;
 } skiff_job;
 
 /* What skiff_jobs_add() and skiff_jobs_add_many() take: a job before it has an id and a state. */
@@ -126,6 +130,8 @@ typedef struct skiff_job_request {
     /* See skiff_job.replace_target and replace_size. */
     int replace_target;
     uint64_t replace_size;
+    /* See skiff_job.own_folder. */
+    int own_folder;
 } skiff_job_request;
 
 typedef void (*skiff_jobs_lock_fn)(void *ctx);

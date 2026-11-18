@@ -552,6 +552,7 @@ static const char *const FORMAT_NAMES[SKIFF_ROMM_FORMAT_COUNT] = {
     [SKIFF_ROMM_FORMAT_ISO] = "iso",
     [SKIFF_ROMM_FORMAT_CSO] = "cso",
     [SKIFF_ROMM_FORMAT_ZSO] = "zso",
+    [SKIFF_ROMM_FORMAT_PBP] = "pbp",
 };
 
 const char *skiff_romm_format_name(skiff_romm_format format) {

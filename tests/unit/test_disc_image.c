@@ -1,7 +1,8 @@
 /*
- * The structure check of a disc image RomM converted (skiff/disc_image.h), on synthetic CSO, ZSO
- * and ISO files in a temporary directory: whole images pass, and an error page, a cut file, a
- * header that does not fit and an index pointing past the end are refused.
+ * The structure check of a disc image RomM converted (skiff/disc_image.h), on synthetic CSO, ZSO,
+ * ISO and PBP files in a temporary directory: whole images pass, and an error page, a cut file, a
+ * header that does not fit, an index pointing past the end and a PBP that is no PS1 game are
+ * refused.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -76,6 +77,43 @@ static size_t make_iso(void) {
     const unsigned char pvd[] = {0x01, 'C', 'D', '0', '0', '1', 0x01};
     memcpy(image + ISO_PVD_AT, pvd, sizeof pvd);
     return DISC_BYTES;
+}
+
+/* A PS1 EBOOT's skeleton: the PBP header, a PARAM.SFO with one key (CATEGORY, as category), no
+ * images, a DATA.PSP of 8 bytes and a DATA.PSAR starting with psar_start. Returns its size. */
+#define PBP_HEADER_BYTES ((size_t)40)
+#define PBP_SFO_BYTES ((size_t)52)
+#define PBP_SFO_AT PBP_HEADER_BYTES
+#define PBP_DATA_PSP_AT (PBP_SFO_AT + PBP_SFO_BYTES)
+#define PBP_PSAR_AT (PBP_DATA_PSP_AT + 8)
+#define PBP_BYTES (PBP_PSAR_AT + 64)
+#define PBP_OFFSET_AT(segment) ((size_t)8 + 4 * (size_t)(segment))
+#define PBP_SFO_VALUE_AT (PBP_SFO_AT + 48)
+
+static size_t make_pbp(const char *category, const char *psar_start) {
+    memset(image, 0, sizeof image);
+    memcpy(image, "\0PBP", 4);
+    put_u32(image + 4, 0x00010000U);
+    put_u32(image + PBP_OFFSET_AT(0), (uint32_t)PBP_SFO_AT);
+    for (int segment = 1; segment <= 6; segment++) {
+        put_u32(image + PBP_OFFSET_AT(segment), (uint32_t)PBP_DATA_PSP_AT);
+    }
+    put_u32(image + PBP_OFFSET_AT(7), (uint32_t)PBP_PSAR_AT);
+    unsigned char *sfo = image + PBP_SFO_AT;
+    memcpy(sfo, "\0PSF", 4);
+    put_u32(sfo + 4, 0x00000101U);
+    put_u32(sfo + 8, 36);
+    put_u32(sfo + 12, 48);
+    put_u32(sfo + 16, 1);
+    /* The index entry: key at 0, text, 3 bytes used of 4, value at 0. */
+    sfo[22] = 0x04;
+    sfo[23] = 0x02;
+    put_u32(sfo + 24, 3);
+    put_u32(sfo + 28, 4);
+    memcpy(sfo + 36, "CATEGORY", 8);
+    memcpy(sfo + 48, category, 2);
+    memcpy(image + PBP_PSAR_AT, psar_start, strlen(psar_start));
+    return PBP_BYTES;
 }
 
 static void write_image(size_t size) {
@@ -186,6 +224,68 @@ static void test_an_iso_needs_its_volume_descriptor(void) {
     TEST_ASSERT_EQUAL_INT(SKIFF_ERR_ROMM_CONVERTED_DAMAGED, check(size, SKIFF_ROMM_FORMAT_ISO));
 }
 
+static void test_a_ps1_eboot_passes_with_one_disc_or_several(void) {
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, check(make_pbp("ME", "PSISOIMG0000"), SKIFF_ROMM_FORMAT_PBP));
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK,
+                          check(make_pbp("ME", "PSTITLEIMG000000"), SKIFF_ROMM_FORMAT_PBP));
+    TEST_ASSERT_EQUAL_INT(SKIFF_ERR_ROMM_CONVERTED_DAMAGED,
+                          check(make_pbp("ME", "PSISOIMG0000"), SKIFF_ROMM_FORMAT_CSO));
+}
+
+static void test_a_pbp_that_is_no_ps1_game_is_refused(void) {
+    TEST_PRINTF("a PSP game's EBOOT: CATEGORY EG, DATA.PSAR an NPUMDIMG");
+    TEST_ASSERT_EQUAL_INT(SKIFF_ERR_ROMM_CONVERTED_DAMAGED,
+                          check(make_pbp("EG", "PSISOIMG0000"), SKIFF_ROMM_FORMAT_PBP));
+    TEST_ASSERT_EQUAL_INT(SKIFF_ERR_ROMM_CONVERTED_DAMAGED,
+                          check(make_pbp("ME", "NPUMDIMG"), SKIFF_ROMM_FORMAT_PBP));
+    TEST_PRINTF("a PARAM.SFO without CATEGORY, and one that is not a PARAM.SFO");
+    size_t size = make_pbp("ME", "PSISOIMG0000");
+    image[PBP_SFO_AT + 36] = 'X';
+    TEST_ASSERT_EQUAL_INT(SKIFF_ERR_ROMM_CONVERTED_DAMAGED, check(size, SKIFF_ROMM_FORMAT_PBP));
+    size = make_pbp("ME", "PSISOIMG0000");
+    image[PBP_SFO_AT + 1] = 'X';
+    TEST_ASSERT_EQUAL_INT(SKIFF_ERR_ROMM_CONVERTED_DAMAGED, check(size, SKIFF_ROMM_FORMAT_PBP));
+    TEST_PRINTF("another magic");
+    size = make_pbp("ME", "PSISOIMG0000");
+    image[1] = 'X';
+    TEST_ASSERT_EQUAL_INT(SKIFF_ERR_ROMM_CONVERTED_DAMAGED, check(size, SKIFF_ROMM_FORMAT_PBP));
+}
+
+static void test_a_pbp_whose_segments_do_not_fit_is_refused(void) {
+    static const header_case CASES[] = {
+        {"PARAM.SFO inside the header", PBP_OFFSET_AT(0), (uint32_t)PBP_HEADER_BYTES - 1},
+        {"a segment before the one it follows", PBP_OFFSET_AT(3), (uint32_t)PBP_SFO_AT},
+        {"an empty PARAM.SFO", PBP_OFFSET_AT(0), (uint32_t)PBP_DATA_PSP_AT},
+        {"DATA.PSAR past the end", PBP_OFFSET_AT(7), (uint32_t)PBP_BYTES + 1},
+        {"DATA.PSAR too short for its start", PBP_OFFSET_AT(7), (uint32_t)PBP_BYTES - 15},
+    };
+    for (size_t i = 0; i < sizeof CASES / sizeof CASES[0]; i++) {
+        const size_t size = make_pbp("ME", "PSISOIMG0000");
+        put_u32(image + CASES[i].at, CASES[i].value);
+        TEST_PRINTF("%s", CASES[i].what);
+        TEST_ASSERT_EQUAL_INT(SKIFF_ERR_ROMM_CONVERTED_DAMAGED, check(size, SKIFF_ROMM_FORMAT_PBP));
+    }
+    TEST_PRINTF("a PARAM.SFO over the size the check reads");
+    size_t size = make_pbp("ME", "PSISOIMG0000");
+    for (int segment = 1; segment <= 7; segment++) {
+        put_u32(image + PBP_OFFSET_AT(segment),
+                (uint32_t)(PBP_SFO_AT + SKIFF_DISC_IMAGE_PBP_SFO_MAX + 1));
+    }
+    TEST_ASSERT_EQUAL_INT(
+        SKIFF_ERR_ROMM_CONVERTED_DAMAGED,
+        check(PBP_SFO_AT + SKIFF_DISC_IMAGE_PBP_SFO_MAX + 64, SKIFF_ROMM_FORMAT_PBP));
+    TEST_PRINTF("cut inside the header, and cut before its stated size");
+    size = make_pbp("ME", "PSISOIMG0000");
+    TEST_ASSERT_EQUAL_INT(SKIFF_ERR_ROMM_CONVERTED_DAMAGED,
+                          check(PBP_HEADER_BYTES - 1, SKIFF_ROMM_FORMAT_PBP));
+    write_image(PBP_PSAR_AT + 4);
+    TEST_ASSERT_EQUAL_INT(SKIFF_ERR_ROMM_CONVERTED_DAMAGED,
+                          skiff_disc_image_check(storage, path, size, SKIFF_ROMM_FORMAT_PBP));
+    write_image(PBP_SFO_AT + 4);
+    TEST_ASSERT_EQUAL_INT(SKIFF_ERR_ROMM_CONVERTED_DAMAGED,
+                          skiff_disc_image_check(storage, path, size, SKIFF_ROMM_FORMAT_PBP));
+}
+
 static void test_a_file_shorter_than_its_stated_size_is_damaged(void) {
     const size_t size = make_iso();
     write_image(ISO_PVD_AT + 3);
@@ -218,6 +318,9 @@ int main(void) {
     RUN_TEST(test_a_cut_cso_is_refused);
     RUN_TEST(test_a_header_that_does_not_fit_is_refused);
     RUN_TEST(test_an_iso_needs_its_volume_descriptor);
+    RUN_TEST(test_a_ps1_eboot_passes_with_one_disc_or_several);
+    RUN_TEST(test_a_pbp_that_is_no_ps1_game_is_refused);
+    RUN_TEST(test_a_pbp_whose_segments_do_not_fit_is_refused);
     RUN_TEST(test_a_file_shorter_than_its_stated_size_is_damaged);
     RUN_TEST(test_arguments);
     return UNITY_END();

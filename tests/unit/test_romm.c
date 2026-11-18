@@ -1990,6 +1990,7 @@ static void test_format_names_are_the_ones_romm_knows(void) {
     TEST_ASSERT_EQUAL_STRING("iso", skiff_romm_format_name(SKIFF_ROMM_FORMAT_ISO));
     TEST_ASSERT_EQUAL_STRING("cso", skiff_romm_format_name(SKIFF_ROMM_FORMAT_CSO));
     TEST_ASSERT_EQUAL_STRING("zso", skiff_romm_format_name(SKIFF_ROMM_FORMAT_ZSO));
+    TEST_ASSERT_EQUAL_STRING("pbp", skiff_romm_format_name(SKIFF_ROMM_FORMAT_PBP));
     TEST_ASSERT_NULL(skiff_romm_format_name(SKIFF_ROMM_FORMAT_COUNT));
 }
 

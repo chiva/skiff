@@ -117,11 +117,13 @@ typedef enum skiff_romm_format {
     SKIFF_ROMM_FORMAT_ISO,
     SKIFF_ROMM_FORMAT_CSO,
     SKIFF_ROMM_FORMAT_ZSO,
+    /* A PS1 disc as the EBOOT.PBP the PSP's own PS1 emulator runs. */
+    SKIFF_ROMM_FORMAT_PBP,
     SKIFF_ROMM_FORMAT_COUNT,
 } skiff_romm_format;
 
-/* The name RomM knows format by ("iso", "cso", "zso"); NULL for SKIFF_ROMM_FORMAT_STORED or a
- * value out of range. */
+/* The name RomM knows format by ("iso", "cso", "zso", "pbp"); NULL for SKIFF_ROMM_FORMAT_STORED or
+ * a value out of range. */
 const char *skiff_romm_format_name(skiff_romm_format format);
 
 typedef struct skiff_romm_platform {

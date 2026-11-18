@@ -21,10 +21,20 @@ static const char *const PSP_CONVERT_EXTENSIONS[] = {".chd", NULL};
 static const skiff_romm_format PSP_CONVERT_FORMATS[] = {
     SKIFF_ROMM_FORMAT_CSO, SKIFF_ROMM_FORMAT_ZSO, SKIFF_ROMM_FORMAT_ISO, SKIFF_ROMM_FORMAT_STORED};
 
+/* A PS1 game runs as the EBOOT.PBP of a folder of its own in PSP/GAME, on the PSP's own PS1
+ * emulator: a .pbp as stored, or a disc stored as CHD, which RomM converts into one. */
+#define PS1_EBOOT_NAME "EBOOT.PBP"
+static const char *const PS1_EXTENSIONS[] = {".pbp", NULL};
+static const char *const PS1_CONVERT_EXTENSIONS[] = {".chd", NULL};
+static const skiff_romm_format PS1_CONVERT_FORMATS[] = {SKIFF_ROMM_FORMAT_PBP,
+                                                        SKIFF_ROMM_FORMAT_STORED};
+
 /* One entry per platform Skiff installs (docs/development/adding-a-platform.md). */
 static const skiff_installer INSTALLERS[] = {
     {"psp", PSP_EXTENSIONS, PSP_CONVERT_EXTENSIONS, PSP_CONVERT_FORMATS, SKIFF_STORAGE_ROOT_GAMES,
-     NULL},
+     NULL, NULL},
+    {"psx", PS1_EXTENSIONS, PS1_CONVERT_EXTENSIONS, PS1_CONVERT_FORMATS,
+     SKIFF_STORAGE_ROOT_PS1_GAMES, PS1_EBOOT_NAME, NULL},
 };
 
 static char ascii_lower(char c) {
@@ -157,10 +167,12 @@ typedef enum candidate_use {
 } candidate_use;
 
 typedef struct planner {
+    const skiff_installer *installer;
     const skiff_romm_rom_summary *rom;
     const skiff_romm_file *file;
     /* What the downloaded file is named from: the file's name, or for a file RomM converts that
-     * name with the format's extension. */
+     * name with the format's extension; for a game that gets a folder, the folder's name (the
+     * file's name without its extension). */
     const char *name;
     const skiff_storage_roots *roots;
     const skiff_install_manifest *manifest;
@@ -197,6 +209,43 @@ static int is_this_file(const planner *p, const skiff_install_record *record) {
     return record->rom_id == p->rom->id && strcmp(record->file_name, p->file->file_name) == 0;
 }
 
+/* The folder path is in ("ms0:/PSP/GAME/Game" for "ms0:/PSP/GAME/Game/EBOOT.PBP"); 0 when it
+ * does not fit out. */
+static int folder_of(const char *path, char *out, size_t out_size) {
+    const char *last_slash = strrchr(path, PATH_SEPARATOR[0]);
+    const size_t length = last_slash != NULL ? (size_t)(last_slash - path) : 0;
+    if (length == 0 || length >= out_size) {
+        return 0;
+    }
+    memcpy(out, path, length);
+    out[length] = '\0';
+    return 1;
+}
+
+/* Whether the game folder that path (a file in it) names is one Skiff must not write into: its own
+ * (app:) always, and any other that exists unless it holds Skiff's own copy of this ROM file
+ * (ours). */
+static skiff_err game_folder_taken(const planner *p, const char *path, int ours, int *is_taken) {
+    char folder[SKIFF_STORAGE_PATH_MAX];
+    if (!folder_of(path, folder, sizeof folder)) {
+        return SKIFF_ERR_INVALID_ARG;
+    }
+    *is_taken = 1;
+    if (equals_ignoring_case(folder, p->roots->app)) {
+        return SKIFF_OK;
+    }
+    *is_taken = 0;
+    if (ours) {
+        return SKIFF_OK;
+    }
+    skiff_storage_info info;
+    const skiff_err err = skiff_storage_stat(p->storage, folder, &info);
+    if (err == SKIFF_OK) {
+        *is_taken = 1;
+    }
+    return err == SKIFF_ERR_STORAGE_NOT_FOUND ? SKIFF_OK : err;
+}
+
 /* Whether logical can take this ROM file, with path set to it resolved. */
 static skiff_err judge(const planner *p, const char *logical, char *path, size_t path_size,
                        candidate_use *use) {
@@ -209,6 +258,17 @@ static skiff_err judge(const planner *p, const char *logical, char *path, size_t
     if ((record != NULL && !ours) || (p->taken != NULL && p->taken(p->taken_ctx, logical))) {
         *use = CANDIDATE_TAKEN;
         return SKIFF_OK;
+    }
+    if (p->installer->folder_file_name != NULL) {
+        int folder_taken = 0;
+        const skiff_err folder_err = game_folder_taken(p, path, ours, &folder_taken);
+        if (folder_err != SKIFF_OK) {
+            return folder_err;
+        }
+        if (folder_taken) {
+            *use = CANDIDATE_TAKEN;
+            return SKIFF_OK;
+        }
     }
     int partial = 0;
     const skiff_err partial_err = partial_files_present(p, path, &partial);
@@ -241,13 +301,14 @@ static int join(const char *dir, const char *name, char *out, size_t out_size) {
 }
 
 /*
- * name with " [<rom id>]" before its extension, the part before it shortened at a character
- * boundary when the whole would not fit a safe name.
+ * name with " [<rom id>]" before extension, which is where name's extension starts (its end for a
+ * folder's name, which has none: "Vol. 2" stays whole), the part before it shortened at a
+ * character boundary when the whole would not fit a safe name.
  */
-static int with_rom_id(const char *name, uint64_t rom_id, char *out, size_t out_size) {
+static int with_rom_id(const char *name, const char *extension, uint64_t rom_id, char *out,
+                       size_t out_size) {
     char suffix[ROM_ID_SUFFIX_MAX];
     snprintf(suffix, sizeof suffix, ROM_ID_SUFFIX_FORMAT, (unsigned long long)rom_id);
-    const char *extension = extension_of(name);
     const size_t extension_length = strlen(extension);
     const size_t suffix_length = strlen(suffix);
     size_t stem_length = (size_t)(extension - name);
@@ -292,12 +353,34 @@ static skiff_err try_candidate(const planner *p, const char *logical, int rename
     return err;
 }
 
-/* path is a file directly in folder ("games:/Game.iso" in "games:"): a record pointing anywhere
- * else (config.ini, a save) is never trusted as a place to download to. */
-static int in_folder(const char *folder, const char *path) {
-    const size_t length = strlen(folder);
-    return strncmp(path, folder, length) == 0 && path[length] == '/' && path[length + 1] != '\0' &&
-           strchr(path + length + 1, '/') == NULL;
+/* path is where installer puts a file: directly in its folder ("games:/Game.iso" in "games:"),
+ * or under its folder_file_name in a game folder there ("ps1games:/Game/EBOOT.PBP"). A record
+ * pointing anywhere else (config.ini, a save) is never trusted as a place to download to. */
+static int in_target(const skiff_installer *installer, const char *path) {
+    const size_t length = strlen(installer->target_dir);
+    if (strncmp(path, installer->target_dir, length) != 0 || path[length] != '/' ||
+        path[length + 1] == '\0') {
+        return 0;
+    }
+    const char *name = path + length + 1;
+    const char *slash = strchr(name, '/');
+    if (installer->folder_file_name == NULL) {
+        return slash == NULL;
+    }
+    return slash != NULL && slash != name &&
+           equals_ignoring_case(slash + 1, installer->folder_file_name);
+}
+
+/* "<target_dir>/<name>", or "<target_dir>/<name>/<folder_file_name>" for a game folder, into out;
+ * 0 if it does not fit. */
+static int target_path(const skiff_installer *installer, const char *name, char *out,
+                       size_t out_size) {
+    char folder[SKIFF_STORAGE_PATH_MAX];
+    if (installer->folder_file_name == NULL) {
+        return join(installer->target_dir, name, out, out_size);
+    }
+    return join(installer->target_dir, name, folder, sizeof folder) &&
+           join(folder, installer->folder_file_name, out, out_size);
 }
 
 static skiff_err plan(const skiff_installer *installer, const planner *p, skiff_install_plan *out) {
@@ -305,9 +388,10 @@ static skiff_err plan(const skiff_installer *installer, const planner *p, skiff_
     /* Skiff's own recorded copy keeps its place, whatever RomM's name cleans to today. */
     const skiff_install_record *own =
         skiff_install_manifest_find(p->manifest, p->rom->id, p->file->file_name);
-    /* ...as long as it is a file of the format asked for. */
-    if (own != NULL && in_folder(installer->target_dir, own->path) &&
-        equals_ignoring_case(extension_of(own->path), extension_of(p->name))) {
+    /* ...as long as it is a file of the format asked for (a game folder's file always is). */
+    if (own != NULL && in_target(installer, own->path) &&
+        (installer->folder_file_name != NULL ||
+         equals_ignoring_case(extension_of(own->path), extension_of(p->name)))) {
         const skiff_err err = try_candidate(p, own->path, 0, out, &placed);
         if (err != SKIFF_OK && err != SKIFF_ERR_INVALID_ARG && err != SKIFF_ERR_BUFFER_TOO_SMALL) {
             return err;
@@ -322,7 +406,7 @@ static skiff_err plan(const skiff_installer *installer, const planner *p, skiff_
     if (err != SKIFF_OK) {
         return err;
     }
-    if (!join(installer->target_dir, name, logical, sizeof logical)) {
+    if (!target_path(installer, name, logical, sizeof logical)) {
         return SKIFF_ERR_BUFFER_TOO_SMALL;
     }
     err = try_candidate(p, logical, 0, out, &placed);
@@ -330,8 +414,10 @@ static skiff_err plan(const skiff_installer *installer, const planner *p, skiff_
         return err;
     }
     char renamed[SKIFF_STORAGE_NAME_MAX];
-    if (!with_rom_id(name, p->rom->id, renamed, sizeof renamed) ||
-        !join(installer->target_dir, renamed, logical, sizeof logical)) {
+    const char *extension =
+        installer->folder_file_name != NULL ? name + strlen(name) : extension_of(name);
+    if (!with_rom_id(name, extension, p->rom->id, renamed, sizeof renamed) ||
+        !target_path(installer, renamed, logical, sizeof logical)) {
         return SKIFF_ERR_BUFFER_TOO_SMALL;
     }
     err = try_candidate(p, logical, 1, out, &placed);
@@ -346,6 +432,18 @@ static int converted_name(const char *name, skiff_romm_format format, char *out,
     const int written = snprintf(out, out_size, "%.*s%c%s", (int)(extension_of(name) - name), name,
                                  EXTENSION_MARK, skiff_romm_format_name(format));
     return written > 0 && (size_t)written < out_size;
+}
+
+/* name without its extension into out, for a game's folder; 0 if nothing is left or it does not
+ * fit. */
+static int folder_name(const char *name, char *out, size_t out_size) {
+    const size_t length = (size_t)(extension_of(name) - name);
+    if (length == 0 || length >= out_size) {
+        return 0;
+    }
+    memcpy(out, name, length);
+    out[length] = '\0';
+    return 1;
 }
 
 /* Whether file may be downloaded as format: as stored when the installer runs it, converted into
@@ -381,13 +479,18 @@ skiff_err skiff_install_plan_download(const skiff_installer *installer,
     }
     char converted[SKIFF_ROMM_FILE_NAME_MAX];
     const char *name = file->file_name;
-    if (format != SKIFF_ROMM_FORMAT_STORED) {
+    if (installer->folder_file_name != NULL) {
+        if (!folder_name(file->file_name, converted, sizeof converted)) {
+            return SKIFF_ERR_INVALID_ARG;
+        }
+        name = converted;
+    } else if (format != SKIFF_ROMM_FORMAT_STORED) {
         if (!converted_name(file->file_name, format, converted, sizeof converted)) {
             return SKIFF_ERR_BUFFER_TOO_SMALL;
         }
         name = converted;
     }
-    const planner p = {rom, file, name, roots, manifest, storage, taken, taken_ctx};
+    const planner p = {installer, rom, file, name, roots, manifest, storage, taken, taken_ctx};
     skiff_err err = plan(installer, &p, out);
     /* A download the manifest cannot record would leave a file Skiff no longer knows it owns. */
     if (err == SKIFF_OK && manifest->count == SKIFF_INSTALL_RECORDS_MAX &&

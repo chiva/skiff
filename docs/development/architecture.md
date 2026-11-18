@@ -598,7 +598,8 @@ The install calls (`include/skiff/romm_installs.h`) serve games sent from RomM's
 each send as an install request, only in Redis, until the device reports it; one not reported
 expires `DEVICE_INSTALL_REQUEST_TTL_DAYS` (2 by default) after its last change. RomM checks nothing
 about the platform (only that it is not one of `DEVICE_INSTALL_EXCLUDED_PLATFORM_SLUGS`, Windows
-by default), so the app refuses what is not a PSP game.
+by default), so the app refuses a game of a platform it has no installer for, and picks the
+installer of the game's own platform for the others (PSP and PS1 games).
 
 - **Register**: `PUT /api/devices/{device_id}` with `{"remote_install": <on>}` as the whole
   capabilities: RomM replaces the dict, keeps it while Skiff is not running, and lists a device in
@@ -848,12 +849,21 @@ typedef struct skiff_installer {
     const char *const *convert_extensions;      /* {".chd", NULL}: RomM converts them */
     const skiff_romm_format *convert_formats;   /* CSO, ZSO, ISO, then STORED: by preference */
     const char *target_dir;             /* "games:", which is <device>/ISO */
+    const char *folder_file_name;       /* NULL, or "EBOOT.PBP": a folder per game */
     skiff_err (*post_install)(const char *installed_path); /* optional */
 } skiff_installer;
 ```
 
-The first release registers one installer, PSP: `psp` → `.iso`, `.cso`, `.zso` (any case) →
-`games:`, which is `<device>/ISO` (`src/install/install.c`). A PSP game stored as `.chd`, which
+Two installers are registered (`src/install/install.c`). PSP: `psp` → `.iso`, `.cso`, `.zso` (any
+case) → `games:`, which is `<device>/ISO`. PS1: `psx` → `.pbp` as stored, or `.chd` converted by
+RomM into PBP → `ps1games:`, which is `<device>/PSP/GAME`, each game in a folder named after its
+file with the file as `EBOOT.PBP` (`folder_file_name`), where the PSP's own PS1 emulator runs it
+under custom firmware. The library lists PSP games; a PS1 game is installed when it is sent from
+RomM's web UI. A folder Skiff did not make is never written into: a game folder that exists is
+taken, even an empty one, and a cancelled download removes the folder it made
+(`skiff_job.own_folder`). A converted EBOOT is checked before it takes its name
+(`skiff_disc_image_check()`: the PBP header, a PARAM.SFO that says `CATEGORY` `ME`, and a
+DATA.PSAR that starts as a PS1 disc). A PSP game stored as `.chd`, which
 the PSP cannot run, is installable when RomM converts downloads (RomM 5.4, `?format=`):
 `skiff_install_check()` says `SKIFF_INSTALL_NEEDS_CONVERSION`, and `skiff_install_format_for()`
 picks the first of CSO (the smallest download over the PSP's Wi-Fi), ZSO and ISO that RomM offers.

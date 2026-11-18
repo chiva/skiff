@@ -126,11 +126,17 @@ the screen; claims every 20 s were too slow to wait for, so #108 made it 10 s. S
 
 ## Phase 5: PS1
 
-Next. Decide how `.bin/.cue/.chd` becomes `EBOOT.PBP` (server-side conversion vs on-device
-packaging), then add the PS1 installer. Server-side conversion now exists for PSP games (RomM 5.4
-converts a CHD to CSO as Skiff downloads it, through rom-converto): a PS1 EBOOT would need
-rom-converto to build one, which it does not yet. The format, the hardware tests behind it and the options
-for converting are in [PS1 games on PSP](pops.md).
+In progress. A PS1 disc becomes an `EBOOT.PBP` on the server: RomM converts it as Skiff downloads
+it, through rom-converto, as it already does for PSP games stored as CHD. rom-converto builds PS1
+EBOOTs since 0.25.0 (`psx to-pbp`); RomM does not offer the conversion yet, so nothing below works
+against a released RomM.
+
+Built: the `pbp` download format and the check of a converted EBOOT, the PS1 installer (a folder
+per game in `PSP/GAME`, never one Skiff did not make), and PS1 games sent from RomM's web UI
+(**Install on device**). Still to do: PS1 games in the library, games stored as `.cue` with
+their tracks, the guide, and a hardware run against a RomM that converts. Multi-disc games and PS1
+saves are not planned for this phase. The format and the hardware tests behind it are in
+[PS1 games on PSP](pops.md).
 
 ## Phase 6: More systems
 

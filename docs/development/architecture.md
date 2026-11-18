@@ -858,8 +858,10 @@ Two installers are registered (`src/install/install.c`). PSP: `psp` → `.iso`, 
 case) → `games:`, which is `<device>/ISO`. PS1: `psx` → `.pbp` as stored, or `.chd` converted by
 RomM into PBP → `ps1games:`, which is `<device>/PSP/GAME`, each game in a folder named after its
 file with the file as `EBOOT.PBP` (`folder_file_name`), where the PSP's own PS1 emulator runs it
-under custom firmware. The library lists PSP games; a PS1 game is installed when it is sent from
-RomM's web UI. A folder Skiff did not make is never written into: a game folder that exists is
+under custom firmware. The library lists one platform at a time, PSP first; when RomM has both,
+the d-pad's left and right switch (`app_list_platform()`), and a game sent from RomM's web UI is
+installed by its own platform's installer whichever is listed (`app_installer_for()`). Save sync
+stays with PSP games. A folder Skiff did not make is never written into: a game folder that exists is
 taken, even an empty one, and a cancelled download removes the folder it made
 (`skiff_job.own_folder`). A converted EBOOT is checked before it takes its name
 (`skiff_disc_image_check()`: the PBP header, a PARAM.SFO that says `CATEGORY` `ME`, and a

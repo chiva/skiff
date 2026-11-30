@@ -17,7 +17,7 @@ concurrency:
 jobs:
   hygiene:
     name: Hygiene (pre-commit)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -33,7 +33,7 @@ jobs:
   # the wrong compiler.
   host:
     name: Host ${{ matrix.check.name }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
       matrix:
@@ -63,7 +63,7 @@ jobs:
   # local builds. The image compiles mbedtls and curl natively here in about two minutes.
   psp-build:
     name: PSP build (${{ matrix.preset }})
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
       matrix:
@@ -89,7 +89,7 @@ jobs:
   emulator:
     name: Emulator self-test (PPSSPPHeadless)
     needs: psp-build
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -169,7 +169,7 @@ jobs:
   # runs the host build's transport against it (TLS, mTLS, the PSP-clock rule, resuming).
   integration:
     name: Integration server (RomM behind TLS)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     env:
       # Compose's pulls skip the daemon's mirror: scripts/dev.sh names the mirror for them.
@@ -190,7 +190,7 @@ jobs:
 
   commit-lint:
     name: Conventional commit PR title
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     if: github.event_name == 'pull_request'
     # The top-level permissions grant only contents:read; this action reads the PR to check its title.
     permissions:

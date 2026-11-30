@@ -6,7 +6,7 @@
 # pspdev's versions). The CI host jobs run scripts/dev.sh, which
 # runs this image, so local and CI results come from the same environment. Not used for PSP builds:
 # those run in the skiff-toolchain image (toolchain.Dockerfile).
-FROM ubuntu:24.04@sha256:a853f94d226358a79c740cfc7bce0c289748f3fe3488d921d038ccd752c61b60
+FROM ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
 
 ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \

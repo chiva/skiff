@@ -8,7 +8,7 @@
 # the CA bundle by date and SHA256 (in ca-bundle/fetch-ca-bundle.sh).
 # Nothing is installed from a package repository, so the same commit always builds with the same
 # tools; everything the build runs (cmake, make, tar, bzip2, sed) comes from the pinned base image.
-FROM pspdev/pspdev:v20261001@sha256:54895e6f5afb71b8f4f6915ee6d5023e1e087ca7afdf2dcb1d7a694a5233e45f
+FROM pspdev/pspdev:v20261101@sha256:ee385df3aa783189d5a033af5eb1d4a9cdd93718fb8bf652ec7bb48e54038a8b
 
 # The docs and AGENTS.md promise GCC 15; fail here if a pspdev bump changes the major version, so
 # the hardware tier is re-run before anything is built with a different compiler.

@@ -11,9 +11,9 @@
 # Usage: build-tls.sh <prefix> [extra cmake arguments...]
 set -eu
 
-MBEDTLS_VERSION=4.1.1
+MBEDTLS_VERSION=4.1.2
 MBEDTLS_SHA256=3359a349e23db3d5536fcee032ae7b2ecbfc08972fab643089b5cbf2a375c98c
-CURL_VERSION=8.22.0
+CURL_VERSION=8.23.0
 CURL_SHA256=5d956a6a22b3c279f50c421ee5d3c9e9d660cb6f115dcf881b579e952130549c
 
 readonly PREFIX="${1:?usage: build-tls.sh <prefix> [extra cmake arguments...]}"

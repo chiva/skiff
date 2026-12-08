@@ -7223,10 +7223,11 @@ static void test_cartridges_sent_from_romm_go_to_their_systems_folder(void) {
     const unsigned roms[] = {92, 112, 93};
     serve_claim(roms, NULL, 3)->max_uses = 1;
     serve_empty_claim();
-    TEST_PRINTF("92 an NES cartridge; 112 a zipped GBA one; 93 an NES game in a 7z archive");
+    TEST_PRINTF("92 an NES cartridge; 112 a GBA one; 93 a zipped NES game, whose CRC-32 RomM "
+                "takes from the archive's contents");
     serve_sent_rom(92, NES_PLATFORM, "Sent 92 (USA).nes", BODY_BYTES, 1);
-    serve_sent_rom(112, GBA_PLATFORM, "Sent 112 (USA).zip", BODY_BYTES, 1);
-    serve_sent_rom(93, NES_PLATFORM, "Sent 93.7z", BODY_BYTES, 1);
+    serve_sent_rom(112, GBA_PLATFORM, "Sent 112 (USA).gba", BODY_BYTES, 1);
+    serve_sent_rom(93, NES_PLATFORM, "Sent 93.zip", BODY_BYTES, 1);
     serve_report(1, "done");
     serve_report(2, "done");
     open_sends_library_with_cartridges();
@@ -7240,7 +7241,7 @@ static void test_cartridges_sent_from_romm_go_to_their_systems_folder(void) {
     assert_job_target(&jobs[0], 92, "ROMS/nes/Sent 92 (USA).nes");
     TEST_ASSERT_EQUAL_INT(SKIFF_ROMM_FORMAT_STORED, jobs[0].format);
     TEST_ASSERT_EQUAL_INT(0, jobs[0].own_folder);
-    assert_job_target(&jobs[1], 112, "ROMS/gba/Sent 112 (USA).zip");
+    assert_job_target(&jobs[1], 112, "ROMS/gba/Sent 112 (USA).gba");
     TEST_ASSERT_EQUAL_INT(0, jobs[1].own_folder);
     TEST_PRINTF("the systems' folders are made before the downloads start");
     TEST_ASSERT_TRUE(exists_under_device("ROMS/nes"));

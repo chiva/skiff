@@ -202,21 +202,20 @@ typedef enum skiff_language {
       "Skiff can't install this file: PS1 games must be .pbp, .chd or .cue files",                 \
       "Skiff no puede instalar este archivo: los juegos de PS1 deben ser .pbp, .chd o .cue")       \
     X(SKIFF_TEXT_INSTALL_UNKNOWN_EXTENSION_NES, 0,                                                 \
-      "Skiff can't install this file: NES games must be .nes or .zip files",                       \
-      "Skiff no puede instalar este archivo: los juegos de NES deben ser .nes o .zip")             \
+      "Skiff can't install this file: NES games must be .nes files",                               \
+      "Skiff no puede instalar este archivo: los juegos de NES deben ser .nes")                    \
     X(SKIFF_TEXT_INSTALL_UNKNOWN_EXTENSION_SNES, 0,                                                \
-      "Skiff can't install this file: SNES games must be .sfc, .smc or .zip files",                \
-      "Skiff no puede instalar este archivo: los juegos de SNES deben ser .sfc, .smc o .zip")      \
+      "Skiff can't install this file: SNES games must be .sfc or .smc files",                      \
+      "Skiff no puede instalar este archivo: los juegos de SNES deben ser .sfc o .smc")            \
     X(SKIFF_TEXT_INSTALL_UNKNOWN_EXTENSION_GB, 0,                                                  \
-      "Skiff can't install this file: Game Boy games must be .gb or .zip files",                   \
-      "Skiff no puede instalar este archivo: los juegos de Game Boy deben ser .gb o .zip")         \
+      "Skiff can't install this file: Game Boy games must be .gb files",                           \
+      "Skiff no puede instalar este archivo: los juegos de Game Boy deben ser .gb")                \
     X(SKIFF_TEXT_INSTALL_UNKNOWN_EXTENSION_GBC, 0,                                                 \
-      "Skiff can't install this file: Game Boy Color games must be .gbc or .zip files",            \
-      "Skiff no puede instalar este archivo: los juegos de Game Boy Color deben ser .gbc o .zip")  \
+      "Skiff can't install this file: Game Boy Color games must be .gbc files",                    \
+      "Skiff no puede instalar este archivo: los juegos de Game Boy Color deben ser .gbc")         \
     X(SKIFF_TEXT_INSTALL_UNKNOWN_EXTENSION_GBA, 0,                                                 \
-      "Skiff can't install this file: Game Boy Advance games must be .gba or .zip files",          \
-      "Skiff no puede instalar este archivo: los juegos de Game Boy Advance deben ser .gba o "     \
-      ".zip")                                                                                      \
+      "Skiff can't install this file: Game Boy Advance games must be .gba files",                  \
+      "Skiff no puede instalar este archivo: los juegos de Game Boy Advance deben ser .gba")       \
     X(SKIFF_TEXT_INSTALL_NO_CONVERSION, 0,                                                         \
       "This RomM doesn't convert this file for the PSP; its admin can turn on download "           \
       "conversion",                                                                                \

@@ -16,15 +16,16 @@ below. Each game must be one file.
 
 | System | RomM platform (folder) | Files Skiff downloads | Where they go |
 |---|---|---|---|
-| NES | `nes` | `.nes`, `.zip` | `ROMS/nes` |
-| SNES | `snes` | `.sfc`, `.smc`, `.zip` | `ROMS/snes` |
-| Game Boy | `gb` | `.gb`, `.zip` | `ROMS/gb` |
-| Game Boy Color | `gbc` | `.gbc`, `.zip` | `ROMS/gbc` |
-| Game Boy Advance | `gba` | `.gba`, `.zip` | `ROMS/gba` |
+| NES | `nes` | `.nes` | `ROMS/nes` |
+| SNES | `snes` | `.sfc`, `.smc` | `ROMS/snes` |
+| Game Boy | `gb` | `.gb` | `ROMS/gb` |
+| Game Boy Color | `gbc` | `.gbc` | `ROMS/gbc` |
+| Game Boy Advance | `gba` | `.gba` | `ROMS/gba` |
 
-A game stored as a folder of several files, or as `.7z` or any other kind of file, is listed but
-cannot be downloaded; its details say why. If your emulator cannot open `.zip` files, keep those
-games unzipped in RomM.
+A game stored as a folder of several files, or as `.zip`, `.7z` or any other kind of file, is
+listed but cannot be downloaded; its details say why. Unzip those games in RomM's library: for a
+`.zip`, RomM checks the files inside it, not the archive Skiff would download, so Skiff could not
+check what arrives.
 
 ## In the library
 

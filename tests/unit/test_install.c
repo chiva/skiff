@@ -767,7 +767,7 @@ static void test_each_emulated_system_takes_its_cartridges_into_its_own_folder(v
         {"nes", "roms:/nes", "Game.NES"},   {"snes", "roms:/snes", "Game.sfc"},
         {"snes", "roms:/snes", "Game.smc"}, {"gb", "roms:/gb", "Game.gb"},
         {"gbc", "roms:/gbc", "Game.gbc"},   {"gba", "roms:/gba", "Game.gba"},
-        {"gba", "roms:/gba", "Game.zip"},
+
     };
     for (size_t i = 0; i < sizeof SYSTEMS / sizeof SYSTEMS[0]; i++) {
         const skiff_installer *system = skiff_install_find_installer(SYSTEMS[i].slug);
@@ -781,8 +781,12 @@ static void test_each_emulated_system_takes_its_cartridges_into_its_own_folder(v
             SKIFF_ROMM_FORMAT_STORED,
             skiff_install_format_for(system, file.file_name, SKIFF_INSTALL_ANY_FORMAT));
     }
-    TEST_PRINTF("another system's cartridge, a 7z archive, a disc image: none of them");
+    TEST_PRINTF("another system's cartridge, an archive (RomM's CRC-32 of a .zip is its contents', "
+                "not the download's), a disc image: none of them");
     an_nes_cartridge();
+    snprintf(file.file_name, sizeof file.file_name, "Game.zip");
+    TEST_ASSERT_EQUAL_INT(SKIFF_INSTALL_UNKNOWN_EXTENSION,
+                          skiff_install_check(installer, &rom, &file));
     snprintf(file.file_name, sizeof file.file_name, "Game.sfc");
     TEST_ASSERT_EQUAL_INT(SKIFF_INSTALL_UNKNOWN_EXTENSION,
                           skiff_install_check(installer, &rom, &file));

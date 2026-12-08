@@ -31,14 +31,15 @@ static const char *const PS1_SHEET_EXTENSIONS[] = {".cue", NULL};
 static const skiff_romm_format PS1_CONVERT_FORMATS[] = {SKIFF_ROMM_FORMAT_PBP,
                                                         SKIFF_ROMM_FORMAT_STORED};
 
-/* Systems the PSP plays through emulators: a cartridge's one file, as stored or zipped, in
- * roms:/<RomM slug>, where the player points the emulator of their choice. */
+/* Systems the PSP plays through emulators: a cartridge's one file, as stored, in roms:/<RomM slug>,
+ * where the player points the emulator of their choice. Not a .zip: RomM's CRC-32 of one is its
+ * contents', not the archive's, so the download's check would refuse every one. */
 #define ROMS_FOLDER(slug) SKIFF_STORAGE_ROOT_ROMS "/" slug
-static const char *const NES_EXTENSIONS[] = {".nes", ".zip", NULL};
-static const char *const SNES_EXTENSIONS[] = {".sfc", ".smc", ".zip", NULL};
-static const char *const GB_EXTENSIONS[] = {".gb", ".zip", NULL};
-static const char *const GBC_EXTENSIONS[] = {".gbc", ".zip", NULL};
-static const char *const GBA_EXTENSIONS[] = {".gba", ".zip", NULL};
+static const char *const NES_EXTENSIONS[] = {".nes", NULL};
+static const char *const SNES_EXTENSIONS[] = {".sfc", ".smc", NULL};
+static const char *const GB_EXTENSIONS[] = {".gb", NULL};
+static const char *const GBC_EXTENSIONS[] = {".gbc", NULL};
+static const char *const GBA_EXTENSIONS[] = {".gba", NULL};
 
 /* One entry per platform Skiff installs (docs/development/adding-a-platform.md). */
 static const skiff_installer INSTALLERS[] = {

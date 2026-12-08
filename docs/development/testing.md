@@ -932,24 +932,23 @@ Afterwards restore Skiff's folder from the backup, and delete the three `.cso` f
 **Emulated systems (R1).** NES, SNES, Game Boy, Game Boy Color and Game Boy Advance games into
 `ROMS/<slug>` ([Adding a platform](adding-a-platform.md)), played in a PSP emulator. The test
 server holds no playable cartridges (fixtures are synthetic): use a RomM whose `nes`, `snes`, `gb`,
-`gbc` and `gba` platforms hold one homebrew or own game each, one of them as a `.zip`, plus one
-game of several files. Install one candidate emulator per system on the Memory Stick first; the
+`gbc` and `gba` platforms hold one homebrew or own game each, plus one `.zip` and one game of
+several files. Install one candidate emulator per system on the Memory Stick first; the
 run picks the guide's recommendation. **First back up Skiff's folder** as for I1.
 
 | # | Step | Pass criteria |
 |---|---|---|
 | R1.1 | Open the library; press right until the last system | the title steps through each system RomM has (`Library (NES)` …), skipping those it lacks; left walks back to `Library (PSP)` |
 | R1.2 | Download one game per system from its details | each lands as `ROMS/<slug>/<file>`; the row says Installed; the log's `queue ROM` line names `roms:/<slug>/…` |
-| R1.3 | Open the game of several files | greyed out; its details say it is a folder of several files |
+| R1.3 | Open the game of several files, and the `.zip` | greyed out; their details say why (a folder of several files; the kind of file) |
 | R1.4 | Send a GBA game from RomM's web UI (Install on device) while the library lists PSP | RomM shows it done; it lands in `ROMS/gba/` |
 | R1.5 | Cancel a download of each kind halfway | no `.part` file left; `ROMS/<slug>/` stays |
-| R1.6 | In each emulator, browse to `ROMS/<slug>` and start the game; also the `.zip` one | it plays at full speed on a PSP-1000; note which emulators open `.zip` files |
+| R1.6 | In each emulator, browse to `ROMS/<slug>` and start the game | it plays at full speed on a PSP-1000 |
 | R1.7 | Delete one cartridge on a computer, launch Skiff | its row is no longer Installed |
 | R1.8 | Read back | no error screens; `scripts/memstick.sh results` |
 
-Record the emulator chosen per system, and whether it reads `.zip`, in
-[Hardware findings](hardware-findings.md) and the [guide](../guide/08-retro-games.md); drop `.zip`
-from a system whose recommended emulator cannot open it.
+Record the emulator chosen per system in [Hardware findings](hardware-findings.md) and the
+[guide](../guide/08-retro-games.md).
 
 ## UI prototype
 

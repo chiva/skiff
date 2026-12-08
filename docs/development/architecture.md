@@ -857,7 +857,8 @@ typedef struct skiff_installer {
 
 Seven installers are registered (`src/install/install.c`). PSP: `psp` → `.iso`, `.cso`, `.zso` (any
 case) → `games:`, which is `<device>/ISO`. Emulated systems: `nes`, `snes`, `gb`, `gbc` and `gba`,
-each a cartridge's one file (its own extensions, or `.zip`) as stored → `roms:/<slug>`, which is
+each a cartridge's one file (its own extensions; not a `.zip`, whose CRC-32 RomM takes from its
+contents, so the download's check would refuse it) as stored → `roms:/<slug>`, which is
 `<device>/ROMS/<slug>`, where the player points the emulator of their choice; the CRC-32 RomM lists
 checks the download as for any stored file. PS1: `psx` → `.pbp` as stored, or `.chd` converted by
 RomM into PBP → `ps1games:`, which is `<device>/PSP/GAME`, each game in a folder named after its

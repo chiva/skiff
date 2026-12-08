@@ -147,15 +147,15 @@ Memory Stick, whatever the emulator: Skiff places files and never detects, insta
 emulators, nor handles BIOS files. See [Adding a platform](adding-a-platform.md).
 
 Built: the platforms the app lists come from one table, the d-pad steps through every platform RomM
-has, and NES, SNES, Game Boy, Game Boy Color and Game Boy Advance games (one file, as stored or
+has, and NES, SNES, Game Boy, Game Boy Color and Game Boy Advance games (one file, as stored, not
 zipped) install from the library, Download all and RomM's web UI, with the
 [guide](../guide/08-retro-games.md). Still to do: a hardware run on a PSP-1000 that picks a
-recommended emulator per system and checks it opens `.zip` files, and whether the 512 installed
-games Skiff keeps track of is enough for libraries of small cartridges (raising it costs heap).
-Later, driven by [platform requests](https://github.com/chiva/skiff/issues?q=label%3Aplatform):
-more systems, RetroArch playlists over the same folders once RetroArch is measured on a PSP-1000,
-and systems on discs (several files, as PS1's cue sheets). Saves of emulated games are not
-planned.
+recommended emulator per system, and whether the 512 installed games Skiff keeps track of is enough
+for libraries of small cartridges (raising it costs heap). Zipped games need a check of their own:
+RomM's CRC-32 of a `.zip` is its contents', not the archive's. Later, driven by
+[platform requests](https://github.com/chiva/skiff/issues?q=label%3Aplatform): more systems,
+RetroArch playlists over the same folders once RetroArch is measured on a PSP-1000, and systems on
+discs (several files, as PS1's cue sheets). Saves of emulated games are not planned.
 
 ## Also planned
 

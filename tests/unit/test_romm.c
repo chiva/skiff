@@ -277,7 +277,7 @@ static void test_a_missing_platform_is_not_found(void) {
     serve_fixture("/api/platforms", "romm/platforms.http");
     skiff_romm_platform platform;
     TEST_ASSERT_EQUAL_INT(SKIFF_ERR_ROMM_NOT_FOUND,
-                          skiff_romm_find_platform(&client, "ps2", &platform));
+                          skiff_romm_find_platform(&client, "n64", &platform));
     TEST_ASSERT_EQUAL_UINT64(0, platform.id);
 }
 

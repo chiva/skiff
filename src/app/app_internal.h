@@ -282,9 +282,10 @@ typedef struct app_sends {
 } app_sends;
 
 /* The platforms whose games the app installs (app_connect.c's table), in the order the library
- * offers them (left to right on the d-pad): PSP, which it lists first, then PS1. Each one's RomM
- * slug also names its installer (skiff/install.h). */
-#define APP_PLATFORM_COUNT 2
+ * offers them (left to right on the d-pad): PSP, which it lists first, then PS1, then the systems
+ * the PSP plays through emulators (NES, SNES, Game Boy, Game Boy Color, Game Boy Advance). Each
+ * one's RomM slug also names its installer (skiff/install.h). */
+#define APP_PLATFORM_COUNT 7
 /* The first of them, which the library lists until RomM says which it has. */
 #define APP_PLATFORM_FIRST 0
 

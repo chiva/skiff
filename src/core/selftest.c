@@ -235,6 +235,10 @@ static const unsigned char SELFTEST_SFO[] = {
     0x08, 0x00, 0x00, 0x00, 'T',  'I',  'T',  'L',  'E',  0x00, 'L',  'E',  'V',  'E',  'L',  0x00,
     'S',  'k',  'i',  'f',  'f',  0x00, 0x00, 0x00, 0x04, 0x03, 0x02, 0x01};
 
+/* A device and app folder the installer table's folders are resolved against. */
+#define SKIFF_SELFTEST_TABLE_DEVICE "ms0:"
+#define SKIFF_SELFTEST_TABLE_APP "ms0:/PSP/GAME/Skiff"
+
 /* The storage the current run was given, for the checks that touch the device. */
 static const skiff_selftest_env *run_env;
 
@@ -559,6 +563,43 @@ static const char *check_safe_names(void) {
                           SKIFF_SELFTEST_WIDE_EXTENSION) == 0
                ? NULL
                : "a long name was not cut between characters";
+}
+
+/* Every installer's folder resolves on this device and maps back to the same logical path, its
+ * slug finds it, and its extensions are lowercase with their dot: a row added for a new system is
+ * usable where Skiff runs. */
+static const char *check_install_table(void) {
+    skiff_storage_roots roots;
+    if (skiff_storage_roots_init(SKIFF_SELFTEST_TABLE_DEVICE, SKIFF_SELFTEST_TABLE_APP, &roots) !=
+        SKIFF_OK) {
+        return "the storage roots did not build";
+    }
+    const skiff_installer *installer = NULL;
+    for (size_t i = 0; (installer = skiff_install_installer_at(i)) != NULL; i++) {
+        if (skiff_install_find_installer(installer->romm_platform_slug) != installer) {
+            return "an installer's slug finds another one";
+        }
+        char folder[SKIFF_STORAGE_PATH_MAX];
+        char logical[SKIFF_STORAGE_PATH_MAX];
+        if (skiff_storage_resolve(&roots, installer->target_dir, folder, sizeof folder) !=
+                SKIFF_OK ||
+            skiff_storage_logical_path(&roots, folder, logical, sizeof logical) != SKIFF_OK ||
+            strcmp(logical, installer->target_dir) != 0) {
+            return "an installer's folder does not resolve";
+        }
+        for (const char *const *extension = installer->extensions; *extension != NULL;
+             extension++) {
+            if ((*extension)[0] != '.' || (*extension)[1] == '\0') {
+                return "an installer's extension has no dot";
+            }
+            for (const char *c = *extension; *c != '\0'; c++) {
+                if (*c >= 'A' && *c <= 'Z') {
+                    return "an installer's extension is not lowercase";
+                }
+            }
+        }
+    }
+    return skiff_install_installer_at(0) != NULL ? NULL : "there are no installers";
 }
 
 /* The player's text comes from UTF-8 tables and is filled with snprintf'd numbers on newlib. */
@@ -1369,6 +1410,7 @@ static const selftest_check CHECKS[] = {
     {"app-wrap", check_app_wrap},
     {"jobs-queue", check_jobs_queue},
     {"install-manifest", check_install_manifest},
+    {"install-table", check_install_table},
     {"storage-list", check_storage_list},
     {"disc-image", check_disc_image},
     {"saves-unit", check_saves_unit},

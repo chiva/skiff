@@ -61,6 +61,9 @@ typedef struct skiff_installer {
 /* The installer for a RomM platform slug, ignoring case; NULL when Skiff has none. */
 const skiff_installer *skiff_install_find_installer(const char *romm_platform_slug);
 
+/* The installer at index in Skiff's table (PSP first); NULL past the last. */
+const skiff_installer *skiff_install_installer_at(size_t index);
+
 /* Whether a ROM file can be installed, and why not: a reason the UI can show. */
 typedef enum skiff_install_support {
     SKIFF_INSTALL_SUPPORTED,

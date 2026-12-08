@@ -31,12 +31,26 @@ static const char *const PS1_SHEET_EXTENSIONS[] = {".cue", NULL};
 static const skiff_romm_format PS1_CONVERT_FORMATS[] = {SKIFF_ROMM_FORMAT_PBP,
                                                         SKIFF_ROMM_FORMAT_STORED};
 
+/* Systems the PSP plays through emulators: a cartridge's one file, as stored or zipped, in
+ * roms:/<RomM slug>, where the player points the emulator of their choice. */
+#define ROMS_FOLDER(slug) SKIFF_STORAGE_ROOT_ROMS "/" slug
+static const char *const NES_EXTENSIONS[] = {".nes", ".zip", NULL};
+static const char *const SNES_EXTENSIONS[] = {".sfc", ".smc", ".zip", NULL};
+static const char *const GB_EXTENSIONS[] = {".gb", ".zip", NULL};
+static const char *const GBC_EXTENSIONS[] = {".gbc", ".zip", NULL};
+static const char *const GBA_EXTENSIONS[] = {".gba", ".zip", NULL};
+
 /* One entry per platform Skiff installs (docs/development/adding-a-platform.md). */
 static const skiff_installer INSTALLERS[] = {
     {"psp", PSP_EXTENSIONS, PSP_CONVERT_EXTENSIONS, PSP_CONVERT_FORMATS, NULL,
      SKIFF_STORAGE_ROOT_GAMES, NULL, NULL},
     {"psx", PS1_EXTENSIONS, PS1_CONVERT_EXTENSIONS, PS1_CONVERT_FORMATS, PS1_SHEET_EXTENSIONS,
      SKIFF_STORAGE_ROOT_PS1_GAMES, PS1_EBOOT_NAME, NULL},
+    {"nes", NES_EXTENSIONS, NULL, NULL, NULL, ROMS_FOLDER("nes"), NULL, NULL},
+    {"snes", SNES_EXTENSIONS, NULL, NULL, NULL, ROMS_FOLDER("snes"), NULL, NULL},
+    {"gb", GB_EXTENSIONS, NULL, NULL, NULL, ROMS_FOLDER("gb"), NULL, NULL},
+    {"gbc", GBC_EXTENSIONS, NULL, NULL, NULL, ROMS_FOLDER("gbc"), NULL, NULL},
+    {"gba", GBA_EXTENSIONS, NULL, NULL, NULL, ROMS_FOLDER("gba"), NULL, NULL},
 };
 
 static char ascii_lower(char c) {
@@ -65,6 +79,10 @@ const skiff_installer *skiff_install_find_installer(const char *romm_platform_sl
         }
     }
     return NULL;
+}
+
+const skiff_installer *skiff_install_installer_at(size_t index) {
+    return index < sizeof INSTALLERS / sizeof INSTALLERS[0] ? &INSTALLERS[index] : NULL;
 }
 
 /* The name's extension, dot included ("" without one); a leading dot does not start one. */

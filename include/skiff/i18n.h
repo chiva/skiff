@@ -105,6 +105,16 @@ typedef enum skiff_language {
       "No hay juegos de PSP en esta biblioteca de RomM")                                           \
     X(SKIFF_TEXT_LIBRARY_EMPTY_PS1, 0, "There are no PS1 games in this RomM library",              \
       "No hay juegos de PS1 en esta biblioteca de RomM")                                           \
+    X(SKIFF_TEXT_LIBRARY_EMPTY_NES, 0, "There are no NES games in this RomM library",              \
+      "No hay juegos de NES en esta biblioteca de RomM")                                           \
+    X(SKIFF_TEXT_LIBRARY_EMPTY_SNES, 0, "There are no SNES games in this RomM library",            \
+      "No hay juegos de SNES en esta biblioteca de RomM")                                          \
+    X(SKIFF_TEXT_LIBRARY_EMPTY_GB, 0, "There are no Game Boy games in this RomM library",          \
+      "No hay juegos de Game Boy en esta biblioteca de RomM")                                      \
+    X(SKIFF_TEXT_LIBRARY_EMPTY_GBC, 0, "There are no Game Boy Color games in this RomM library",   \
+      "No hay juegos de Game Boy Color en esta biblioteca de RomM")                                \
+    X(SKIFF_TEXT_LIBRARY_EMPTY_GBA, 0, "There are no Game Boy Advance games in this RomM library", \
+      "No hay juegos de Game Boy Advance en esta biblioteca de RomM")                              \
     /* A list's title when RomM has PSP and PS1 games: the list, then the platform listed. */      \
     X(SKIFF_TEXT_TITLE_ON_PLATFORM, 2, "{1} ({2})", "{1} ({2})")                                   \
     X(SKIFF_TEXT_LIBRARY_COUNT, 1, "{1} games", "{1} juegos")                                      \
@@ -126,6 +136,17 @@ typedef enum skiff_language {
       "No hay juegos de PSP en esta colección")                                                    \
     X(SKIFF_TEXT_COLLECTION_EMPTY_PS1, 0, "There are no PS1 games in this collection",             \
       "No hay juegos de PS1 en esta colección")                                                    \
+    X(SKIFF_TEXT_COLLECTION_EMPTY_NES, 0, "There are no NES games in this collection",             \
+      "No hay juegos de NES en esta colección")                                                    \
+    X(SKIFF_TEXT_COLLECTION_EMPTY_SNES, 0, "There are no SNES games in this collection",           \
+      "No hay juegos de SNES en esta colección")                                                   \
+    X(SKIFF_TEXT_COLLECTION_EMPTY_GB, 0, "There are no Game Boy games in this collection",         \
+      "No hay juegos de Game Boy en esta colección")                                               \
+    X(SKIFF_TEXT_COLLECTION_EMPTY_GBC, 0, "There are no Game Boy Color games in this collection",  \
+      "No hay juegos de Game Boy Color en esta colección")                                         \
+    X(SKIFF_TEXT_COLLECTION_EMPTY_GBA, 0,                                                          \
+      "There are no Game Boy Advance games in this collection",                                    \
+      "No hay juegos de Game Boy Advance en esta colección")                                       \
     X(SKIFF_TEXT_COLLECTION_UNNAMED, 0, "Untitled collection", "Colección sin nombre")             \
     /* "Download all" (the favourites, or an open collection). */                                  \
     X(SKIFF_TEXT_DOWNLOAD_ALL, 0, "Download all", "Descargar todo")                                \
@@ -180,6 +201,22 @@ typedef enum skiff_language {
     X(SKIFF_TEXT_INSTALL_UNKNOWN_EXTENSION_PS1, 0,                                                 \
       "Skiff can't install this file: PS1 games must be .pbp, .chd or .cue files",                 \
       "Skiff no puede instalar este archivo: los juegos de PS1 deben ser .pbp, .chd o .cue")       \
+    X(SKIFF_TEXT_INSTALL_UNKNOWN_EXTENSION_NES, 0,                                                 \
+      "Skiff can't install this file: NES games must be .nes or .zip files",                       \
+      "Skiff no puede instalar este archivo: los juegos de NES deben ser .nes o .zip")             \
+    X(SKIFF_TEXT_INSTALL_UNKNOWN_EXTENSION_SNES, 0,                                                \
+      "Skiff can't install this file: SNES games must be .sfc, .smc or .zip files",                \
+      "Skiff no puede instalar este archivo: los juegos de SNES deben ser .sfc, .smc o .zip")      \
+    X(SKIFF_TEXT_INSTALL_UNKNOWN_EXTENSION_GB, 0,                                                  \
+      "Skiff can't install this file: Game Boy games must be .gb or .zip files",                   \
+      "Skiff no puede instalar este archivo: los juegos de Game Boy deben ser .gb o .zip")         \
+    X(SKIFF_TEXT_INSTALL_UNKNOWN_EXTENSION_GBC, 0,                                                 \
+      "Skiff can't install this file: Game Boy Color games must be .gbc or .zip files",            \
+      "Skiff no puede instalar este archivo: los juegos de Game Boy Color deben ser .gbc o .zip")  \
+    X(SKIFF_TEXT_INSTALL_UNKNOWN_EXTENSION_GBA, 0,                                                 \
+      "Skiff can't install this file: Game Boy Advance games must be .gba or .zip files",          \
+      "Skiff no puede instalar este archivo: los juegos de Game Boy Advance deben ser .gba o "     \
+      ".zip")                                                                                      \
     X(SKIFF_TEXT_INSTALL_NO_CONVERSION, 0,                                                         \
       "This RomM doesn't convert this file for the PSP; its admin can turn on download "           \
       "conversion",                                                                                \

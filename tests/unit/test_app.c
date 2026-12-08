@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <zlib.h>
 
 #include "skiff/app.h"
@@ -1958,6 +1959,16 @@ static void assert_job_target(const skiff_job *job, uint64_t rom_id, const char 
     TEST_PRINTF("job for %llu: %s", (unsigned long long)job->rom_id, job->target);
     TEST_ASSERT_EQUAL_UINT64(rom_id, job->rom_id);
     TEST_ASSERT_EQUAL_STRING(target, job->target);
+}
+
+/* Whether a folder exists at relative, under the test's device. */
+static int exists_under_device(const char *relative) {
+    char path[TEMP_DIR_PATH_MAX];
+    TEST_ASSERT_TRUE(temp_dir_path(dir, relative, path, sizeof path));
+    struct stat info;
+    const int found = stat(path, &info) == 0 && S_ISDIR(info.st_mode);
+    TEST_PRINTF("%s: %s", path, found ? "a folder" : "missing");
+    return found;
 }
 
 static void test_a_batch_of_its_own_sorts_and_queues_apart_from_download_all(void) {
@@ -7138,6 +7149,105 @@ static void test_the_dpad_switches_the_library_between_psp_and_ps1_games(void) {
     TEST_ASSERT_FALSE(shows("Disc 71"));
 }
 
+/* A RomM with NES and GBA platforms beside the PSP one, and no PS1. */
+#define NES_PLATFORM 9U
+#define GBA_PLATFORM 11U
+static void open_sends_library_with_cartridges(void) {
+    write_sends_config(SENDS_SCOPES, "");
+    serve_raw("/api/heartbeat",
+              JSON_OK "{\"SYSTEM\":{\"VERSION\":\"" SAVES_ROMM "\"},\"DEVICE_INSTALL\":{"
+                      "\"ENABLED\":true}}");
+    serve_raw("/api/platforms",
+              JSON_OK "[{\"id\":1,\"slug\":\"psp\",\"display_name\":\"PlayStation Portable\","
+                      "\"rom_count\":3},{\"id\":9,\"slug\":\"nes\",\"display_name\":"
+                      "\"Nintendo Entertainment System\",\"rom_count\":1},{\"id\":11,\"slug\":"
+                      "\"gba\",\"display_name\":\"Game Boy Advance\",\"rom_count\":1}]");
+    serve_page(0, 3, 3);
+    create_app();
+    run_until(SKIFF_APP_SCREEN_LIBRARY);
+}
+
+/* RomM's one game of platform, a cartridge named name. */
+static void serve_cartridge_page(unsigned platform, unsigned id, const char *name,
+                                 const char *fs_name) {
+    char path[256];
+    snprintf(path, sizeof path, "/api/roms?platform_ids=%u&limit=25&offset=0" LIST_QUERY, platform);
+    char raw[1024];
+    snprintf(raw, sizeof raw,
+             JSON_OK "{\"items\":[{\"id\":%u,\"platform_id\":%u,\"name\":\"%s\",\"fs_name\":"
+                     "\"%s\",\"fs_size_bytes\":%u,\"crc_hash\":\"%08x\"}],"
+                     "\"total\":1,\"limit\":25,\"offset\":0}",
+             id, platform, name, fs_name, BODY_BYTES, (unsigned)body_crc);
+    serve_raw(path, raw);
+}
+
+static void test_the_dpad_steps_over_platforms_romm_does_not_have(void) {
+    serve_register(1);
+    serve_empty_claim();
+    serve_cartridge_page(NES_PLATFORM, 91, "Cart 91", "Cart 91 (USA).nes");
+    serve_cartridge_page(GBA_PLATFORM, 111, "Cart 111", "Cart 111 (USA).gba");
+    open_sends_library_with_cartridges();
+    TEST_ASSERT_EQUAL_STRING("Library (PSP)", view()->title);
+    TEST_PRINTF("right: past the PS1, which RomM lacks, to the NES");
+    frame(SKIFF_UI_ACTION_RIGHT);
+    run_until(SKIFF_APP_SCREEN_LIBRARY);
+    wait_ms(200);
+    finish_call();
+    TEST_ASSERT_EQUAL_STRING("Library (NES)", view()->title);
+    TEST_ASSERT_TRUE(shows("Cart 91"));
+    TEST_PRINTF("right again: the GBA, then nothing further");
+    frame(SKIFF_UI_ACTION_RIGHT);
+    run_until(SKIFF_APP_SCREEN_LIBRARY);
+    wait_ms(200);
+    finish_call();
+    TEST_ASSERT_EQUAL_STRING("Library (GBA)", view()->title);
+    TEST_ASSERT_TRUE(shows("Cart 111"));
+    frame(SKIFF_UI_ACTION_RIGHT);
+    TEST_ASSERT_EQUAL_STRING("Library (GBA)", view()->title);
+    TEST_PRINTF("left twice: the NES, then the PSP");
+    frame(SKIFF_UI_ACTION_LEFT);
+    run_until(SKIFF_APP_SCREEN_LIBRARY);
+    wait_ms(200);
+    finish_call();
+    TEST_ASSERT_EQUAL_STRING("Library (NES)", view()->title);
+    frame(SKIFF_UI_ACTION_LEFT);
+    run_until(SKIFF_APP_SCREEN_LIBRARY);
+    wait_ms(200);
+    finish_call();
+    TEST_ASSERT_EQUAL_STRING("Library (PSP)", view()->title);
+    TEST_ASSERT_TRUE(shows("Game 1"));
+}
+
+static void test_cartridges_sent_from_romm_go_to_their_systems_folder(void) {
+    serve_register(1);
+    const unsigned roms[] = {92, 112, 93};
+    serve_claim(roms, NULL, 3)->max_uses = 1;
+    serve_empty_claim();
+    TEST_PRINTF("92 an NES cartridge; 112 a zipped GBA one; 93 an NES game in a 7z archive");
+    serve_sent_rom(92, NES_PLATFORM, "Sent 92 (USA).nes", BODY_BYTES, 1);
+    serve_sent_rom(112, GBA_PLATFORM, "Sent 112 (USA).zip", BODY_BYTES, 1);
+    serve_sent_rom(93, NES_PLATFORM, "Sent 93.7z", BODY_BYTES, 1);
+    serve_report(1, "done");
+    serve_report(2, "done");
+    open_sends_library_with_cartridges();
+    assert_reported(1, "done", NULL);
+    assert_reported(2, "done", NULL);
+    assert_reported(3, "failed", english(SKIFF_TEXT_INSTALL_UNKNOWN_EXTENSION_NES));
+
+    skiff_job jobs[SKIFF_JOBS_MAX];
+    TEST_ASSERT_EQUAL_size_t(2, list_jobs(jobs));
+    TEST_PRINTF("each into ROMS/<system>, as RomM stores it, with no folder of its own");
+    assert_job_target(&jobs[0], 92, "ROMS/nes/Sent 92 (USA).nes");
+    TEST_ASSERT_EQUAL_INT(SKIFF_ROMM_FORMAT_STORED, jobs[0].format);
+    TEST_ASSERT_EQUAL_INT(0, jobs[0].own_folder);
+    assert_job_target(&jobs[1], 112, "ROMS/gba/Sent 112 (USA).zip");
+    TEST_ASSERT_EQUAL_INT(0, jobs[1].own_folder);
+    TEST_PRINTF("the systems' folders are made before the downloads start");
+    TEST_ASSERT_TRUE(exists_under_device("ROMS/nes"));
+    TEST_ASSERT_TRUE(exists_under_device("ROMS/gba"));
+    TEST_ASSERT_EQUAL_STRING("From RomM: 2 added, 1 not added (see RomM)", view()->status);
+}
+
 static void test_every_platform_the_app_lists_has_an_installer_psp_first(void) {
     TEST_ASSERT_EQUAL_STRING(SKIFF_APP_PLATFORM_SLUG, app_platform_slug(APP_PLATFORM_FIRST));
     for (int i = 0; i < APP_PLATFORM_COUNT; i++) {
@@ -8072,6 +8182,8 @@ int main(void) {
     RUN_TEST(test_a_ps1_disc_stored_as_a_cue_sheet_with_tracks_downloads_by_its_sheet);
     RUN_TEST(test_the_dpad_switches_the_library_between_psp_and_ps1_games);
     RUN_TEST(test_every_platform_the_app_lists_has_an_installer_psp_first);
+    RUN_TEST(test_the_dpad_steps_over_platforms_romm_does_not_have);
+    RUN_TEST(test_cartridges_sent_from_romm_go_to_their_systems_folder);
     RUN_TEST(test_a_romm_with_psp_games_alone_offers_no_switch);
     RUN_TEST(test_a_romm_with_ps1_games_alone_lists_them);
     RUN_TEST(test_claims_repeat_every_interval_and_empty_ones_leave_no_trace);

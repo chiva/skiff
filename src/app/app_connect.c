@@ -265,12 +265,28 @@ typedef struct app_platform_info {
     skiff_text_id multiple_files;
 } app_platform_info;
 
+/* An emulated system's row: its texts end in _<suffix>, and a folder of several files reads as
+ * it does for a PSP game. */
+#define APP_EMULATED(slug, label, suffix)                                                          \
+    {slug,                                                                                         \
+     label,                                                                                        \
+     SKIFF_TEXT_LIBRARY_EMPTY_##suffix,                                                            \
+     SKIFF_TEXT_COLLECTION_EMPTY_##suffix,                                                         \
+     SKIFF_TEXT_INSTALL_UNKNOWN_EXTENSION_##suffix,                                                \
+     SKIFF_TEXT_INSTALL_MULTIPLE_FILES}
+
 static const app_platform_info APP_PLATFORMS[] = {
     {SKIFF_APP_PLATFORM_SLUG, "PSP", SKIFF_TEXT_LIBRARY_EMPTY, SKIFF_TEXT_COLLECTION_EMPTY,
      SKIFF_TEXT_INSTALL_UNKNOWN_EXTENSION, SKIFF_TEXT_INSTALL_MULTIPLE_FILES},
     {SKIFF_APP_PS1_PLATFORM_SLUG, "PS1", SKIFF_TEXT_LIBRARY_EMPTY_PS1,
      SKIFF_TEXT_COLLECTION_EMPTY_PS1, SKIFF_TEXT_INSTALL_UNKNOWN_EXTENSION_PS1,
      SKIFF_TEXT_INSTALL_MULTIPLE_FILES_PS1},
+    /* Systems the PSP plays through emulators (roms:/<slug>). */
+    APP_EMULATED("nes", "NES", NES),
+    APP_EMULATED("snes", "SNES", SNES),
+    APP_EMULATED("gb", "GB", GB),
+    APP_EMULATED("gbc", "GBC", GBC),
+    APP_EMULATED("gba", "GBA", GBA),
 };
 _Static_assert(sizeof APP_PLATFORMS / sizeof APP_PLATFORMS[0] == APP_PLATFORM_COUNT,
                "APP_PLATFORM_COUNT must match the platform table");

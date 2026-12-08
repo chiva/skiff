@@ -7,7 +7,7 @@ looks for it: a folder of its own in `PSP/GAME`, which the XMB lists under **Gam
 > [!NOTE]
 > PS1 games arrive with the release after Skiff 0.7.0. A game stored as an `EBOOT.PBP` works with
 > RomM 5.4 or newer. A game stored as a `.chd` or a `.cue` needs a RomM that can convert PS1 discs for the PSP,
-> which no RomM release does yet (November 2026). EBOOTs made by RomM's converter have been played
+> which no RomM release does yet (December 2026). EBOOTs made by RomM's converter have been played
 > on a PSP-1000 with ARK custom firmware; Skiff's own PS1 downloads have not been through a test on
 > a real PSP yet.
 

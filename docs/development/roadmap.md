@@ -134,8 +134,9 @@ against a released RomM.
 Built: the `pbp` download format and the check of a converted EBOOT, the PS1 installer (a folder
 per game in `PSP/GAME`, never one Skiff did not make), PS1 games sent from RomM's web UI
 (**Install on device**), PS1 games in the library (the d-pad's left and right switch between PSP
-and PS1 when RomM has both), and the [guide](../guide/07-ps1-games.md). Still to do: games stored
-as `.cue` with their tracks, and a hardware run against a RomM that converts. Multi-disc games and
+and PS1 when RomM has both), games stored as a `.cue` with its tracks (from their details or sent
+from RomM; **Download all** leaves them out), and the [guide](../guide/07-ps1-games.md). Still to
+do: a hardware run against a RomM that converts. Multi-disc games and
 PS1 saves are not planned for this phase. The format and the hardware tests behind it are in
 [PS1 games on PSP](pops.md).
 

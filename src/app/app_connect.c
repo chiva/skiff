@@ -287,6 +287,7 @@ skiff_text_id app_platform_text(const skiff_app *app, uint64_t platform_id, skif
         {SKIFF_TEXT_LIBRARY_EMPTY, SKIFF_TEXT_LIBRARY_EMPTY_PS1},
         {SKIFF_TEXT_COLLECTION_EMPTY, SKIFF_TEXT_COLLECTION_EMPTY_PS1},
         {SKIFF_TEXT_INSTALL_UNKNOWN_EXTENSION, SKIFF_TEXT_INSTALL_UNKNOWN_EXTENSION_PS1},
+        {SKIFF_TEXT_INSTALL_MULTIPLE_FILES, SKIFF_TEXT_INSTALL_MULTIPLE_FILES_PS1},
     };
     const uint64_t ps1 = app->platforms[APP_PLATFORM_PS1].id;
     if (ps1 == 0 || platform_id != ps1) {

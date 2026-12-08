@@ -37,8 +37,8 @@ Skiff is an independent project. It is not made by or affiliated with the RomM t
 | Sync PSP saves with RomM: one-sided changes sync on their own, and Skiff asks only when it cannot safely choose (0.4.0) | ✅ | |
 | Get games sent from RomM's web UI (Install on device, RomM 5.4) (0.5.0) | ✅ | |
 | PSP games stored as CHD, converted to CSO by RomM 5.4 as they download (0.7.0) | ✅ | |
-| PS1 games into `PSP/GAME`, stored as `EBOOT.PBP` or as CHD that RomM converts (after 0.7.0; CHD needs a RomM that converts PS1 discs) | ✅ | |
-| PS1 games stored as `.bin/.cue`, and games of several discs | | ✅ |
+| PS1 games into `PSP/GAME`, stored as `EBOOT.PBP`, or as CHD or `.cue` with its tracks that RomM converts (after 0.7.0; converting needs a RomM that converts PS1 discs) | ✅ | |
+| PS1 games of several discs | | ✅ |
 | Retro systems through PSP emulators (NES, SNES, GBA…) | | ✅ |
 
 Saves go to the same RomM slot where RomM clients such as Argosy keep PPSSPP's saves, and a real

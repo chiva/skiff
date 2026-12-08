@@ -87,6 +87,10 @@ typedef enum skiff_job_state {
 typedef struct skiff_job {
     uint64_t rom_id;
     uint64_t size;
+    /* RomM's id for the file when it is one of its ROM's several, converted with the rest beside
+     * it (a disc's cue sheet with its tracks: skiff_romm_member_url()); size and crc32 are then the
+     * whole ROM's. 0 for a ROM's only file. Only ever with a format. */
+    uint64_t file_id;
     /* Never reused while the queue file lives. */
     uint32_t id;
     int has_crc32;
@@ -123,6 +127,8 @@ typedef struct skiff_job_request {
     const char *file_name;
     const char *target;
     uint64_t size;
+    /* See skiff_job.file_id. */
+    uint64_t file_id;
     /* See skiff_job.format. */
     skiff_romm_format format;
     int has_crc32;

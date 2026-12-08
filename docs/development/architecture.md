@@ -848,6 +848,7 @@ typedef struct skiff_installer {
     const char *const *extensions;      /* {".iso", ".cso", ".zso", NULL} */
     const char *const *convert_extensions;      /* {".chd", NULL}: RomM converts them */
     const skiff_romm_format *convert_formats;   /* CSO, ZSO, ISO, then STORED: by preference */
+    const char *const *sheet_extensions;        /* NULL, or {".cue", NULL}: stands for several files */
     const char *target_dir;             /* "games:", which is <device>/ISO */
     const char *folder_file_name;       /* NULL, or "EBOOT.PBP": a folder per game */
     skiff_err (*post_install)(const char *installed_path); /* optional */
@@ -873,8 +874,15 @@ The details screen knows what RomM offers (the ROM's `download_formats`) and say
 CSO: RomM converts it first", or why it cannot be downloaded; lists, Download all and games sent
 from RomM go by the heartbeat's `CONVERTO.ENABLED` and ask for CSO (a RomM that will not convert
 one fails its download with 221). The file is named after the format (`Game.chd` →
-`games:/Game.cso`), and Skiff's own converted copy keeps its place only in that format. PS1 and emulated systems are new
-table entries; see [Adding a platform](adding-a-platform.md). A ROM that is a folder of several
+`games:/Game.cso`), and Skiff's own converted copy keeps its place only in that format. A PS1 disc
+stored as a `.cue` with its tracks is a ROM of several files, which RomM converts only when the
+request names one of them: `skiff_install_entry_file()` picks the folder's only sheet
+(`sheet_extensions`), with the whole ROM's size and CRC-32 so the manifest compares like with
+like, and the job carries the sheet's RomM id (`skiff_job.file_id`), which the runner sends as
+`&file_ids=` after the format (`skiff_romm_member_url()`). RomM lists no `download_formats` for
+such a ROM, so the details screen goes by the heartbeat there too. Download all reads lists,
+which carry a file only for a ROM of one, and leaves these games out. PS1 and emulated systems are new
+table entries; see [Adding a platform](adding-a-platform.md). A ROM that is any other folder of several
 files, a file with another extension, or a name RomM gives in a way Skiff cannot use
 (`skiff_romm_name_status`) is listed but not installable, with the reason the UI shows.
 

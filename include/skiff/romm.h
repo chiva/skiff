@@ -53,8 +53,9 @@
  * fits; a body made of tiny values is refused instead of costing megabytes. A request then peaks
  * near 2 MB: the body, the tree and its strings. */
 #define SKIFF_ROMM_JSON_NODES_MAX 32768
-/* Files of one ROM kept by skiff_romm_get_rom(); a PSP game is one file. */
-#define SKIFF_ROMM_FILES_MAX 16
+/* Files of one ROM kept by skiff_romm_get_rom(): a PSP game is one file, a PS1 disc stored as a
+ * cue sheet at most the sheet and a CD's 99 tracks. */
+#define SKIFF_ROMM_FILES_MAX 100
 
 /* Buffer sizes, terminator included. A longer value from RomM is refused (204), never cut. */
 #define SKIFF_ROMM_VERSION_MAX 32
@@ -64,9 +65,9 @@
 #define SKIFF_ROMM_FILE_NAME_MAX 256
 /* A request URL: the server address plus a path and query Skiff builds. */
 #define SKIFF_ROMM_URL_MAX (SKIFF_CONFIG_URL_MAX + 256)
-/* A download URL: every byte of a file name may become "%XX"; the 64 hold the path around it and a
- * "?format=" query. */
-#define SKIFF_ROMM_CONTENT_URL_MAX (SKIFF_CONFIG_URL_MAX + 64 + 3 * SKIFF_ROMM_FILE_NAME_MAX)
+/* A download URL: every byte of a file name may become "%XX"; the 96 hold the path around it, a
+ * "?format=" query and a "&file_ids=" one. */
+#define SKIFF_ROMM_CONTENT_URL_MAX (SKIFF_CONFIG_URL_MAX + 96 + 3 * SKIFF_ROMM_FILE_NAME_MAX)
 /* Where RomM's web server serves the pictures it keeps (covers, screenshots), without a token. */
 #define SKIFF_ROMM_COVER_PREFIX "/assets/romm/resources/"
 /* A cover path as RomM gives it, e.g.
@@ -152,6 +153,9 @@ typedef enum skiff_romm_name_status {
 #define SKIFF_ROMM_NAME_CUT_MARKER "~"
 
 typedef struct skiff_romm_file {
+    /* RomM's id for the file, which picks it out of a ROM of several
+     * (skiff_romm_member_url()); 0 when RomM gave none Skiff can read (RomM gives no file 0). */
+    uint64_t id;
     char file_name[SKIFF_ROMM_FILE_NAME_MAX];
     uint64_t size;
     int has_crc32;
@@ -443,6 +447,17 @@ skiff_err skiff_romm_get_rom(skiff_romm_client *client, uint64_t rom_id, skiff_r
 skiff_err skiff_romm_content_url(const skiff_romm_client *client, uint64_t rom_id,
                                  const skiff_romm_file *file, skiff_romm_format format, char *out,
                                  size_t out_size);
+
+/*
+ * As skiff_romm_content_url() for a file that is one of its ROM's several, converted with the rest
+ * of them beside it (a disc's cue sheet with its tracks): "&file_ids=<file's id>" after the format,
+ * without which RomM refuses to convert a ROM of several files (406). Also
+ * SKIFF_ERR_INVALID_ARG for SKIFF_ROMM_FORMAT_STORED (one file of several as stored is not
+ * something Skiff downloads) and for a file without an id.
+ */
+skiff_err skiff_romm_member_url(const skiff_romm_client *client, uint64_t rom_id,
+                                const skiff_romm_file *file, skiff_romm_format format, char *out,
+                                size_t out_size);
 
 /*
  * Writes the URL of a ROM's cover, the server address followed by cover_path (as

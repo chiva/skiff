@@ -170,13 +170,16 @@ typedef enum skiff_language {
     X(SKIFF_TEXT_INSTALL_MULTIPLE_FILES, 0,                                                        \
       "Skiff can't download this game: it is a folder of several files",                           \
       "Skiff no puede descargar este juego: es una carpeta con varios archivos")                   \
+    X(SKIFF_TEXT_INSTALL_MULTIPLE_FILES_PS1, 0,                                                    \
+      "Skiff can't download this game: its folder must hold one .cue file with its tracks",        \
+      "Skiff no puede descargar este juego: su carpeta debe tener un solo .cue con sus pistas")    \
     X(SKIFF_TEXT_INSTALL_UNKNOWN_EXTENSION, 0,                                                     \
       "Skiff can't install this file: PSP games must be .iso, .cso or .zso files",                 \
       "Skiff no puede instalar este archivo: los juegos de PSP deben ser archivos .iso, .cso o "   \
       ".zso")                                                                                      \
     X(SKIFF_TEXT_INSTALL_UNKNOWN_EXTENSION_PS1, 0,                                                 \
-      "Skiff can't install this file: PS1 games must be .pbp or .chd files",                       \
-      "Skiff no puede instalar este archivo: los juegos de PS1 deben ser archivos .pbp o .chd")    \
+      "Skiff can't install this file: PS1 games must be .pbp, .chd or .cue files",                 \
+      "Skiff no puede instalar este archivo: los juegos de PS1 deben ser .pbp, .chd o .cue")       \
     X(SKIFF_TEXT_INSTALL_NO_CONVERSION, 0,                                                         \
       "This RomM doesn't convert this file for the PSP; its admin can turn on download "           \
       "conversion",                                                                                \

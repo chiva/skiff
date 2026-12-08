@@ -22,18 +22,20 @@ static const skiff_romm_format PSP_CONVERT_FORMATS[] = {
     SKIFF_ROMM_FORMAT_CSO, SKIFF_ROMM_FORMAT_ZSO, SKIFF_ROMM_FORMAT_ISO, SKIFF_ROMM_FORMAT_STORED};
 
 /* A PS1 game runs as the EBOOT.PBP of a folder of its own in PSP/GAME, on the PSP's own PS1
- * emulator: a .pbp as stored, or a disc stored as CHD, which RomM converts into one. */
+ * emulator: a .pbp as stored, or a disc stored as CHD or as a cue sheet with its tracks, which RomM
+ * converts into one. */
 #define PS1_EBOOT_NAME "EBOOT.PBP"
 static const char *const PS1_EXTENSIONS[] = {".pbp", NULL};
-static const char *const PS1_CONVERT_EXTENSIONS[] = {".chd", NULL};
+static const char *const PS1_CONVERT_EXTENSIONS[] = {".chd", ".cue", NULL};
+static const char *const PS1_SHEET_EXTENSIONS[] = {".cue", NULL};
 static const skiff_romm_format PS1_CONVERT_FORMATS[] = {SKIFF_ROMM_FORMAT_PBP,
                                                         SKIFF_ROMM_FORMAT_STORED};
 
 /* One entry per platform Skiff installs (docs/development/adding-a-platform.md). */
 static const skiff_installer INSTALLERS[] = {
-    {"psp", PSP_EXTENSIONS, PSP_CONVERT_EXTENSIONS, PSP_CONVERT_FORMATS, SKIFF_STORAGE_ROOT_GAMES,
-     NULL, NULL},
-    {"psx", PS1_EXTENSIONS, PS1_CONVERT_EXTENSIONS, PS1_CONVERT_FORMATS,
+    {"psp", PSP_EXTENSIONS, PSP_CONVERT_EXTENSIONS, PSP_CONVERT_FORMATS, NULL,
+     SKIFF_STORAGE_ROOT_GAMES, NULL, NULL},
+    {"psx", PS1_EXTENSIONS, PS1_CONVERT_EXTENSIONS, PS1_CONVERT_FORMATS, PS1_SHEET_EXTENSIONS,
      SKIFF_STORAGE_ROOT_PS1_GAMES, PS1_EBOOT_NAME, NULL},
 };
 
@@ -89,7 +91,7 @@ skiff_install_support skiff_install_check(const skiff_installer *installer,
     if (installer == NULL || rom == NULL || file == NULL) {
         return SKIFF_INSTALL_UNKNOWN_EXTENSION;
     }
-    if (rom->multiple_files) {
+    if (rom->multiple_files && !has_extension(installer->sheet_extensions, file->file_name)) {
         return SKIFF_INSTALL_MULTIPLE_FILES;
     }
     if (rom->name_status != SKIFF_ROMM_NAME_OK || file->name_status != SKIFF_ROMM_NAME_OK) {
@@ -101,6 +103,37 @@ skiff_install_support skiff_install_check(const skiff_installer *installer,
     return has_extension(installer->convert_extensions, file->file_name)
                ? SKIFF_INSTALL_NEEDS_CONVERSION
                : SKIFF_INSTALL_UNKNOWN_EXTENSION;
+}
+
+int skiff_install_entry_file(const skiff_installer *installer, const skiff_romm_rom *rom,
+                             skiff_romm_file *out) {
+    if (installer == NULL || rom == NULL || out == NULL) {
+        return 0;
+    }
+    if (rom->file_count == 1 && rom->stored_count == 1) {
+        *out = rom->files[0];
+        return 1;
+    }
+    if (rom->stored_count != rom->file_count) {
+        return 0;
+    }
+    const skiff_romm_file *sheet = NULL;
+    for (size_t i = 0; i < rom->stored_count; i++) {
+        if (has_extension(installer->sheet_extensions, rom->files[i].file_name)) {
+            if (sheet != NULL) {
+                return 0;
+            }
+            sheet = &rom->files[i];
+        }
+    }
+    if (sheet == NULL || sheet->id == 0) {
+        return 0;
+    }
+    *out = *sheet;
+    out->size = rom->summary.size;
+    out->has_crc32 = rom->summary.has_crc32;
+    out->crc32 = rom->summary.crc32;
+    return 1;
 }
 
 skiff_romm_format skiff_install_format_for(const skiff_installer *installer, const char *file_name,

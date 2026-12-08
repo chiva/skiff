@@ -67,9 +67,9 @@ as `.iso` or `.cso` files.
 ## Can Skiff install PS1 games?
 
 Yes, from the release after Skiff 0.7.0. The PSP plays PS1 games packaged as `EBOOT.PBP`: Skiff
-downloads a game RomM stores that way as it is, and asks RomM to convert one stored as `.chd`, which
-needs a RomM that can convert PS1 discs for the PSP. Games stored as `.bin/.cue`, and games of
-several discs, cannot be downloaded yet. See [PS1 games](07-ps1-games.md).
+downloads a game RomM stores that way as it is, and asks RomM to convert one stored as `.chd` or as
+a `.cue` with its `.bin` tracks, which needs a RomM that can convert PS1 discs for the PSP. Games
+of several discs cannot be downloaded yet. See [PS1 games](07-ps1-games.md).
 
 ## Where are my PS1 saves?
 

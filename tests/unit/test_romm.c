@@ -36,6 +36,8 @@
 #define FAVOURITES_PAGE_PATH(offset) PAGE_PATH(offset) "&favorite=true&with_files=true"
 #define JSON_OK "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n"
 #define RAW_MAX 4096
+/* A ROM's details listing more files than skiff_romm_rom keeps. */
+#define MANY_FILES_MAX ((size_t)96 * (SKIFF_ROMM_FILES_MAX + 8))
 
 static const skiff_romm_list_query ALL_ROMS = {.platform_id = PSP_PLATFORM_ID,
                                                .filter = SKIFF_ROMM_LIST_ALL};
@@ -908,8 +910,9 @@ static void test_a_page_beyond_its_total_is_refused(void) {
 }
 
 static void test_a_file_of_another_rom_past_the_kept_ones_is_refused_too(void) {
-    char json[RAW_MAX] = "{\"id\":3,\"platform_id\":1,\"fs_name\":\"Folder\",\"fs_size_bytes\":20,"
-                         "\"files\":[";
+    char json[MANY_FILES_MAX] =
+        "{\"id\":3,\"platform_id\":1,\"fs_name\":\"Folder\",\"fs_size_bytes\":20,"
+        "\"files\":[";
     for (size_t i = 0; i <= SKIFF_ROMM_FILES_MAX; i++) {
         char file[96];
         /* The file after the last one kept belongs to ROM 4. */
@@ -1530,8 +1533,9 @@ static void test_another_rom_under_the_id_is_refused(void) {
 }
 
 static void test_a_rom_with_many_files_counts_them_all(void) {
-    char json[RAW_MAX] = "{\"id\":3,\"platform_id\":1,\"fs_name\":\"Folder\",\"fs_size_bytes\":20,"
-                         "\"has_multiple_files\":true,\"files\":[";
+    char json[MANY_FILES_MAX] =
+        "{\"id\":3,\"platform_id\":1,\"fs_name\":\"Folder\",\"fs_size_bytes\":20,"
+        "\"has_multiple_files\":true,\"files\":[";
     const size_t files = SKIFF_ROMM_FILES_MAX + 4;
     for (size_t i = 0; i < files; i++) {
         char file[96];
@@ -1549,7 +1553,11 @@ static void test_a_rom_with_many_files_counts_them_all(void) {
     TEST_ASSERT_EQUAL_size_t(SKIFF_ROMM_FILES_MAX, rom.stored_count);
     TEST_ASSERT_TRUE(rom.summary.multiple_files);
     TEST_ASSERT_FALSE(rom.summary.has_file);
-    TEST_ASSERT_EQUAL_STRING("part15.bin", rom.files[SKIFF_ROMM_FILES_MAX - 1].file_name);
+    char last[32];
+    snprintf(last, sizeof last, "part%d.bin", SKIFF_ROMM_FILES_MAX - 1);
+    TEST_ASSERT_EQUAL_STRING(last, rom.files[SKIFF_ROMM_FILES_MAX - 1].file_name);
+    TEST_PRINTF("a file without an id Skiff can read keeps 0, which RomM gives no file");
+    TEST_ASSERT_EQUAL_UINT64(0, rom.files[0].id);
     TEST_ASSERT_FALSE(rom.files[0].has_crc32);
 }
 
@@ -1635,6 +1643,63 @@ static void test_a_download_url_that_does_not_fit_is_refused(void) {
     TEST_ASSERT_EQUAL_INT(
         SKIFF_ERR_INVALID_ARG,
         skiff_romm_content_url(&client, 7, NULL, SKIFF_ROMM_FORMAT_STORED, url, sizeof url));
+}
+
+static void test_a_file_of_several_is_named_by_its_id_after_the_format(void) {
+    skiff_romm_file sheet = file_named("Game (USA).cue");
+    sheet.id = 48;
+    char url[SKIFF_ROMM_CONTENT_URL_MAX];
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_romm_member_url(&client, 7, &sheet, SKIFF_ROMM_FORMAT_PBP,
+                                                          url, sizeof url));
+    TEST_PRINTF("%s", url);
+    static const char EXPECTED[] =
+        BASE_URL "/api/roms/7/content/Game%20%28USA%29.cue?format=pbp&file_ids=48";
+    TEST_ASSERT_EQUAL_STRING(EXPECTED, url);
+    TEST_PRINTF("the ROM's only file is asked for without one");
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_romm_content_url(&client, 7, &sheet,
+                                                           SKIFF_ROMM_FORMAT_PBP, url, sizeof url));
+    TEST_ASSERT_EQUAL_STRING(BASE_URL "/api/roms/7/content/Game%20%28USA%29.cue?format=pbp", url);
+    TEST_PRINTF("the largest id fits");
+    sheet.id = UINT64_MAX;
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_romm_member_url(&client, 7, &sheet, SKIFF_ROMM_FORMAT_PBP,
+                                                          url, sizeof url));
+    TEST_ASSERT_NOT_NULL(strstr(url, "&file_ids=18446744073709551615"));
+    TEST_PRINTF("a buffer one byte short, the stored file, no id, NULL");
+    sheet.id = 48;
+    TEST_ASSERT_EQUAL_INT(
+        SKIFF_ERR_BUFFER_TOO_SMALL,
+        skiff_romm_member_url(&client, 7, &sheet, SKIFF_ROMM_FORMAT_PBP, url, sizeof EXPECTED - 1));
+    TEST_ASSERT_EQUAL_STRING("", url);
+    memcpy(url, "untouched", sizeof "untouched");
+    TEST_ASSERT_EQUAL_INT(
+        SKIFF_ERR_INVALID_ARG,
+        skiff_romm_member_url(&client, 7, &sheet, SKIFF_ROMM_FORMAT_STORED, url, sizeof url));
+    TEST_ASSERT_EQUAL_STRING("", url);
+    sheet.id = 0;
+    TEST_ASSERT_EQUAL_INT(
+        SKIFF_ERR_INVALID_ARG,
+        skiff_romm_member_url(&client, 7, &sheet, SKIFF_ROMM_FORMAT_PBP, url, sizeof url));
+    TEST_ASSERT_EQUAL_INT(
+        SKIFF_ERR_INVALID_ARG,
+        skiff_romm_member_url(&client, 7, NULL, SKIFF_ROMM_FORMAT_PBP, url, sizeof url));
+}
+
+static void test_a_roms_files_keep_their_ids(void) {
+    static const char JSON[] =
+        "{\"id\":3,\"platform_id\":7,\"fs_name\":\"Game\",\"fs_size_bytes\":700,"
+        "\"has_multiple_files\":true,\"files\":["
+        "{\"id\":46,\"rom_id\":3,\"file_name\":\"Game (Track 1).bin\",\"file_size_bytes\":600},"
+        "{\"id\":-1,\"rom_id\":3,\"file_name\":\"Game (Track 2).bin\",\"file_size_bytes\":99},"
+        "{\"id\":48,\"rom_id\":3,\"file_name\":\"Game.cue\",\"file_size_bytes\":1}]}";
+    static skiff_romm_rom rom;
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_romm_parse_rom(JSON, sizeof JSON - 1, &rom));
+    TEST_ASSERT_EQUAL_size_t(3, rom.stored_count);
+    TEST_ASSERT_EQUAL_UINT64(46, rom.files[0].id);
+    TEST_PRINTF("an id Skiff cannot read is none: the file is still listed");
+    TEST_ASSERT_EQUAL_UINT64(0, rom.files[1].id);
+    TEST_ASSERT_EQUAL_STRING("Game (Track 2).bin", rom.files[1].file_name);
+    TEST_ASSERT_EQUAL_UINT64(48, rom.files[2].id);
+    TEST_ASSERT_EQUAL_STRING("Game.cue", rom.files[2].file_name);
 }
 
 static void test_a_file_that_is_not_downloadable_gets_no_url(void) {
@@ -2493,6 +2558,8 @@ int main(void) {
     RUN_TEST(test_a_download_url_asks_for_a_format);
     RUN_TEST(test_a_file_that_is_not_downloadable_gets_no_url);
     RUN_TEST(test_the_longest_file_name_fits_the_content_url_buffer);
+    RUN_TEST(test_a_file_of_several_is_named_by_its_id_after_the_format);
+    RUN_TEST(test_a_roms_files_keep_their_ids);
     RUN_TEST(test_a_rom_names_its_small_cover);
     RUN_TEST(test_a_cover_path_skiff_would_not_request_is_no_cover);
     RUN_TEST(test_a_cover_path_keeps_dots_that_climb_nowhere);

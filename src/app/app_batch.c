@@ -400,6 +400,8 @@ skiff_err app_batch_queue_run(skiff_app *app, app_batch *batch) {
             .title = app_rom_name(rom),
             .file_name = rom->file.file_name,
             .format = format,
+            /* A sent PS1 disc's cue sheet, one of its ROM's several (app_sends.c). */
+            .file_id = rom->multiple_files ? rom->file.id : 0,
             .target = plan->path,
             .size = rom->file.size,
             .has_crc32 = rom->file.has_crc32,

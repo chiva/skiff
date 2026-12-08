@@ -6999,11 +6999,10 @@ static void test_a_ps1_game_sent_from_romm_gets_a_folder_in_psp_game(void) {
     const unsigned roms[] = {61, 62, 63};
     serve_claim(roms, NULL, 3)->max_uses = 1;
     serve_empty_claim();
-    TEST_PRINTF("61 a disc stored as CHD; 62 an EBOOT as stored; 63 a cue sheet, which is not one "
-                "file's worth of game");
+    TEST_PRINTF("61 a disc stored as CHD; 62 an EBOOT as stored; 63 a track without its sheet");
     serve_sent_rom(61, PS1_PLATFORM, "Sent 61 (USA).chd", BODY_BYTES, 1);
     serve_sent_rom(62, PS1_PLATFORM, "Sent 62.pbp", BODY_BYTES, 1);
-    serve_sent_rom(63, PS1_PLATFORM, "Sent 63.cue", BODY_BYTES, 1);
+    serve_sent_rom(63, PS1_PLATFORM, "Sent 63.bin", BODY_BYTES, 1);
     serve_report(1, "done");
     serve_report(2, "done");
     open_sends_library_with_ps1();
@@ -7023,6 +7022,66 @@ static void test_a_ps1_game_sent_from_romm_gets_a_folder_in_psp_game(void) {
     TEST_ASSERT_EQUAL_STRING("From RomM: 2 added, 1 not added (see RomM)", view()->status);
     TEST_PRINTF("the library still lists the PSP's games");
     TEST_ASSERT_EQUAL_INT(SKIFF_APP_SCREEN_LIBRARY, view()->screen);
+}
+
+/* A PS1 disc stored as a cue sheet with its tracks: RomM's folder of tracks bin files (ids
+ * id * 10 + 1 onwards) and then sheets cue sheets (ids id * 10 + 8 onwards; a game of two discs
+ * has two). */
+#define CUE_SHEET_BYTES 100U
+static void serve_cue_rom(unsigned id, const char *name, unsigned tracks, unsigned sheets) {
+    char raw[4096];
+    int used =
+        snprintf(raw, sizeof raw,
+                 JSON_OK "{\"id\":%u,\"platform_id\":%u,\"name\":\"%s\",\"fs_name\":"
+                         "\"%s\",\"fs_size_bytes\":%u,\"crc_hash\":\"\","
+                         "\"has_multiple_files\":true,\"files\":[",
+                 id, PS1_PLATFORM, name, name, tracks * BODY_BYTES + sheets * CUE_SHEET_BYTES);
+    for (unsigned t = 0; t < tracks; t++) {
+        used += snprintf(raw + used, sizeof raw - (size_t)used,
+                         "{\"id\":%u,\"rom_id\":%u,\"file_name\":\"%s (Track %u).bin\","
+                         "\"file_size_bytes\":%u,\"crc_hash\":\"%08x\"},",
+                         id * 10 + 1 + t, id, name, t + 1, BODY_BYTES, (unsigned)body_crc);
+    }
+    for (unsigned s = 0; s < sheets; s++) {
+        used += snprintf(raw + used, sizeof raw - (size_t)used,
+                         "%s{\"id\":%u,\"rom_id\":%u,\"file_name\":\"%s%s.cue\","
+                         "\"file_size_bytes\":%u,\"crc_hash\":\"0000abcd\"}",
+                         s > 0 ? "," : "", id * 10 + 8 + s, id, name, s > 0 ? " (Disc 2)" : "",
+                         CUE_SHEET_BYTES);
+    }
+    snprintf(raw + used, sizeof raw - (size_t)used, "]}");
+    char path[64];
+    snprintf(path, sizeof path, "/api/roms/%u", id);
+    serve_raw(path, raw);
+}
+
+static void test_a_ps1_disc_sent_as_a_cue_sheet_with_tracks_is_queued_by_its_sheet(void) {
+    serve_register(1);
+    const unsigned roms[] = {64, 65};
+    const unsigned files[] = {3, 4};
+    serve_claim(roms, files, 2)->max_uses = 1;
+    serve_empty_claim();
+    TEST_PRINTF("64 two tracks and their sheet; 65 a game of two discs, a sheet each");
+    serve_cue_rom(64, "Sent 64", 2, 1);
+    serve_cue_rom(65, "Sent 65", 2, 2);
+    serve_report(1, "done");
+    open_sends_library_with_ps1();
+    assert_reported(1, "done", NULL);
+    assert_reported(2, "failed", english(SKIFF_TEXT_INSTALL_MULTIPLE_FILES_PS1));
+
+    skiff_job jobs[SKIFF_JOBS_MAX];
+    TEST_ASSERT_EQUAL_size_t(1, list_jobs(jobs));
+    TEST_PRINTF("job: %s, file id %llu, %llu bytes", jobs[0].file_name,
+                (unsigned long long)jobs[0].file_id, (unsigned long long)jobs[0].size);
+    assert_job_target(&jobs[0], 64, "PSP/GAME/Sent 64/EBOOT.PBP");
+    TEST_ASSERT_EQUAL_STRING("Sent 64.cue", jobs[0].file_name);
+    TEST_ASSERT_EQUAL_INT(SKIFF_ROMM_FORMAT_PBP, jobs[0].format);
+    TEST_ASSERT_EQUAL_UINT64(648, jobs[0].file_id);
+    TEST_PRINTF("its size is the whole disc's, which RomM converts");
+    TEST_ASSERT_EQUAL_UINT64(2 * BODY_BYTES + CUE_SHEET_BYTES, jobs[0].size);
+    TEST_ASSERT_FALSE(jobs[0].has_crc32);
+    TEST_ASSERT_EQUAL_INT(1, jobs[0].own_folder);
+    TEST_ASSERT_EQUAL_STRING("From RomM: 1 added, 1 not added (see RomM)", view()->status);
 }
 
 #define PS1_PAGE_PATH "/api/roms?platform_ids=7&limit=25&offset=0" LIST_QUERY
@@ -7079,6 +7138,48 @@ static void test_the_dpad_switches_the_library_between_psp_and_ps1_games(void) {
     TEST_ASSERT_FALSE(shows("Disc 71"));
 }
 
+static void test_a_ps1_disc_stored_as_a_cue_sheet_with_tracks_downloads_by_its_sheet(void) {
+    serve_register(1);
+    serve_empty_claim();
+    serve_ps1_page();
+    open_sends_library_with_ps1();
+    frame(SKIFF_UI_ACTION_RIGHT);
+    run_until(SKIFF_APP_SCREEN_LIBRARY);
+    wait_ms(200);
+    finish_call();
+    TEST_ASSERT_TRUE(shows("Disc 72"));
+    TEST_PRINTF("72 is a folder of two tracks and their sheet: RomM offers no formats for it, the "
+                "heartbeat says it converts");
+    serve_cue_rom(72, "Disc 72", 2, 1);
+    frame(SKIFF_UI_ACTION_DOWN);
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    run_until(SKIFF_APP_SCREEN_DETAILS);
+    print_view();
+    TEST_ASSERT_EQUAL_INT(SKIFF_TEXT_COUNT, app_details_refusal(app));
+    TEST_ASSERT_EQUAL_INT(SKIFF_ROMM_FORMAT_PBP, app_details_format(app));
+    TEST_ASSERT_TRUE(hints(SKIFF_UI_ACTION_CONFIRM, english(SKIFF_TEXT_DOWNLOAD)));
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    run_until(SKIFF_APP_SCREEN_LIBRARY);
+    skiff_job jobs[SKIFF_JOBS_MAX];
+    TEST_ASSERT_EQUAL_size_t(1, list_jobs(jobs));
+    TEST_PRINTF("job: %s, file id %llu, %llu bytes", jobs[0].file_name,
+                (unsigned long long)jobs[0].file_id, (unsigned long long)jobs[0].size);
+    assert_job_target(&jobs[0], 72, "PSP/GAME/Disc 72/EBOOT.PBP");
+    TEST_ASSERT_EQUAL_STRING("Disc 72.cue", jobs[0].file_name);
+    TEST_ASSERT_EQUAL_INT(SKIFF_ROMM_FORMAT_PBP, jobs[0].format);
+    TEST_ASSERT_EQUAL_UINT64(728, jobs[0].file_id);
+    TEST_ASSERT_EQUAL_UINT64(2 * BODY_BYTES + CUE_SHEET_BYTES, jobs[0].size);
+    TEST_ASSERT_EQUAL_INT(1, jobs[0].own_folder);
+
+    TEST_PRINTF("a game of two discs has two sheets: its details say what Skiff needs");
+    serve_cue_rom(71, "Disc 71", 2, 2);
+    frame(SKIFF_UI_ACTION_UP);
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    run_until(SKIFF_APP_SCREEN_DETAILS);
+    TEST_ASSERT_EQUAL_INT(SKIFF_TEXT_INSTALL_MULTIPLE_FILES_PS1, app_details_refusal(app));
+    TEST_ASSERT_EQUAL_INT(SKIFF_ROMM_FORMAT_STORED, app_details_format(app));
+}
+
 static void test_a_romm_with_psp_games_alone_offers_no_switch(void) {
     open_paired_library(3);
     TEST_ASSERT_EQUAL_STRING(english(SKIFF_TEXT_TITLE_LIBRARY), view()->title);
@@ -7101,8 +7202,8 @@ static void test_a_romm_with_ps1_games_alone_lists_them(void) {
     finish_call();
     TEST_ASSERT_EQUAL_STRING(english(SKIFF_TEXT_TITLE_LIBRARY), view()->title);
     TEST_ASSERT_TRUE(shows("Disc 71"));
-    TEST_PRINTF("a cue sheet is not a file Skiff installs for PS1, and its details say so");
-    serve_sent_rom(72, PS1_PLATFORM, "Disc 72.cue", BODY_BYTES, 1);
+    TEST_PRINTF("a track alone is not a file Skiff installs for PS1, and its details say so");
+    serve_sent_rom(72, PS1_PLATFORM, "Disc 72.bin", BODY_BYTES, 1);
     frame(SKIFF_UI_ACTION_DOWN);
     frame(SKIFF_UI_ACTION_CONFIRM);
     run_until(SKIFF_APP_SCREEN_DETAILS);
@@ -7949,6 +8050,8 @@ int main(void) {
     RUN_TEST(test_a_rom_read_twice_across_shifted_pages_is_one_game);
     RUN_TEST(test_a_game_sent_from_romm_is_added_right_after_connecting);
     RUN_TEST(test_a_ps1_game_sent_from_romm_gets_a_folder_in_psp_game);
+    RUN_TEST(test_a_ps1_disc_sent_as_a_cue_sheet_with_tracks_is_queued_by_its_sheet);
+    RUN_TEST(test_a_ps1_disc_stored_as_a_cue_sheet_with_tracks_downloads_by_its_sheet);
     RUN_TEST(test_the_dpad_switches_the_library_between_psp_and_ps1_games);
     RUN_TEST(test_a_romm_with_psp_games_alone_offers_no_switch);
     RUN_TEST(test_a_romm_with_ps1_games_alone_lists_them);

@@ -15,6 +15,9 @@
 #define HEARTBEAT_CONVERTO "CONVERTO"
 #define ROM_DOWNLOAD_FORMATS "download_formats"
 #define CONTENT_FORMAT_QUERY "?format="
+#define CONTENT_FILE_QUERY "&file_ids="
+/* A 64-bit id in decimal, terminator included. */
+#define FILE_ID_TEXT_MAX 21
 #define PATH_PLATFORMS "/api/platforms"
 #define PATH_ROMS "/api/roms"
 #define BEARER_PREFIX "Bearer "
@@ -225,6 +228,10 @@ static int read_flag(const cJSON *object, const char *name) {
 static int parse_file(const cJSON *item, uint64_t rom_id, skiff_romm_file *out) {
     memset(out, 0, sizeof *out);
     uint64_t owner = 0;
+    /* Only a file picked out of several needs its id: one Skiff cannot read stays 0. */
+    if (cJSON_IsObject(item) && !read_count(item, "id", &out->id)) {
+        out->id = 0;
+    }
     /* A file listed under another ROM would download the wrong bytes under this one's name. */
     return cJSON_IsObject(item) && read_count(item, "rom_id", &owner) && owner == rom_id &&
            read_name(item, "file_name", 1, out->file_name, sizeof out->file_name,
@@ -1195,9 +1202,10 @@ skiff_err skiff_romm_append_encoded(char *out, size_t out_size, const char *text
     return append_encoded(out, out_size, text, "");
 }
 
-skiff_err skiff_romm_content_url(const skiff_romm_client *client, uint64_t rom_id,
-                                 const skiff_romm_file *file, skiff_romm_format format, char *out,
-                                 size_t out_size) {
+/* The download URL of file, with "&file_ids=<file_id>" after its format for a file_id but 0. */
+static skiff_err content_url(const skiff_romm_client *client, uint64_t rom_id,
+                             const skiff_romm_file *file, skiff_romm_format format,
+                             uint64_t file_id, char *out, size_t out_size) {
     if (out != NULL && out_size > 0) {
         out[0] = '\0';
     }
@@ -1216,14 +1224,36 @@ skiff_err skiff_romm_content_url(const skiff_romm_client *client, uint64_t rom_i
     if (err != SKIFF_OK || format_name == NULL) {
         return err;
     }
+    char member[sizeof CONTENT_FILE_QUERY + FILE_ID_TEXT_MAX] = "";
+    if (file_id != 0) {
+        snprintf(member, sizeof member, CONTENT_FILE_QUERY "%llu", (unsigned long long)file_id);
+    }
     const size_t used = strlen(out);
-    const size_t query = strlen(CONTENT_FORMAT_QUERY) + strlen(format_name);
+    const size_t query = strlen(CONTENT_FORMAT_QUERY) + strlen(format_name) + strlen(member);
     if (query >= out_size - used) {
         out[0] = '\0';
         return SKIFF_ERR_BUFFER_TOO_SMALL;
     }
-    snprintf(out + used, out_size - used, CONTENT_FORMAT_QUERY "%s", format_name);
+    snprintf(out + used, out_size - used, CONTENT_FORMAT_QUERY "%s%s", format_name, member);
     return SKIFF_OK;
+}
+
+skiff_err skiff_romm_content_url(const skiff_romm_client *client, uint64_t rom_id,
+                                 const skiff_romm_file *file, skiff_romm_format format, char *out,
+                                 size_t out_size) {
+    return content_url(client, rom_id, file, format, 0, out, out_size);
+}
+
+skiff_err skiff_romm_member_url(const skiff_romm_client *client, uint64_t rom_id,
+                                const skiff_romm_file *file, skiff_romm_format format, char *out,
+                                size_t out_size) {
+    if (file == NULL || file->id == 0 || skiff_romm_format_name(format) == NULL) {
+        if (out != NULL && out_size > 0) {
+            out[0] = '\0';
+        }
+        return SKIFF_ERR_INVALID_ARG;
+    }
+    return content_url(client, rom_id, file, format, file->id, out, out_size);
 }
 
 skiff_err skiff_romm_cover_url(const skiff_romm_client *client, const char *cover_path, char *out,

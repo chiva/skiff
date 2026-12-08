@@ -1135,14 +1135,13 @@ static void put_le32(unsigned char *at, uint32_t value) {
     }
 }
 
-/* RomM answers 202 to the first `pending` requests (each answer one of `answers`, in order, the
- * last repeated), then serves the CSO (or `damaged` bytes in its place). */
-static void serve_conversion(const char *const *answers, size_t answer_count, int pending,
-                             int damaged) {
+/* RomM answers 202 to the first `pending` requests to path (each answer one of `answers`, in
+ * order, the last repeated), then serves the CSO (or `damaged` bytes in its place). */
+static void serve_conversion_at(const char *path, const char *const *answers, size_t answer_count,
+                                int pending, int damaged) {
     for (int i = 0; i < pending; i++) {
         const char *answer = answers[(size_t)i < answer_count ? (size_t)i : answer_count - 1];
-        fake_route *wait =
-            fake_transport_add_raw(&transport, CONVERTED_PATH, answer, strlen(answer));
+        fake_route *wait = fake_transport_add_raw(&transport, path, answer, strlen(answer));
         TEST_ASSERT_NOT_NULL(wait);
         wait->max_uses = 1;
     }
@@ -1167,9 +1166,13 @@ static void serve_conversion(const char *const *answers, size_t answer_count, in
     TEST_ASSERT_NOT_NULL(raw);
     memcpy(raw, headers, (size_t)used);
     memcpy(raw + used, cso, CSO_BYTES);
-    TEST_ASSERT_NOT_NULL(
-        fake_transport_add_raw(&transport, CONVERTED_PATH, raw, (size_t)used + CSO_BYTES));
+    TEST_ASSERT_NOT_NULL(fake_transport_add_raw(&transport, path, raw, (size_t)used + CSO_BYTES));
     free(raw);
+}
+
+static void serve_conversion(const char *const *answers, size_t answer_count, int pending,
+                             int damaged) {
+    serve_conversion_at(CONVERTED_PATH, answers, answer_count, pending, damaged);
 }
 
 static uint32_t add_converted_job(void) {
@@ -1180,6 +1183,80 @@ static uint32_t add_converted_job(void) {
     uint32_t id = 0;
     TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_jobs_add(jobs, &request, &id));
     return id;
+}
+
+/* ---- A file that is one of its ROM's several: a disc's cue sheet ---- */
+
+#define MEMBER_FILE_ID 31U
+#define MEMBER_PATH CONVERTED_PATH "&file_ids=31"
+
+static void test_a_file_of_several_is_asked_for_by_its_id(void) {
+    serve_conversion_at(MEMBER_PATH, NULL, 0, 0, 0);
+    TEST_ASSERT_TRUE(
+        temp_dir_path(dir, "ISO/" CONVERTED_NAME, converted_target, sizeof converted_target));
+    skiff_job_request request = request_for(FILE_NAME, converted_target);
+    request.format = SKIFF_ROMM_FORMAT_CSO;
+    request.file_id = MEMBER_FILE_ID;
+    uint32_t id = 0;
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_jobs_add(jobs, &request, &id));
+    TEST_ASSERT_EQUAL_UINT64(MEMBER_FILE_ID, job_with(id).file_id);
+    run();
+    report(id);
+    TEST_PRINTF("requested: %s", transport.log[0].url);
+    TEST_ASSERT_EQUAL_STRING(SERVER MEMBER_PATH, transport.log[0].url);
+    TEST_ASSERT_EQUAL_INT(SKIFF_JOB_DONE, job_with(id).state);
+    TEST_ASSERT_TRUE(exists(converted_target));
+
+    TEST_PRINTF("one file of several is never asked for as stored, nor by an id JSON cannot hold");
+    char other[TEMP_DIR_PATH_MAX];
+    skiff_job_request stored = request_named("Other.iso", other, sizeof other);
+    stored.file_id = MEMBER_FILE_ID;
+    TEST_ASSERT_EQUAL_INT(SKIFF_ERR_INVALID_ARG, skiff_jobs_add(jobs, &stored, &id));
+    stored.format = SKIFF_ROMM_FORMAT_CSO;
+    stored.file_id = 1000000000000000ULL;
+    TEST_ASSERT_EQUAL_INT(SKIFF_ERR_INVALID_ARG, skiff_jobs_add(jobs, &stored, &id));
+}
+
+static void test_a_queue_file_keeps_the_id_of_a_file_of_several(void) {
+    static const char JOB[] =
+        "{\"version\":2,\"next_id\":2,\"jobs\":[{\"id\":1,\"rom_id\":7,\"title\":\"\","
+        "\"file_name\":\"Game.cue\",\"target\":\"ms0:/PSP/GAME/Game/EBOOT.PBP\",\"size\":10,"
+        "\"crc32\":null,\"state\":\"queued\",\"error\":0,\"attempts\":0%s}]}";
+    static const struct {
+        const char *fields;
+        size_t count;
+        uint64_t file_id;
+    } CASES[] = {
+        {",\"format\":\"pbp\"", 1, 0},
+        {",\"format\":\"pbp\",\"file_id\":31", 1, 31},
+        {",\"format\":\"pbp\",\"file_id\":999999999999999", 1, 999999999999999ULL},
+        {",\"format\":\"pbp\",\"file_id\":0", 0, 0},
+        {",\"format\":\"pbp\",\"file_id\":1.5", 0, 0},
+        {",\"format\":\"pbp\",\"file_id\":\"31\"", 0, 0},
+        {",\"format\":\"pbp\",\"file_id\":1000000000000000", 0, 0},
+        /* The stored file of one of several is not something Skiff downloads. */
+        {",\"file_id\":31", 0, 0},
+    };
+    for (size_t i = 0; i < sizeof CASES / sizeof CASES[0]; i++) {
+        char text[TEXT_MAX];
+        const int length = snprintf(text, sizeof text, JOB, CASES[i].fields);
+        skiff_job read[SKIFF_JOBS_MAX];
+        size_t count = 0;
+        uint32_t next_id = 0;
+        size_t dropped = 0;
+        TEST_PRINTF("'%s'", CASES[i].fields);
+        TEST_ASSERT_EQUAL_INT(
+            SKIFF_OK, skiff_jobs_parse(text, (size_t)length, read, &count, &next_id, &dropped));
+        TEST_ASSERT_EQUAL_size_t(CASES[i].count, count);
+        if (count == 1) {
+            TEST_ASSERT_EQUAL_UINT64(CASES[i].file_id, read[0].file_id);
+            char written[TEXT_MAX];
+            size_t written_length = 0;
+            TEST_ASSERT_EQUAL_INT(
+                SKIFF_OK, skiff_jobs_format(read, 1, 2, written, sizeof written, &written_length));
+            TEST_ASSERT_EQUAL_INT(CASES[i].file_id != 0, strstr(written, "\"file_id\"") != NULL);
+        }
+    }
 }
 
 /* The waits RomM's 202s caused, in order, from the recovery events. */
@@ -2210,6 +2287,8 @@ int main(void) {
     RUN_TEST(test_a_queued_job_cancels_at_once);
     RUN_TEST(test_a_cancel_removes_the_game_folder_the_download_made);
     RUN_TEST(test_a_queue_file_says_whether_the_folder_is_the_jobs_own);
+    RUN_TEST(test_a_file_of_several_is_asked_for_by_its_id);
+    RUN_TEST(test_a_queue_file_keeps_the_id_of_a_file_of_several);
     RUN_TEST(test_a_quit_leaves_the_job_queued_and_it_resumes);
     RUN_TEST(test_a_stop_asked_for_between_jobs_starts_no_job);
     RUN_TEST(test_a_transport_that_cannot_open_fails_the_job);

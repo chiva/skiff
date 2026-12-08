@@ -505,8 +505,14 @@ static void test_the_ps1_installer_takes_eboots_and_chd_discs(void) {
     TEST_ASSERT_EQUAL_INT(SKIFF_INSTALL_NEEDS_CONVERSION, skiff_install_check(ps1, &rom, &file));
     snprintf(file.file_name, sizeof file.file_name, "Game (USA).PBP");
     TEST_ASSERT_EQUAL_INT(SKIFF_INSTALL_SUPPORTED, skiff_install_check(ps1, &rom, &file));
-    TEST_PRINTF("a cue sheet is nothing without its tracks, and an .iso has lost its raw sectors");
+    TEST_PRINTF("a cue sheet converts too (RomM finds its tracks beside it); a track alone is "
+                "nothing, and an .iso has lost its raw sectors");
     snprintf(file.file_name, sizeof file.file_name, "Game (USA).cue");
+    TEST_ASSERT_EQUAL_INT(SKIFF_INSTALL_NEEDS_CONVERSION, skiff_install_check(ps1, &rom, &file));
+    TEST_ASSERT_EQUAL_INT(
+        SKIFF_ROMM_FORMAT_PBP,
+        skiff_install_format_for(ps1, "Game (USA).CUE", SKIFF_INSTALL_ANY_FORMAT));
+    snprintf(file.file_name, sizeof file.file_name, "Game (USA).bin");
     TEST_ASSERT_EQUAL_INT(SKIFF_INSTALL_UNKNOWN_EXTENSION, skiff_install_check(ps1, &rom, &file));
     snprintf(file.file_name, sizeof file.file_name, "Game (USA).iso");
     TEST_ASSERT_EQUAL_INT(SKIFF_INSTALL_UNKNOWN_EXTENSION, skiff_install_check(ps1, &rom, &file));
@@ -523,6 +529,104 @@ static void test_the_ps1_installer_takes_eboots_and_chd_discs(void) {
     TEST_ASSERT_EQUAL_INT(
         SKIFF_ROMM_FORMAT_STORED,
         skiff_install_format_for(ps1, "Game (USA).pbp", SKIFF_INSTALL_ANY_FORMAT));
+}
+
+/* ---- A PS1 disc stored as a cue sheet with its tracks: a ROM of several files ---- */
+
+#define CUE_SHEET "Game (USA).cue"
+#define CUE_SHEET_ID 48U
+#define CUE_ROM_BYTES 700000U
+#define CUE_ROM_CRC32 0x1234abcdU
+
+static void add_file(skiff_romm_rom *several, uint64_t id, const char *name, uint64_t size) {
+    skiff_romm_file *added = &several->files[several->stored_count++];
+    several->file_count = several->stored_count;
+    added->id = id;
+    snprintf(added->file_name, sizeof added->file_name, "%s", name);
+    added->size = size;
+    added->has_crc32 = 1;
+    added->crc32 = (uint32_t)id;
+    TEST_PRINTF("file %llu: %s, %llu bytes", (unsigned long long)id, name,
+                (unsigned long long)size);
+}
+
+/* RomM's folder of a data track, an audio track and their sheet (which sorts last). */
+static void a_cue_rom(skiff_romm_rom *several) {
+    memset(several, 0, sizeof *several);
+    several->summary = rom;
+    several->summary.multiple_files = 1;
+    several->summary.size = CUE_ROM_BYTES;
+    several->summary.has_crc32 = 1;
+    several->summary.crc32 = CUE_ROM_CRC32;
+    add_file(several, 46, "Game (USA) (Track 1).bin", 600000);
+    add_file(several, 47, "Game (USA) (Track 2).bin", 99900);
+    add_file(several, CUE_SHEET_ID, CUE_SHEET, 100);
+}
+
+static void test_a_cue_sheet_stands_for_a_ps1_disc_of_several_files(void) {
+    static skiff_romm_rom several;
+    a_cue_rom(&several);
+    skiff_romm_file entry;
+    TEST_ASSERT_TRUE(skiff_install_entry_file(ps1, &several, &entry));
+    TEST_PRINTF("entry: %s, id %llu, %llu bytes", entry.file_name, (unsigned long long)entry.id,
+                (unsigned long long)entry.size);
+    TEST_ASSERT_EQUAL_STRING(CUE_SHEET, entry.file_name);
+    TEST_ASSERT_EQUAL_UINT64(CUE_SHEET_ID, entry.id);
+    TEST_PRINTF("with the whole ROM's size and CRC-32: that is what RomM converts");
+    TEST_ASSERT_EQUAL_UINT64(CUE_ROM_BYTES, entry.size);
+    TEST_ASSERT_TRUE(entry.has_crc32);
+    TEST_ASSERT_EQUAL_HEX32(CUE_ROM_CRC32, entry.crc32);
+    TEST_ASSERT_EQUAL_INT(SKIFF_INSTALL_NEEDS_CONVERSION,
+                          skiff_install_check(ps1, &several.summary, &entry));
+
+    TEST_PRINTF("it gets the folder its name gives, like any PS1 game");
+    installer = ps1;
+    rom = several.summary;
+    file = entry;
+    format = SKIFF_ROMM_FORMAT_PBP;
+    assert_planned(PS1_EBOOT, 0, 0);
+
+    TEST_PRINTF("a track is not a sheet, and the PSP installer has none");
+    TEST_ASSERT_EQUAL_INT(SKIFF_INSTALL_MULTIPLE_FILES,
+                          skiff_install_check(ps1, &several.summary, &several.files[0]));
+    TEST_ASSERT_FALSE(skiff_install_entry_file(psp, &several, &entry));
+    TEST_ASSERT_EQUAL_INT(SKIFF_INSTALL_MULTIPLE_FILES,
+                          skiff_install_check(psp, &several.summary, &several.files[2]));
+}
+
+static void test_several_files_without_one_usable_sheet_have_no_entry_file(void) {
+    static skiff_romm_rom several;
+    skiff_romm_file entry;
+    TEST_PRINTF("a game of two discs has a sheet each");
+    a_cue_rom(&several);
+    add_file(&several, 49, "Game (USA) (Disc 2).cue", 100);
+    TEST_ASSERT_FALSE(skiff_install_entry_file(ps1, &several, &entry));
+    TEST_PRINTF("no sheet at all: a CHD with a patch beside it");
+    memset(&several, 0, sizeof several);
+    add_file(&several, 50, "Game (USA).chd", 600000);
+    add_file(&several, 51, "Game (USA).sbi", 100);
+    TEST_ASSERT_FALSE(skiff_install_entry_file(ps1, &several, &entry));
+    TEST_PRINTF("a sheet whose id RomM did not give cannot be asked for");
+    a_cue_rom(&several);
+    several.files[2].id = 0;
+    TEST_ASSERT_FALSE(skiff_install_entry_file(ps1, &several, &entry));
+    TEST_PRINTF("more files than are kept: the sheet may be among those left out");
+    a_cue_rom(&several);
+    several.file_count = SKIFF_ROMM_FILES_MAX + 1;
+    TEST_ASSERT_FALSE(skiff_install_entry_file(ps1, &several, &entry));
+    TEST_PRINTF("no files, and NULL arguments");
+    memset(&several, 0, sizeof several);
+    TEST_ASSERT_FALSE(skiff_install_entry_file(ps1, &several, &entry));
+    a_cue_rom(&several);
+    TEST_ASSERT_FALSE(skiff_install_entry_file(NULL, &several, &entry));
+    TEST_ASSERT_FALSE(skiff_install_entry_file(ps1, NULL, &entry));
+    TEST_ASSERT_FALSE(skiff_install_entry_file(ps1, &several, NULL));
+    TEST_PRINTF("a ROM of one file installs from it as it is, sheet or not");
+    memset(&several, 0, sizeof several);
+    add_file(&several, 52, PS1_DISC, 600000);
+    TEST_ASSERT_TRUE(skiff_install_entry_file(ps1, &several, &entry));
+    TEST_ASSERT_EQUAL_STRING(PS1_DISC, entry.file_name);
+    TEST_ASSERT_EQUAL_UINT64(600000, entry.size);
 }
 
 static void test_a_ps1_game_goes_into_a_folder_of_its_own(void) {
@@ -1135,6 +1239,8 @@ int main(void) {
     RUN_TEST(test_a_damaged_manifest_is_kept_aside_not_overwritten);
     RUN_TEST(test_a_damaged_manifest_that_cannot_be_moved_is_not_overwritten);
     RUN_TEST(test_the_ps1_installer_takes_eboots_and_chd_discs);
+    RUN_TEST(test_a_cue_sheet_stands_for_a_ps1_disc_of_several_files);
+    RUN_TEST(test_several_files_without_one_usable_sheet_have_no_entry_file);
     RUN_TEST(test_a_ps1_game_goes_into_a_folder_of_its_own);
     RUN_TEST(test_a_ps1_game_never_goes_into_a_folder_that_exists);
     RUN_TEST(test_a_ps1_folder_promised_to_a_download_is_taken);

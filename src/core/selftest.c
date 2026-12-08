@@ -99,6 +99,17 @@ typedef struct selftest_check {
     "[\"cso\",\"rvz\",\"zso\"]}"
 #define SKIFF_SELFTEST_CONVERT_URL                                                                 \
     SKIFF_SELFTEST_COVER_BASE "/api/roms/7/content/Caf%C3%A9.chd?format=cso"
+/* A PS1 disc stored as a track and its cue sheet, and the URL that asks for it as an EBOOT: the
+ * sheet named by its id among the ROM's files, an id past 32 bits. */
+#define SKIFF_SELFTEST_SHEET_ROM                                                                   \
+    "{\"id\":8,\"platform_id\":2,\"fs_name\":\"a\",\"fs_size_bytes\":3000,\"has_multiple_files\":" \
+    "true,\"files\":[{\"id\":4294967296,\"rom_id\":8,\"file_name\":\"a (Track 1).bin\",\"file_"    \
+    "size_bytes\":2900},{\"id\":4294967297,\"rom_id\":8,\"file_name\":\"a.cue\",\"file_size_"      \
+    "bytes\":"                                                                                     \
+    "100}]}"
+#define SKIFF_SELFTEST_SHEET_BYTES 3000U
+#define SKIFF_SELFTEST_SHEET_URL                                                                   \
+    SKIFF_SELFTEST_COVER_BASE "/api/roms/8/content/a.cue?format=pbp&file_ids=4294967297"
 /* A ROM's description and facts: typographic punctuation and a C1 control character (escaped, so
  * they reach the parser decoded: the PSP's char is signed), a line break kept, and a release date
  * past 32 bits of milliseconds in a century year that is not a leap year (64-bit division in
@@ -419,12 +430,24 @@ static const char *check_romm_convert(void) {
     skiff_transport unused = {NULL};
     skiff_romm_client client;
     char url[SKIFF_ROMM_CONTENT_URL_MAX];
-    return skiff_romm_client_init(&client, &unused, SKIFF_SELFTEST_COVER_BASE, NULL) == SKIFF_OK &&
-                   skiff_romm_content_url(&client, rom.summary.id, &rom.files[0],
-                                          SKIFF_ROMM_FORMAT_CSO, url, sizeof url) == SKIFF_OK &&
-                   strcmp(url, SKIFF_SELFTEST_CONVERT_URL) == 0
+    if (skiff_romm_client_init(&client, &unused, SKIFF_SELFTEST_COVER_BASE, NULL) != SKIFF_OK ||
+        skiff_romm_content_url(&client, rom.summary.id, &rom.files[0], SKIFF_ROMM_FORMAT_CSO, url,
+                               sizeof url) != SKIFF_OK ||
+        strcmp(url, SKIFF_SELFTEST_CONVERT_URL) != 0) {
+        return "a URL asking RomM for a CSO came out wrong";
+    }
+    static const char sheet_text[] = SKIFF_SELFTEST_SHEET_ROM;
+    skiff_romm_file sheet;
+    if (skiff_romm_parse_rom(sheet_text, sizeof sheet_text - 1, &rom) != SKIFF_OK ||
+        !skiff_install_entry_file(skiff_install_find_installer("psx"), &rom, &sheet) ||
+        sheet.size != SKIFF_SELFTEST_SHEET_BYTES) {
+        return "a PS1 disc's cue sheet was not found among its files";
+    }
+    return skiff_romm_member_url(&client, rom.summary.id, &sheet, SKIFF_ROMM_FORMAT_PBP, url,
+                                 sizeof url) == SKIFF_OK &&
+                   strcmp(url, SKIFF_SELFTEST_SHEET_URL) == 0
                ? NULL
-               : "a URL asking RomM for a CSO came out wrong";
+               : "a URL asking RomM for a cue sheet's EBOOT came out wrong";
 }
 
 /* A ROM's description and facts are made displayable byte by byte, where the PSP's char is signed,

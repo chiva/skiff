@@ -288,6 +288,14 @@ static skiff_err fetch_games(app_call *call, app_sends_round *round) {
         if (send->rom_err == SKIFF_OK) {
             send->rom = call->rom.summary;
             send->rom_files = call->rom.file_count;
+            /* A PS1 disc's cue sheet stands for its several files: the game is then sorted and
+             * queued by it, as a game of one file is by that file. */
+            if (send->rom_files > 1) {
+                send->rom.multiple_files = 1;
+                send->rom.has_file =
+                    skiff_install_entry_file(app_installer_for(call->app, send->rom.platform_id),
+                                             &call->rom, &send->rom.file);
+            }
             any = 1;
         } else if (app_is_suspend_error(send->rom_err)) {
             round->lost = send->rom_err;
@@ -393,9 +401,12 @@ static void sort_game(skiff_app *app, app_sends_round *round, app_send *send) {
         fail_error(app, send, "not a platform Skiff installs", SKIFF_ERR_ROMM_SEND_NOT_PSP);
         return;
     }
-    /* RomM sends a game's update and DLC files with it, and Skiff installs one file. */
-    if (send->rom_files > 1 || send->request.file_count > 1 || rom->multiple_files) {
-        fail_text(app, send, "several files", SKIFF_TEXT_INSTALL_MULTIPLE_FILES);
+    /* RomM sends a game's update and DLC files with it, and Skiff installs one file, or a PS1
+     * disc's cue sheet with its tracks (fetch_games()). */
+    const int sheet = send->rom_files > 1 && rom->has_file;
+    if (!sheet && (send->rom_files > 1 || send->request.file_count > 1 || rom->multiple_files)) {
+        fail_text(app, send, "several files",
+                  app_platform_text(app, rom->platform_id, SKIFF_TEXT_INSTALL_MULTIPLE_FILES));
         return;
     }
     app_batch *batch = round_batch(app, round);

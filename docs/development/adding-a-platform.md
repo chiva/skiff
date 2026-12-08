@@ -14,7 +14,7 @@ it will look. Supporting a new system means describing that once.
 |---|---|---|---|
 | RomM platform slug | `psp` | `psx` | `nes` |
 | Accepted file extensions | `.iso .cso .zso` | `.pbp` | `.nes .zip` |
-| Files RomM converts on download (RomM 5.4 `?format=`), and into what | `.chd` → CSO, else ZSO, else ISO | `.chd` → PBP (needs a RomM whose rom-converto builds PS1 EBOOTs) | none |
+| Files RomM converts on download (RomM 5.4 `?format=`), and into what | `.chd` → CSO, else ZSO, else ISO | `.chd` → PBP, and a `.cue` with its tracks (a ROM of several files, the sheet named by its id) → PBP (needs a RomM whose rom-converto builds PS1 EBOOTs) | none |
 | Target folder | `games:` (`ms0:/ISO`) | `ps1games:` (`ms0:/PSP/GAME`) | the emulator's ROM folder, e.g. `ms0:/PSP/GAME/<emulator>/ROMS` |
 | A folder per game, and the file's name in it | none: `ISO/Game.iso` | `PSP/GAME/Game/EBOOT.PBP` | none |
 | Post-install step | none | none | none |

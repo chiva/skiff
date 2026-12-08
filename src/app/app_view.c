@@ -652,7 +652,7 @@ static void library_title(skiff_app *app) {
     }
     const char *list = app_text(app, app->source == SOURCE_FAVOURITES ? SKIFF_TEXT_TITLE_FAVOURITES
                                                                       : SKIFF_TEXT_TITLE_LIBRARY);
-    if (!app_platforms_both(app)) {
+    if (!app_platforms_several(app)) {
         set_title(app, list);
         return;
     }

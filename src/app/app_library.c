@@ -435,11 +435,21 @@ static void show_source(skiff_app *app, app_source source) {
     (void)request_missing_page(app);
 }
 
+/* The nearest platform RomM has on side step of the listed one (-1 left, +1 right); the listed
+ * one when there is none, so a held button stops at the last. */
+static int platform_beside(const skiff_app *app, int step) {
+    for (int i = app->listed_platform + step; i >= 0 && i < APP_PLATFORM_COUNT; i += step) {
+        if (app->platforms[i].id != 0) {
+            return i;
+        }
+    }
+    return app->listed_platform;
+}
+
 /* Left or right on the d-pad: the library lists the platform on that side, in the list it was
- * showing, when RomM has both and it is not the one listed already (so a held button stops at
- * the last one). */
+ * showing, when RomM has several and there is one on that side. */
 static void show_platform(skiff_app *app, int index) {
-    if (!app_platforms_both(app) || index == app->listed_platform) {
+    if (!app_platforms_several(app) || index == app->listed_platform) {
         return;
     }
     app_list_platform(app, index);
@@ -501,8 +511,7 @@ void app_library_update(skiff_app *app, unsigned actions) {
         return;
     }
     if (actions & (SKIFF_UI_ACTION_LEFT | SKIFF_UI_ACTION_RIGHT)) {
-        show_platform(app, (actions & SKIFF_UI_ACTION_RIGHT) != 0 ? APP_PLATFORM_PS1
-                                                                  : APP_PLATFORM_LIBRARY);
+        show_platform(app, platform_beside(app, (actions & SKIFF_UI_ACTION_RIGHT) != 0 ? 1 : -1));
         return;
     }
     /* Back walks out of the collections: from a collection's games to the list, from the list on

@@ -348,6 +348,34 @@ static int promised(void *ctx, const char *logical_path) {
     return 0;
 }
 
+/* The folder of every platform the batch's games go to (a game sent from RomM may be of any),
+ * made once each. */
+static skiff_err make_target_dirs(skiff_app *app, const app_batch *batch) {
+    const skiff_installer *made[APP_PLATFORM_COUNT] = {NULL};
+    size_t made_count = 0;
+    for (size_t i = 0; i < batch->count; i++) {
+        const skiff_installer *installer = app_installer_for(app, batch->games[i].platform_id);
+        size_t seen = 0;
+        while (seen < made_count && made[seen] != installer) {
+            seen++;
+        }
+        if (installer == NULL || seen < made_count || made_count == APP_PLATFORM_COUNT) {
+            continue;
+        }
+        char folder[SKIFF_STORAGE_PATH_MAX];
+        skiff_err err =
+            skiff_storage_resolve(&app->config.roots, installer->target_dir, folder, sizeof folder);
+        if (err == SKIFF_OK) {
+            err = skiff_storage_mkdirs(app->config.storage, folder);
+        }
+        if (err != SKIFF_OK) {
+            return err;
+        }
+        made[made_count++] = installer;
+    }
+    return SKIFF_OK;
+}
+
 skiff_err app_batch_queue_run(skiff_app *app, app_batch *batch) {
     /* The queue first: a job that finishes after this is listed as unfinished (its target stays
      * promised), and its record is in the snapshot below. */
@@ -356,12 +384,7 @@ skiff_err app_batch_queue_run(skiff_app *app, app_batch *batch) {
     batch->added = 0;
     batch->plan_failures = 0;
     batch->plan_error = SKIFF_OK;
-    char games[SKIFF_STORAGE_PATH_MAX];
-    skiff_err err =
-        skiff_storage_resolve(&app->config.roots, SKIFF_STORAGE_ROOT_GAMES, games, sizeof games);
-    if (err == SKIFF_OK) {
-        err = skiff_storage_mkdirs(app->config.storage, games);
-    }
+    skiff_err err = make_target_dirs(app, batch);
     /* Planned against a copy: planning checks the Memory Stick for every game, and the screen's
      * thread takes the manifest lock to draw the library. */
     skiff_install_manifest *snapshot = NULL;
@@ -379,7 +402,7 @@ skiff_err app_batch_queue_run(skiff_app *app, app_batch *batch) {
     for (size_t i = 0; i < batch->count; i++) {
         const skiff_romm_rom_summary *rom = &batch->games[i];
         skiff_install_plan *plan = &batch->plans[i];
-        /* The game's own platform's installer (a game sent from RomM may be of either), and the
+        /* The game's own platform's installer (a game sent from RomM may be of any), and the
          * first format it asks for: only the heartbeat said RomM converts. */
         const skiff_installer *installer = app_installer_for(app, rom->platform_id);
         const skiff_romm_format format =

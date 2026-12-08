@@ -40,10 +40,15 @@ static void run(void *arg) {
     case CALL_HEARTBEAT:
         call->err = skiff_romm_heartbeat(call->romm, &call->server);
         break;
-    case CALL_PLATFORM:
-        call->err = skiff_romm_find_platforms(call->romm, APP_PLATFORM_SLUGS, APP_PLATFORM_COUNT,
-                                              call->platforms);
+    case CALL_PLATFORM: {
+        const char *slugs[APP_PLATFORM_COUNT];
+        for (int i = 0; i < APP_PLATFORM_COUNT; i++) {
+            slugs[i] = app_platform_slug(i);
+        }
+        call->err =
+            skiff_romm_find_platforms(call->romm, slugs, APP_PLATFORM_COUNT, call->platforms);
         break;
+    }
     case CALL_PAGE:
     case CALL_BATCH_PAGE: {
         const skiff_romm_list_query query = {.platform_id = call->platform_id,

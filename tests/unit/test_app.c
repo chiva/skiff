@@ -7138,6 +7138,24 @@ static void test_the_dpad_switches_the_library_between_psp_and_ps1_games(void) {
     TEST_ASSERT_FALSE(shows("Disc 71"));
 }
 
+static void test_every_platform_the_app_lists_has_an_installer_psp_first(void) {
+    TEST_ASSERT_EQUAL_STRING(SKIFF_APP_PLATFORM_SLUG, app_platform_slug(APP_PLATFORM_FIRST));
+    for (int i = 0; i < APP_PLATFORM_COUNT; i++) {
+        const char *slug = app_platform_slug(i);
+        TEST_PRINTF("platform %d: %s, labelled %s", i, slug, app_platform_label(i));
+        TEST_ASSERT_NOT_NULL(slug);
+        TEST_ASSERT_NOT_NULL_MESSAGE(skiff_install_find_installer(slug), slug);
+        TEST_ASSERT_EQUAL_INT(i, app_platform_index(slug));
+        TEST_ASSERT_TRUE(app_platform_label(i)[0] != '\0');
+    }
+    TEST_PRINTF("out of range: no slug, no label, no index");
+    TEST_ASSERT_NULL(app_platform_slug(-1));
+    TEST_ASSERT_NULL(app_platform_slug(APP_PLATFORM_COUNT));
+    TEST_ASSERT_EQUAL_STRING("", app_platform_label(APP_PLATFORM_COUNT));
+    TEST_ASSERT_EQUAL_INT(-1, app_platform_index("windows"));
+    TEST_ASSERT_EQUAL_INT(-1, app_platform_index(NULL));
+}
+
 static void test_a_ps1_disc_stored_as_a_cue_sheet_with_tracks_downloads_by_its_sheet(void) {
     serve_register(1);
     serve_empty_claim();
@@ -8053,6 +8071,7 @@ int main(void) {
     RUN_TEST(test_a_ps1_disc_sent_as_a_cue_sheet_with_tracks_is_queued_by_its_sheet);
     RUN_TEST(test_a_ps1_disc_stored_as_a_cue_sheet_with_tracks_downloads_by_its_sheet);
     RUN_TEST(test_the_dpad_switches_the_library_between_psp_and_ps1_games);
+    RUN_TEST(test_every_platform_the_app_lists_has_an_installer_psp_first);
     RUN_TEST(test_a_romm_with_psp_games_alone_offers_no_switch);
     RUN_TEST(test_a_romm_with_ps1_games_alone_lists_them);
     RUN_TEST(test_claims_repeat_every_interval_and_empty_ones_leave_no_trace);

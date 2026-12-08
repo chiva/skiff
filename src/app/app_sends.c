@@ -393,7 +393,8 @@ static size_t game_of(const app_batch *batch, uint64_t rom_id) {
     return game;
 }
 
-/* A send whose game RomM described: a PSP or PS1 game of one file, then Download all's rules. */
+/* A send whose game RomM described: a game of one file, of a platform Skiff installs, then
+ * Download all's rules. */
 static void sort_game(skiff_app *app, app_sends_round *round, app_send *send) {
     const skiff_romm_rom_summary *rom = &send->rom;
     /* RomM sends any platform's games but Windows ones to any device. */

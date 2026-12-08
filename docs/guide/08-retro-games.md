@@ -1,0 +1,52 @@
+# NES, SNES and Game Boy games
+
+The PSP plays older consoles' games through homebrew emulators. Skiff downloads those games from
+RomM and puts each system's games in a folder of its own, `ROMS/<system>` on the Memory Stick.
+You install the emulator yourself and point it at that folder once; any emulator that can open a
+game from a folder works, and you can switch emulators without downloading anything again.
+
+> [!NOTE]
+> These systems are new and have not been through a test on a real PSP yet (December 2026). Skiff
+> does not install emulators, and it never downloads BIOS files.
+
+## What Skiff can install
+
+RomM must hold the games in the platform for their system, a library folder named after the slug
+below. Each game must be one file.
+
+| System | RomM platform (folder) | Files Skiff downloads | Where they go |
+|---|---|---|---|
+| NES | `nes` | `.nes`, `.zip` | `ROMS/nes` |
+| SNES | `snes` | `.sfc`, `.smc`, `.zip` | `ROMS/snes` |
+| Game Boy | `gb` | `.gb`, `.zip` | `ROMS/gb` |
+| Game Boy Color | `gbc` | `.gbc`, `.zip` | `ROMS/gbc` |
+| Game Boy Advance | `gba` | `.gba`, `.zip` | `ROMS/gba` |
+
+A game stored as a folder of several files, or as `.7z` or any other kind of file, is listed but
+cannot be downloaded; its details say why. If your emulator cannot open `.zip` files, keep those
+games unzipped in RomM.
+
+## In the library
+
+When RomM has games of more than one system Skiff installs, the library's title names the one it
+is listing, such as **Library (NES)**, and the d-pad's **left** and **right** step through them in
+this order: PSP, PS1, NES, SNES, GB, GBC, GBA. Systems RomM does not have are skipped. Favourites,
+collections and **Download all** follow the same switch.
+
+Games sent from RomM's web UI ([Install on device](04-connect-to-romm.md#games-sent-from-romm))
+work for these systems too, whichever system the library is listing.
+
+## Where the games go
+
+Each game goes into its system's folder under its file's name in RomM:
+`ROMS/snes/Super Game (USA).sfc`.
+
+- Skiff never replaces a file it did not install. When the name is taken, Skiff adds the game's
+  RomM number: `Super Game (USA) [42].sfc`.
+- To remove a game, delete its file on a computer or from your emulator's file browser; Skiff
+  notices the next time it starts.
+
+## Playing
+
+Open your emulator from the XMB, browse to `ROMS/<system>` on the Memory Stick, and start the game.
+Saves stay where your emulator keeps them; Skiff does not sync them.

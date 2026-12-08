@@ -855,13 +855,18 @@ typedef struct skiff_installer {
 } skiff_installer;
 ```
 
-Two installers are registered (`src/install/install.c`). PSP: `psp` → `.iso`, `.cso`, `.zso` (any
-case) → `games:`, which is `<device>/ISO`. PS1: `psx` → `.pbp` as stored, or `.chd` converted by
+Seven installers are registered (`src/install/install.c`). PSP: `psp` → `.iso`, `.cso`, `.zso` (any
+case) → `games:`, which is `<device>/ISO`. Emulated systems: `nes`, `snes`, `gb`, `gbc` and `gba`,
+each a cartridge's one file (its own extensions, or `.zip`) as stored → `roms:/<slug>`, which is
+`<device>/ROMS/<slug>`, where the player points the emulator of their choice; the CRC-32 RomM lists
+checks the download as for any stored file. PS1: `psx` → `.pbp` as stored, or `.chd` converted by
 RomM into PBP → `ps1games:`, which is `<device>/PSP/GAME`, each game in a folder named after its
 file with the file as `EBOOT.PBP` (`folder_file_name`), where the PSP's own PS1 emulator runs it
-under custom firmware. The library lists one platform at a time, PSP first; when RomM has both,
-the d-pad's left and right switch (`app_list_platform()`), and a game sent from RomM's web UI is
-installed by its own platform's installer whichever is listed (`app_installer_for()`). Save sync
+under custom firmware. The library lists one platform at a time, in the app's table order (`APP_PLATFORMS`: PSP, PS1,
+NES, SNES, GB, GBC, GBA); when RomM has more than one, the d-pad's left and right step to the
+nearest one RomM has on that side (`app_list_platform()`), and a game sent from RomM's web UI is
+installed by its own platform's installer whichever is listed (`app_installer_for()`). Download
+all makes the folder of every platform its games go to. Save sync
 stays with PSP games. A folder Skiff did not make is never written into: a game folder that exists is
 taken, even an empty one, and a cancelled download removes the folder it made
 (`skiff_job.own_folder`). A converted EBOOT is checked before it takes its name
@@ -881,7 +886,7 @@ request names one of them: `skiff_install_entry_file()` picks the folder's only 
 like, and the job carries the sheet's RomM id (`skiff_job.file_id`), which the runner sends as
 `&file_ids=` after the format (`skiff_romm_member_url()`). RomM lists no `download_formats` for
 such a ROM, so the details screen goes by the heartbeat there too. Download all reads lists,
-which carry a file only for a ROM of one, and leaves these games out. PS1 and emulated systems are new
+which carry a file only for a ROM of one, and leaves these games out. PS1 and the emulated systems are
 table entries; see [Adding a platform](adding-a-platform.md). A ROM that is any other folder of several
 files, a file with another extension, or a name RomM gives in a way Skiff cannot use
 (`skiff_romm_name_status`) is listed but not installable, with the reason the UI shows.

@@ -397,7 +397,8 @@ static void set_header_text(skiff_app *app, const app_header_text *header) {
 }
 
 static void set_title(skiff_app *app, const char *title) {
-    snprintf(app->view.title, sizeof app->view.title, "%s", title);
+    snprintf(app->view.title, sizeof app->view.title, "%.*s", (int)(sizeof app->view.title - 1),
+             title);
 }
 
 void app_view_add_hint(skiff_app *app, unsigned action, skiff_text_id label) {

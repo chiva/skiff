@@ -1618,6 +1618,7 @@ static void test_download_all_in_a_collection_names_it(void) {
 /* ---- Download all favourites ---- */
 
 static void write_full_queue(void);
+static size_t requests_to(const char *path);
 
 static int queue_file_opens;
 
@@ -3163,19 +3164,19 @@ static void test_a_lost_network_is_joined_again_before_retrying(void) {
     lost->fail_before_response = SKIFF_ERR_NET_CONNECTION_LOST;
     lost->max_uses = 1;
     serve_page(25, 5, 30);
-    frame(SKIFF_UI_ACTION_PAGE_DOWN);
-    frame(SKIFF_UI_ACTION_PAGE_DOWN);
-    frame(SKIFF_UI_ACTION_PAGE_DOWN);
-    run_until(SKIFF_APP_SCREEN_MESSAGE);
-    TEST_ASSERT_TRUE(shows("[111]"));
     const int joins = env_state.net_starts;
     const int opens = env_state.opens;
-    frame(SKIFF_UI_ACTION_CONFIRM);
+    const int told = env_state.net_failures;
+    TEST_PRINTF("the page is lost once: joined afresh and asked again, no error shown");
+    frame(SKIFF_UI_ACTION_PAGE_DOWN);
+    frame(SKIFF_UI_ACTION_PAGE_DOWN);
+    frame(SKIFF_UI_ACTION_PAGE_DOWN);
     run_until(SKIFF_APP_SCREEN_LIBRARY);
-    TEST_PRINTF("joins %d -> %d, transports %d -> %d", joins, env_state.net_starts, opens,
-                env_state.opens);
+    TEST_PRINTF("joins %d -> %d, transports %d -> %d, platform told %d -> %d", joins,
+                env_state.net_starts, opens, env_state.opens, told, env_state.net_failures);
     TEST_ASSERT_EQUAL_INT(joins + 1, env_state.net_starts);
     TEST_ASSERT_GREATER_THAN_INT(opens, env_state.opens);
+    TEST_ASSERT_GREATER_THAN_INT(told, env_state.net_failures);
     TEST_ASSERT_TRUE(shows("Game 30"));
     TEST_PRINTF("the worker's client never used the browse transport the failure replaced");
     TEST_ASSERT_TRUE(env_state.spec.romm->transport != app->transport);
@@ -3183,6 +3184,35 @@ static void test_a_lost_network_is_joined_again_before_retrying(void) {
     TEST_ASSERT_EQUAL_INT(SKIFF_ERR_NOT_IMPLEMENTED,
                           env_state.spec.romm->transport->ops->perform(
                               env_state.spec.romm->transport, NULL, &response));
+}
+
+static void test_a_page_lost_again_after_joining_afresh_is_shown_with_retry(void) {
+    open_paired_library(30);
+    char path[256];
+    snprintf(path, sizeof path, "/api/roms?platform_ids=1&limit=%d&offset=25" LIST_QUERY,
+             SKIFF_ROMM_PAGE_SIZE);
+    fake_route *lost = serve_raw(path, JSON_OK "{}");
+    lost->fail_before_response = SKIFF_ERR_NET_TIMEOUT;
+    lost->max_uses = 2;
+    serve_page(25, 5, 30);
+    const int joins = env_state.net_starts;
+    frame(SKIFF_UI_ACTION_PAGE_DOWN);
+    frame(SKIFF_UI_ACTION_PAGE_DOWN);
+    frame(SKIFF_UI_ACTION_PAGE_DOWN);
+    run_until(SKIFF_APP_SCREEN_MESSAGE);
+    TEST_PRINTF("one join of its own, then the second timeout is shown (joins %d -> %d)", joins,
+                env_state.net_starts);
+    TEST_ASSERT_EQUAL_INT(joins + 1, env_state.net_starts);
+    TEST_ASSERT_EQUAL_size_t(2, requests_to(path));
+    TEST_ASSERT_TRUE(shows("[103]"));
+    TEST_ASSERT_TRUE(hints(SKIFF_UI_ACTION_CONFIRM, english(SKIFF_TEXT_RETRY)));
+    TEST_PRINTF("Retry joins again and lists the page");
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    run_until(SKIFF_APP_SCREEN_LIBRARY);
+    TEST_ASSERT_EQUAL_INT(joins + 2, env_state.net_starts);
+    TEST_ASSERT_TRUE(shows("Game 30"));
+    TEST_PRINTF("a later loss is again joined afresh on its own: the page that came back reset it");
+    TEST_ASSERT_FALSE(app->network_retried);
 }
 
 static void test_cancelling_pair_again_returns_to_the_library(void) {
@@ -3244,8 +3274,7 @@ static void test_a_lost_connection_joins_again_then_opens_the_same_rom(void) {
     lost->max_uses = 1;
     serve_rom(1);
     const int joins = env_state.net_starts;
-    open_details_failing();
-    TEST_ASSERT_TRUE(shows("[111]"));
+    TEST_PRINTF("the details are lost once: joined afresh and asked again, no error shown");
     frame(SKIFF_UI_ACTION_CONFIRM);
     run_until(SKIFF_APP_SCREEN_DETAILS);
     TEST_ASSERT_EQUAL_INT(joins + 1, env_state.net_starts);
@@ -3383,7 +3412,8 @@ static void test_another_network_restarts_the_worker_on_it(void) {
              SKIFF_ROMM_PAGE_SIZE);
     fake_route *lost = serve_raw(path, JSON_OK "{}");
     lost->fail_before_response = SKIFF_ERR_NET_DNS;
-    lost->max_uses = 1;
+    /* Also after the join of its own, so the error is shown. */
+    lost->max_uses = 2;
     serve_page(25, 5, 30);
     frame(SKIFF_UI_ACTION_PAGE_DOWN);
     frame(SKIFF_UI_ACTION_PAGE_DOWN);
@@ -8107,6 +8137,7 @@ int main(void) {
     RUN_TEST(test_a_request_that_cannot_start_shows_why);
     RUN_TEST(test_leaving_a_pairing_drops_its_poll_and_wipes_its_codes);
     RUN_TEST(test_a_lost_network_is_joined_again_before_retrying);
+    RUN_TEST(test_a_page_lost_again_after_joining_afresh_is_shown_with_retry);
     RUN_TEST(test_cancelling_pair_again_returns_to_the_library);
     RUN_TEST(test_a_server_change_that_cannot_be_saved_keeps_the_old_server);
     RUN_TEST(test_a_failed_details_request_is_retried_for_the_same_rom);

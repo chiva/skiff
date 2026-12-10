@@ -522,6 +522,9 @@ struct skiff_app {
     int total_known;
     app_request request;
     app_request failed_request;
+    /* A browsing request that failed over the network was already made again after joining afresh
+     * (app_rejoin_and_retry()); cleared by the next one that succeeds. */
+    int network_retried;
     int has_rom;
     /* app->cover holds the cover cover_key names. */
     int has_cover;
@@ -578,6 +581,11 @@ void app_pair_begin(skiff_app *app);
 void app_network_picked(skiff_app *app, skiff_app_dialog_result result);
 /* A request failed with err: the network may be gone, so the next connect joins first. */
 void app_network_failed(skiff_app *app, skiff_err err);
+/* A browsing request (request) failed with err: after a network error, the first time since one
+ * succeeded, the Wi-Fi is joined afresh and the request made again (app_resume_after_connect()),
+ * since a router may drop an idle PSP while it still reads as joined. 1 when it took over; 0 when
+ * the caller shows the error. Call after app_network_failed(). */
+int app_rejoin_and_retry(skiff_app *app, skiff_err err, app_request request);
 /* An error of the Wi-Fi or the connection, not of RomM. */
 int app_is_network_error(skiff_err err);
 /* Errors a suspend causes in a call that spans it: the connection gone, and the Memory Stick's

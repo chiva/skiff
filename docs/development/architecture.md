@@ -295,7 +295,13 @@ dialogs and the network, and reaches it through `skiff_app_env`.
   yet: S1.7 saw 302, then 402 from a CA file curl could not read), and a save transfer the player
   started runs once more after the join, once the access point has given an address again (after a
   suspend it can still read as joined: a connection joined before the last suspend is never taken
-  as standing). A restore whose settle failed right after the wake (the Memory Stick not back yet)
+  as standing). A router can also drop an idle PSP with no suspend, the access point still reading
+  as joined (hardware run of December 2026: about 3 minutes idle): a request that fails with a
+  network error tells the platform (`env.net_failed`), whose next join drops the connection and
+  joins afresh, and the network picker drops it before it opens (it refused with `0x80110405`
+  over the stale one). A library page, a game's details or the collections lost that way are
+  asked again once after joining afresh (`app_rejoin_and_retry()`), before any error is shown;
+  the next one that succeeds allows it again. A restore whose settle failed right after the wake (the Memory Stick not back yet)
   is settled again, `APP_SAVES_SETTLE_ATTEMPTS` times `APP_SAVES_SETTLE_RETRY_MS` apart, before any
   other save call; only then does save sync stop, with Retry on the Saves screen. Quitting
   stops the worker (5 s); only when it stopped are the app, the network (after a disconnect that

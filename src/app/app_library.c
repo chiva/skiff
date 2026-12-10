@@ -165,8 +165,11 @@ void app_page_done(skiff_app *app) {
     }
     if (err != SKIFF_OK) {
         app_network_failed(app, err);
-        app->failed_request = REQUEST_PAGE;
         app->failed_page = call->page_index;
+        if (app_rejoin_and_retry(app, err, REQUEST_PAGE)) {
+            return;
+        }
+        app->failed_request = REQUEST_PAGE;
         const int network = app_is_network_error(err);
         app_show_error(app, err, NULL, MESSAGE_RETRY_REQUEST,
                        network ? MESSAGE_PICK_NETWORK : MESSAGE_SETTINGS,
@@ -174,6 +177,7 @@ void app_page_done(skiff_app *app) {
                        SKIFF_APP_SCREEN_LIBRARY);
         return;
     }
+    app->network_retried = 0;
     app_page *page = page_to_replace(app);
     memset(page, 0, sizeof *page);
     page->page = call->page;
@@ -202,11 +206,15 @@ void app_rom_done(skiff_app *app) {
     if (err != SKIFF_OK) {
         app->has_rom = 0;
         app_network_failed(app, err);
+        if (app_rejoin_and_retry(app, err, REQUEST_ROM)) {
+            return;
+        }
         app->failed_request = REQUEST_ROM;
         app_show_error(app, err, NULL, MESSAGE_RETRY_REQUEST, MESSAGE_BACK, SKIFF_TEXT_BACK,
                        SKIFF_APP_SCREEN_LIBRARY);
         return;
     }
+    app->network_retried = 0;
     app->rom = *fetched;
     app->has_rom = 1;
     app_details_forget_description(app);

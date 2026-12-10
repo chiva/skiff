@@ -46,6 +46,18 @@ void app_network_failed(skiff_app *app, skiff_err err) {
     app_drop_client(app);
 }
 
+int app_rejoin_and_retry(skiff_app *app, skiff_err err, app_request request) {
+    if (!app_is_network_error(err) || app->network_retried) {
+        return 0;
+    }
+    app->network_retried = 1;
+    app->failed_request = request;
+    skiff_log_write(app->log, SKIFF_LOG_INFO, SKIFF_APP_LOG_TAG,
+                    "%s: joining the Wi-Fi again, then trying once more", skiff_err_name(err));
+    app_connect_begin(app, CONNECT_NETWORK);
+    return 1;
+}
+
 void app_drop_client(skiff_app *app) {
     if (app_call_busy(app)) {
         app->call.drop_client = 1;

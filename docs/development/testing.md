@@ -938,7 +938,7 @@ run picks the guide's recommendation. **First back up Skiff's folder** as for I1
 
 | # | Step | Pass criteria |
 |---|---|---|
-| R1.1 | Open the library; press right until the last system | the title steps through each system RomM has (`Library (NES)` …), skipping those it lacks; left walks back to `Library (PSP)` |
+| R1.1 | Open the library; press right until the last system | the title steps through each system RomM has (`< Library (NES) >` …, an arrow only toward a side with another), skipping those it lacks; left walks back to `Library (PSP) >` |
 | R1.2 | Download one game per system from its details | each lands as `ROMS/<slug>/<file>`; the row says Installed; the log's `queue ROM` line names `roms:/<slug>/…` |
 | R1.3 | Open the game of several files, and the `.zip` | greyed out; their details say why (a folder of several files; the kind of file) |
 | R1.4 | Send a GBA game from RomM's web UI (Install on device) while the library lists PSP | RomM shows it done; it lands in `ROMS/gba/` |

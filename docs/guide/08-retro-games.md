@@ -30,8 +30,9 @@ check what arrives.
 ## In the library
 
 When RomM has games of more than one system Skiff installs, the library's title names the one it
-is listing, such as **Library (NES)**, and the d-pad's **left** and **right** step through them in
-this order: PSP, PS1, NES, SNES, GB, GBC, GBA. Systems RomM does not have are skipped. Favourites,
+is listing, such as **< Library (NES) >**, and the d-pad's **left** and **right** step through them
+in this order: PSP, PS1, NES, SNES, GB, GBC, GBA. The `<` and `>` show the sides with another
+system to go to. Systems RomM does not have are skipped. Favourites,
 collections and **Download all** follow the same switch.
 
 Games sent from RomM's web UI ([Install on device](04-connect-to-romm.md#games-sent-from-romm))

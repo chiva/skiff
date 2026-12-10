@@ -868,7 +868,9 @@ RomM into PBP → `ps1games:`, which is `<device>/PSP/GAME`, each game in a fold
 file with the file as `EBOOT.PBP` (`folder_file_name`), where the PSP's own PS1 emulator runs it
 under custom firmware. The library lists one platform at a time, in the app's table order (`APP_PLATFORMS`: PSP, PS1,
 NES, SNES, GB, GBC, GBA); when RomM has more than one, the d-pad's left and right step to the
-nearest one RomM has on that side (`app_list_platform()`), and a game sent from RomM's web UI is
+nearest one RomM has on that side (`app_platform_beside()`, `app_list_platform()`); the title has
+a `<` or `>` on each side that has one, since the footer has no room for a sixth hint and the
+Latin firmware font has no arrow glyphs. A game sent from RomM's web UI is
 installed by its own platform's installer whichever is listed (`app_installer_for()`). Download
 all makes the folder of every platform its games go to. Save sync
 stays with PSP games. A folder Skiff did not make is never written into: a game folder that exists is

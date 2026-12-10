@@ -90,6 +90,8 @@ typedef struct fake_env {
     /* What env.net_online() says (something else joined the Wi-Fi), and how often it was asked. */
     int online;
     int online_asks;
+    /* How often env.net_failed() was told a request failed over the connection. */
+    int net_failures;
 } fake_env;
 
 static char dir[TEMP_DIR_PATH_MAX];
@@ -152,6 +154,8 @@ static int env_net_online(void *ctx) {
     e->online_asks++;
     return e->online;
 }
+
+static void env_net_failed(void *ctx) { ((fake_env *)ctx)->net_failures++; }
 
 static skiff_err env_net_profile(void *ctx, int *profile) {
     (void)ctx;
@@ -245,6 +249,7 @@ static skiff_app_env make_env(void) {
         .net_start = env_net_start,
         .net_poll = env_net_poll,
         .net_online = env_net_online,
+        .net_failed = env_net_failed,
         .net_profile = env_net_profile,
         .net_profile_name = env_profile_name,
         .tls_start = env_tls,
@@ -4134,6 +4139,9 @@ static void test_bad_arguments_and_locks(void) {
     env.net_online = NULL;
     TEST_ASSERT_EQUAL_INT(SKIFF_ERR_INVALID_ARG, skiff_app_create(&config, &env, &other));
     env = make_env();
+    env.net_failed = NULL;
+    TEST_ASSERT_EQUAL_INT(SKIFF_ERR_INVALID_ARG, skiff_app_create(&config, &env, &other));
+    env = make_env();
     int mutexes[4];
     config.lock = count_lock;
     config.unlock = no_unlock;
@@ -4972,6 +4980,10 @@ static void test_a_check_that_times_out_says_so_and_retries(void) {
     open_saves_screen();
     TEST_ASSERT_TRUE(shows("[103]"));
     TEST_ASSERT_TRUE(hints(SKIFF_UI_ACTION_CONFIRM, english(SKIFF_TEXT_RETRY)));
+    TEST_PRINTF("the platform was told, so its next join drops the connection the access point "
+                "may still read as joined (told %d time(s))",
+                env_state.net_failures);
+    TEST_ASSERT_GREATER_THAN_INT(0, env_state.net_failures);
     TEST_PRINTF("Retry: the Wi-Fi is joined again first, then the check, back on the Saves screen");
     const int joins = env_state.net_starts;
     frame(SKIFF_UI_ACTION_CONFIRM);
@@ -7114,13 +7126,14 @@ static void test_the_dpad_switches_the_library_between_psp_and_ps1_games(void) {
     serve_empty_claim();
     serve_ps1_page();
     open_sends_library_with_ps1();
-    TEST_PRINTF("RomM has both platforms: the title says which is listed, PSP first");
-    TEST_ASSERT_EQUAL_STRING("Library (PSP)", view()->title);
+    TEST_PRINTF("RomM has both platforms: the title says which is listed, PSP first, with an arrow "
+                "toward the other");
+    TEST_ASSERT_EQUAL_STRING("Library (PSP) >", view()->title);
     TEST_ASSERT_TRUE(shows("Game 1"));
     TEST_PRINTF("left of PSP there is nothing");
     frame(SKIFF_UI_ACTION_LEFT);
     run_until(SKIFF_APP_SCREEN_LIBRARY);
-    TEST_ASSERT_EQUAL_STRING("Library (PSP)", view()->title);
+    TEST_ASSERT_EQUAL_STRING("Library (PSP) >", view()->title);
     TEST_ASSERT_EQUAL_size_t(0, requests_to(PS1_PAGE_PATH));
 
     TEST_PRINTF("right: the PS1 games, from their first page");
@@ -7129,7 +7142,7 @@ static void test_the_dpad_switches_the_library_between_psp_and_ps1_games(void) {
     run_until(SKIFF_APP_SCREEN_LIBRARY);
     wait_ms(200);
     finish_call();
-    TEST_ASSERT_EQUAL_STRING("Library (PS1)", view()->title);
+    TEST_ASSERT_EQUAL_STRING("< Library (PS1)", view()->title);
     TEST_ASSERT_TRUE(shows("Disc 71"));
     TEST_ASSERT_FALSE(shows("Game 1"));
     TEST_ASSERT_EQUAL_size_t(0, view()->list.selected);
@@ -7144,7 +7157,7 @@ static void test_the_dpad_switches_the_library_between_psp_and_ps1_games(void) {
     run_until(SKIFF_APP_SCREEN_LIBRARY);
     wait_ms(200);
     finish_call();
-    TEST_ASSERT_EQUAL_STRING("Library (PSP)", view()->title);
+    TEST_ASSERT_EQUAL_STRING("Library (PSP) >", view()->title);
     TEST_ASSERT_TRUE(shows("Game 1"));
     TEST_ASSERT_FALSE(shows("Disc 71"));
 }
@@ -7187,34 +7200,34 @@ static void test_the_dpad_steps_over_platforms_romm_does_not_have(void) {
     serve_cartridge_page(NES_PLATFORM, 91, "Cart 91", "Cart 91 (USA).nes");
     serve_cartridge_page(GBA_PLATFORM, 111, "Cart 111", "Cart 111 (USA).gba");
     open_sends_library_with_cartridges();
-    TEST_ASSERT_EQUAL_STRING("Library (PSP)", view()->title);
-    TEST_PRINTF("right: past the PS1, which RomM lacks, to the NES");
+    TEST_ASSERT_EQUAL_STRING("Library (PSP) >", view()->title);
+    TEST_PRINTF("right: past the PS1, which RomM lacks, to the NES; arrows on both sides there");
     frame(SKIFF_UI_ACTION_RIGHT);
     run_until(SKIFF_APP_SCREEN_LIBRARY);
     wait_ms(200);
     finish_call();
-    TEST_ASSERT_EQUAL_STRING("Library (NES)", view()->title);
+    TEST_ASSERT_EQUAL_STRING("< Library (NES) >", view()->title);
     TEST_ASSERT_TRUE(shows("Cart 91"));
     TEST_PRINTF("right again: the GBA, then nothing further");
     frame(SKIFF_UI_ACTION_RIGHT);
     run_until(SKIFF_APP_SCREEN_LIBRARY);
     wait_ms(200);
     finish_call();
-    TEST_ASSERT_EQUAL_STRING("Library (GBA)", view()->title);
+    TEST_ASSERT_EQUAL_STRING("< Library (GBA)", view()->title);
     TEST_ASSERT_TRUE(shows("Cart 111"));
     frame(SKIFF_UI_ACTION_RIGHT);
-    TEST_ASSERT_EQUAL_STRING("Library (GBA)", view()->title);
+    TEST_ASSERT_EQUAL_STRING("< Library (GBA)", view()->title);
     TEST_PRINTF("left twice: the NES, then the PSP");
     frame(SKIFF_UI_ACTION_LEFT);
     run_until(SKIFF_APP_SCREEN_LIBRARY);
     wait_ms(200);
     finish_call();
-    TEST_ASSERT_EQUAL_STRING("Library (NES)", view()->title);
+    TEST_ASSERT_EQUAL_STRING("< Library (NES) >", view()->title);
     frame(SKIFF_UI_ACTION_LEFT);
     run_until(SKIFF_APP_SCREEN_LIBRARY);
     wait_ms(200);
     finish_call();
-    TEST_ASSERT_EQUAL_STRING("Library (PSP)", view()->title);
+    TEST_ASSERT_EQUAL_STRING("Library (PSP) >", view()->title);
     TEST_ASSERT_TRUE(shows("Game 1"));
 }
 

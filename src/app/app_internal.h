@@ -604,6 +604,9 @@ void app_list_platform(skiff_app *app, int index);
 /* RomM has more than one of the platforms, so the library offers the switch and its titles name
  * the platform. */
 int app_platforms_several(const skiff_app *app);
+/* The nearest platform RomM has on side step of the listed one (-1 left, +1 right), where the
+ * d-pad goes; the listed one when there is none, so a held button stops at the last. */
+int app_platform_beside(const skiff_app *app, int step);
 /* The RomM slug of platforms[index] ("psp", "psx"); NULL for an index out of range. */
 const char *app_platform_slug(int index);
 /* The index of the platform whose RomM slug is slug; -1 for none. */

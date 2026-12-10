@@ -6,6 +6,9 @@
 #include "app_internal.h"
 
 #define APP_TITLE "Skiff"
+/* Around a library title, on each side the d-pad's left or right lists another platform. */
+#define TITLE_ARROW_LEFT "< "
+#define TITLE_ARROW_RIGHT " >"
 
 /* ---- Text ---- */
 
@@ -656,10 +659,16 @@ static void library_title(skiff_app *app) {
         set_title(app, list);
         return;
     }
-    /* Which platform's games: the d-pad's left and right switch between them. */
+    /* Which platform's games, with an arrow on each side the d-pad's left or right goes to another:
+     * the footer has no room for a sixth hint. The Latin firmware font has no arrow glyphs. */
     const char *args[] = {list, app_platform_label(app->listed_platform)};
-    char title[SKIFF_TEXT_MAX];
-    app_format(app, SKIFF_TEXT_TITLE_ON_PLATFORM, args, 2, title);
+    char named[SKIFF_TEXT_MAX];
+    app_format(app, SKIFF_TEXT_TITLE_ON_PLATFORM, args, 2, named);
+    const int left = app_platform_beside(app, -1) != app->listed_platform;
+    const int right = app_platform_beside(app, 1) != app->listed_platform;
+    char title[sizeof TITLE_ARROW_LEFT + SKIFF_TEXT_MAX + sizeof TITLE_ARROW_RIGHT];
+    snprintf(title, sizeof title, "%s%s%s", left ? TITLE_ARROW_LEFT : "", named,
+             right ? TITLE_ARROW_RIGHT : "");
     set_title(app, title);
 }
 

@@ -8,8 +8,8 @@ looks for it: a folder of its own in `PSP/GAME`, which the XMB lists under **Gam
 > PS1 games arrive with the release after Skiff 0.7.0. A game stored as an `EBOOT.PBP` works with
 > RomM 5.4 or newer. A game stored as a `.chd` or a `.cue` needs a RomM that can convert PS1 discs for the PSP,
 > which no RomM release does yet (December 2026). EBOOTs made by RomM's converter have been played
-> on a PSP-1000 with ARK custom firmware; Skiff's own PS1 downloads have not been through a test on
-> a real PSP yet.
+> on a PSP-1000 with ARK custom firmware, and Skiff's own PS1 downloads have been through a test on
+> a real PSP with ARK, against a RomM built with that conversion.
 
 ## What Skiff can install
 
@@ -34,9 +34,11 @@ When RomM has both PSP and PS1 games, the library's title says which it is listi
 PSP. Favourites and collections follow the same switch. With games of one of the two only, there is
 nothing to switch, and the title is just **Library**.
 
-A PS1 game's details and download work as a PSP game's do. A game Skiff cannot install is greyed
-out, and its details say why. A `.chd` or a `.cue` shows **Downloads as PBP: RomM converts it first**; RomM
-needs a moment before the download starts, and Skiff says so while it waits.
+A PS1 game's details and download work as a PSP game's do. The details of a game Skiff cannot
+install say why. A game stored as one file is also greyed out in the list; a game stored as a
+folder is not, because Skiff learns what the folder holds only when it opens the details. A `.chd`
+or a `.cue` shows **Downloads as PBP: RomM converts it first**; RomM needs a moment before the
+download starts, and Skiff says so while it waits.
 
 Games sent from RomM's web UI ([Install on device](04-connect-to-romm.md#games-sent-from-romm))
 work for PS1 games too, whichever platform the library is listing.

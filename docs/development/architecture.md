@@ -500,7 +500,10 @@ ordered by name: an unidentified ROM is about 2.6 KB of JSON and one with metada
 that, so a page stays well under the cap (cJSON's tree and its strings stay within the budget above)
 and fills a screen in one request. They also turn off `with_char_index`, `with_filter_values` and
 `with_rom_id_index`: RomM includes those by default, and they grow with the whole library, not the
-page. A page that is not the one asked for (another offset, more ROMs than the limit or than the
+page. They turn off `with_provider_metadata` too (RomM 5.5+, ignored before): each ROM's raw
+metadata from every provider, which Skiff never reads. RetroAchievements' achievement lists alone
+made a page of 25 PS1 or NES games 650 to 815 KB on RomM 5.5.2, against about 100 KB without
+(December 2026). A page that is not the one asked for (another offset, more ROMs than the limit or than the
 total leaves, a ROM of another platform) is refused, as are a ROM's details returned under another
 id or listing a file of another ROM. List items carry the ROM's name, file name, size and CRC-32;
 `files[]` comes with `GET /api/roms/{id}`, and with a list only when it asks `with_files` (about 0.5

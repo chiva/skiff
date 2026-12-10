@@ -19,7 +19,7 @@ readonly REQUEST_TIMEOUT_SECONDS=30
 # The query skiff_romm_list_roms() sends after platform_ids, limit and offset: ordered by name, the
 # per-library extras RomM adds by default turned off (docs/development/architecture.md, "RomM
 # integration"). Pages of one ROM, so the two seeded ROMs make two pages and an empty third.
-readonly ROM_LIST_QUERY="order_by=name&order_dir=asc&with_char_index=false&with_filter_values=false&with_rom_id_index=false"
+readonly ROM_LIST_QUERY="order_by=name&order_dir=asc&with_char_index=false&with_filter_values=false&with_rom_id_index=false&with_provider_metadata=false"
 # What it adds for the player's favourites with each ROM's files (SKIFF_ROMM_LIST_FAVOURITES,
 # with_files). The seed's only favourite is the payload: one page, then an empty one.
 readonly FAVOURITES_QUERY="favorite=true&with_files=true"

@@ -30,7 +30,7 @@
  * same (tests/integration/record-fixtures.sh), so a change on either side fails here. */
 #define LIST_QUERY                                                                                 \
     "&order_by=name&order_dir=asc&with_char_index=false&with_filter_values=false"                  \
-    "&with_rom_id_index=false"
+    "&with_rom_id_index=false&with_provider_metadata=false"
 #define PAGE_PATH(offset) "/api/roms?platform_ids=1&limit=1&offset=" #offset LIST_QUERY
 /* What it adds for the player's favourites with each ROM's files (the recorder asks the same). */
 #define FAVOURITES_PAGE_PATH(offset) PAGE_PATH(offset) "&favorite=true&with_files=true"

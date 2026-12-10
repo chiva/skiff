@@ -33,7 +33,7 @@
 #define PATH_TOKEN "/api/auth/device/token"
 #define LIST_QUERY                                                                                 \
     "&order_by=name&order_dir=asc&with_char_index=false&with_filter_values=false"                  \
-    "&with_rom_id_index=false"
+    "&with_rom_id_index=false&with_provider_metadata=false"
 #define JSON_OK "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n"
 /* Makes a pairing address longer than the largest QR code holds. */
 #define LONG_PAD                                                                                   \

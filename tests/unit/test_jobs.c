@@ -607,6 +607,23 @@ static void test_a_zipped_game_is_unpacked_into_its_target(void) {
     free(zip);
 }
 
+static void test_a_zip_repacked_since_romm_s_scan_still_installs_its_game(void) {
+    unsigned char *zip = NULL;
+    const size_t zip_size = serve_zip(&zip);
+    TEST_PRINTF("RomM lists the zip %zu bytes larger than it serves; the game inside is the same",
+                (size_t)3933);
+    const uint32_t id = add_zip_job(zip_size + 3933, body_crc);
+    run();
+    report(id);
+    TEST_ASSERT_EQUAL_INT(SKIFF_JOB_DONE, job_with(id).state);
+    TEST_ASSERT_EQUAL_UINT64(BODY_BYTES, handed_over.file.size);
+    TEST_ASSERT_EQUAL_HEX32(body_crc, handed_over.file.crc32);
+    TEST_PRINTF("the manifest still compares RomM's listing: the job keeps RomM's size");
+    TEST_ASSERT_EQUAL_UINT64(zip_size + 3933, handed_over.job.size);
+    assert_nothing_unpacking();
+    free(zip);
+}
+
 static void test_a_zip_holding_another_game_fails_and_leaves_nothing(void) {
     unsigned char *zip = NULL;
     const size_t zip_size = serve_zip(&zip);
@@ -2447,6 +2464,7 @@ static void test_bad_arguments_are_refused(void) {
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_a_zipped_game_is_unpacked_into_its_target);
+    RUN_TEST(test_a_zip_repacked_since_romm_s_scan_still_installs_its_game);
     RUN_TEST(test_a_zip_holding_another_game_fails_and_leaves_nothing);
     RUN_TEST(test_a_cancel_while_unpacking_installs_nothing);
     RUN_TEST(test_an_unpack_list_survives_a_restart_and_bad_ones_are_refused);

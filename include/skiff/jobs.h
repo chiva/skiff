@@ -128,8 +128,9 @@ typedef struct skiff_job {
      * is unpacked from it into target (skiff/unpack.h) before the job is done. These are the
      * extensions the game may have, dot included and separated by SKIFF_JOBS_EXTENSION_SEPARATOR
      * (".sfc .smc"); size and crc32 stay those of RomM's file, crc32 being the game's (RomM's
-     * CRC-32 of a zip is its largest file's). Empty for a file installed as it arrives; only ever
-     * with SKIFF_ROMM_FORMAT_STORED. */
+     * CRC-32 of a zip is its largest file's). The archive's size comes from the response, as a
+     * converted file's does: a zip repacked since RomM's scan holds the same game. Empty for a file
+     * installed as it arrives; only ever with SKIFF_ROMM_FORMAT_STORED. */
     char unpack_extensions[SKIFF_JOBS_EXTENSIONS_MAX];
 } skiff_job;
 

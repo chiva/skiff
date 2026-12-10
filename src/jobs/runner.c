@@ -303,9 +303,12 @@ static skiff_err attempt(run *r, skiff_transport *transport, const skiff_job *jo
         .replace_target = job->replace_target,
         .replace_size = job->replace_size,
         /* A converted file's size and CRC-32 are not RomM's file's: the response gives the size,
-         * and the finished file's structure is checked instead. An archive is RomM's file, but its
-         * CRC-32 is the game's inside it: the unpacked game is checked against it. */
-        .expected_size = converted ? 0 : job->size,
+         * and the finished file's structure is checked instead. An archive's CRC-32 is the game's
+         * inside it, which the unpacked game is checked against; its size is only the packing's,
+         * which a ROM manager repacking the zip after RomM's scan changes (seen on hardware: a
+         * SNES zip 3,933 bytes smaller than RomM listed, the same game inside), so the response
+         * gives that too. */
+        .expected_size = converted || unpacks ? 0 : job->size,
         .has_expected_crc32 = !converted && !unpacks && job->has_crc32,
         .expected_crc32 = converted || unpacks ? 0 : job->crc32,
         .check = converted ? check_converted

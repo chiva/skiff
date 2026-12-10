@@ -36,6 +36,11 @@ static fake_storage storage;
 static unsigned char zip[ZIP_MAX];
 static unsigned char game[GAME_BYTES];
 static unsigned char readme[] = "Thanks for playing. Not a game.\n";
+/* How often the unpacker asked whether to stop, and the ask that says yes (0 for never). */
+static int stop_asks;
+static int stop_after;
+/* How many free space queries came before the unpacked game's path was removed; -1 before. */
+static int queries_before_out_removed = -1;
 
 typedef struct zip_entry_spec {
     const char *name;
@@ -58,6 +63,9 @@ void setUp(void) {
     TEST_ASSERT_TRUE(temp_dir_path(dir, "Game.nes" SKIFF_UNPACK_SUFFIX, out_path, sizeof out_path));
     TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_posix_storage_create(&posix));
     fake_storage_init(&storage, posix);
+    stop_asks = 0;
+    stop_after = 0;
+    queries_before_out_removed = -1;
     /* Bytes that deflate some but not to nothing, like a cartridge's code and padding. */
     uint32_t state = 0x12345678U;
     for (size_t i = 0; i < GAME_BYTES; i++) {
@@ -171,10 +179,17 @@ static void write_zip(size_t size) {
     TEST_ASSERT_EQUAL_INT(0, fclose(file));
 }
 
+/* Asked before every buffer: stops once it has been asked stop_after times (0 for never). */
+static int stop_now(void *ctx) {
+    (void)ctx;
+    stop_asks++;
+    return stop_after > 0 && stop_asks >= stop_after;
+}
+
 static skiff_err unpack_zip(size_t size, int has_crc, uint32_t crc, skiff_unpack_result *result) {
     write_zip(size);
-    const skiff_err err =
-        skiff_unpack_largest(&storage.base, zip_path, size, NES, has_crc, crc, out_path, result);
+    const skiff_err err = skiff_unpack_largest(&storage.base, zip_path, size, NES, has_crc, crc,
+                                               out_path, stop_now, NULL, result);
     TEST_PRINTF("%zu-byte zip -> %s (%d), %llu bytes, CRC-32 %08lx", size, skiff_err_name(err),
                 (int)err, (unsigned long long)result->size, (unsigned long)result->crc32);
     return err;
@@ -365,6 +380,48 @@ static void test_a_game_declared_over_the_cap_is_refused_before_anything_is_writ
     TEST_ASSERT_EQUAL_UINT64(written, storage.bytes_written);
 }
 
+static void test_a_cancel_part_way_stops_and_removes_the_game(void) {
+    const zip_entry_spec entries[] = {{"Game.nes", game, GAME_BYTES, 0, 0}};
+    const size_t size = make_zip(entries, 1, NULL);
+    stop_after = 2;
+    TEST_PRINTF("the player cancels after the first of three buffers");
+    assert_refused(SKIFF_ERR_CANCELLED, size);
+    TEST_ASSERT_EQUAL_INT(2, stop_asks);
+}
+
+static void watch_out_removal(void *ctx, const char *call, const char *path) {
+    (void)ctx;
+    if (strcmp(call, "remove") == 0 && strcmp(path, out_path) == 0 &&
+        queries_before_out_removed < 0) {
+        queries_before_out_removed = storage.free_space_queries;
+    }
+}
+
+static void test_a_game_left_half_unpacked_is_removed_before_the_space_check(void) {
+    const zip_entry_spec entries[] = {{"Game.nes", game, SMALL_GAME_BYTES, 1, 0}};
+    const size_t size = make_zip(entries, 1, NULL);
+    TEST_PRINTF("a power cut left part of the game: its room counts as free");
+    FILE *stale = fopen(out_path, "wb");
+    TEST_ASSERT_NOT_NULL(stale);
+    TEST_ASSERT_EQUAL_size_t(GAME_BYTES, fwrite(game, 1, GAME_BYTES, stale));
+    TEST_ASSERT_EQUAL_INT(0, fclose(stale));
+    storage.on_call = watch_out_removal;
+    skiff_unpack_result result;
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, unpack_zip(size, 1, game_crc(SMALL_GAME_BYTES), &result));
+    TEST_PRINTF("removed after %d free space queries", queries_before_out_removed);
+    TEST_ASSERT_EQUAL_INT(0, queries_before_out_removed);
+    assert_out_is(game, SMALL_GAME_BYTES);
+    TEST_PRINTF("a stale game that cannot be removed stops the unpacking with its error");
+    write_zip(size);
+    storage.fail_suffix = SKIFF_UNPACK_SUFFIX;
+    storage.remove_error = SKIFF_ERR_STORAGE_IO;
+    stale = fopen(out_path, "wb");
+    TEST_ASSERT_NOT_NULL(stale);
+    TEST_ASSERT_EQUAL_INT(0, fclose(stale));
+    TEST_ASSERT_EQUAL_INT(SKIFF_ERR_STORAGE_IO,
+                          unpack_zip(size, 1, game_crc(SMALL_GAME_BYTES), &result));
+}
+
 static void test_a_write_that_fails_part_way_removes_the_game(void) {
     const zip_entry_spec entries[] = {{"Game.nes", game, GAME_BYTES, 1, 0}};
     const size_t size = make_zip(entries, 1, NULL);
@@ -377,17 +434,21 @@ static void test_a_write_that_fails_part_way_removes_the_game(void) {
 static void test_bad_arguments_are_refused(void) {
     skiff_unpack_result result;
     static const char *const none[] = {NULL};
-    TEST_ASSERT_EQUAL_INT(SKIFF_ERR_INVALID_ARG,
-                          skiff_unpack_largest(NULL, zip_path, 1, NES, 0, 0, out_path, &result));
-    TEST_ASSERT_EQUAL_INT(SKIFF_ERR_INVALID_ARG, skiff_unpack_largest(&storage.base, NULL, 1, NES,
-                                                                      0, 0, out_path, &result));
     TEST_ASSERT_EQUAL_INT(
         SKIFF_ERR_INVALID_ARG,
-        skiff_unpack_largest(&storage.base, zip_path, 1, none, 0, 0, out_path, &result));
-    TEST_ASSERT_EQUAL_INT(SKIFF_ERR_INVALID_ARG, skiff_unpack_largest(&storage.base, zip_path, 1,
-                                                                      NES, 0, 0, NULL, &result));
-    TEST_ASSERT_EQUAL_INT(SKIFF_ERR_INVALID_ARG, skiff_unpack_largest(&storage.base, zip_path, 1,
-                                                                      NES, 0, 0, out_path, NULL));
+        skiff_unpack_largest(NULL, zip_path, 1, NES, 0, 0, out_path, NULL, NULL, &result));
+    TEST_ASSERT_EQUAL_INT(
+        SKIFF_ERR_INVALID_ARG,
+        skiff_unpack_largest(&storage.base, NULL, 1, NES, 0, 0, out_path, NULL, NULL, &result));
+    TEST_ASSERT_EQUAL_INT(SKIFF_ERR_INVALID_ARG,
+                          skiff_unpack_largest(&storage.base, zip_path, 1, none, 0, 0, out_path,
+                                               NULL, NULL, &result));
+    TEST_ASSERT_EQUAL_INT(
+        SKIFF_ERR_INVALID_ARG,
+        skiff_unpack_largest(&storage.base, zip_path, 1, NES, 0, 0, NULL, NULL, NULL, &result));
+    TEST_ASSERT_EQUAL_INT(
+        SKIFF_ERR_INVALID_ARG,
+        skiff_unpack_largest(&storage.base, zip_path, 1, NES, 0, 0, out_path, NULL, NULL, NULL));
 }
 
 int main(void) {
@@ -404,6 +465,8 @@ int main(void) {
     RUN_TEST(test_more_entries_than_a_cartridge_needs_are_refused);
     RUN_TEST(test_a_game_that_does_not_fit_is_refused_before_anything_is_written);
     RUN_TEST(test_a_game_declared_over_the_cap_is_refused_before_anything_is_written);
+    RUN_TEST(test_a_cancel_part_way_stops_and_removes_the_game);
+    RUN_TEST(test_a_game_left_half_unpacked_is_removed_before_the_space_check);
     RUN_TEST(test_a_write_that_fails_part_way_removes_the_game);
     RUN_TEST(test_bad_arguments_are_refused);
     return UNITY_END();

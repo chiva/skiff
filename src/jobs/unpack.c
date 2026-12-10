@@ -40,6 +40,8 @@ typedef struct unpacker {
     const char *zip_path;
     uint64_t zip_size;
     const char *out_path;
+    skiff_unpack_stop_fn should_stop;
+    void *stop_ctx;
     /* Where the central directory starts and ends (the end record follows it). */
     uint32_t directory_offset;
     uint32_t directory_bytes;
@@ -239,6 +241,10 @@ static skiff_err copy_data(unpacker *u, skiff_file *zip, skiff_file *out_file, u
     int ended = !deflated;
     uLong sum = crc32(0L, Z_NULL, 0);
     while (err == SKIFF_OK && read < game->compressed) {
+        if (u->should_stop != NULL && u->should_stop(u->stop_ctx)) {
+            err = SKIFF_ERR_CANCELLED;
+            break;
+        }
         const uint64_t left = game->compressed - read;
         const size_t want =
             left < SKIFF_UNPACK_BUFFER_BYTES ? (size_t)left : SKIFF_UNPACK_BUFFER_BYTES;
@@ -321,6 +327,11 @@ static skiff_err unpack(unpacker *u, const char *const *extensions, int has_expe
     if (err == SKIFF_OK) {
         err = check_game(u, extensions);
     }
+    /* A game half unpacked when the power went is replaced anyway: its room counts as free. */
+    if (err == SKIFF_OK) {
+        err = skiff_storage_remove(u->storage, u->out_path);
+        err = err == SKIFF_ERR_STORAGE_NOT_FOUND ? SKIFF_OK : err;
+    }
     if (err == SKIFF_OK) {
         char folder[SKIFF_STORAGE_PATH_MAX];
         err = folder_of(u->out_path, folder, sizeof folder)
@@ -348,6 +359,7 @@ static skiff_err unpack(unpacker *u, const char *const *extensions, int has_expe
 skiff_err skiff_unpack_largest(skiff_storage *storage, const char *zip_path, uint64_t zip_size,
                                const char *const *extensions, int has_expected_crc32,
                                uint32_t expected_crc32, const char *out_path,
+                               skiff_unpack_stop_fn should_stop, void *stop_ctx,
                                skiff_unpack_result *result) {
     if (result != NULL) {
         memset(result, 0, sizeof *result);
@@ -365,6 +377,8 @@ skiff_err skiff_unpack_largest(skiff_storage *storage, const char *zip_path, uin
         u->zip_path = zip_path;
         u->zip_size = zip_size;
         u->out_path = out_path;
+        u->should_stop = should_stop;
+        u->stop_ctx = stop_ctx;
         u->in = in;
         u->out = out;
         err = unpack(u, extensions, has_expected_crc32, expected_crc32, result);

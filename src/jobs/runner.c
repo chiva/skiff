@@ -165,6 +165,8 @@ static skiff_err check_converted(void *ctx, skiff_storage *storage, const char *
     return skiff_disc_image_check(storage, part_path, size, r->format);
 }
 
+static int unpack_should_stop(void *ctx) { return asked_to_stop(ctx) != SKIFF_OK; }
+
 /* The finished archive at part_path: its game is unpacked beside it, checked against RomM's CRC-32
  * (skiff/unpack.h), and takes the .part file's place, so the download puts the game at the target.
  * The archive is gone once the game is in its place. */
@@ -182,8 +184,15 @@ static skiff_err check_unpacked(void *ctx, skiff_storage *storage, const char *p
     }
     stay_awake(r);
     const int64_t started = r->env->now_ms(r->env->ctx);
-    skiff_err err = skiff_unpack_largest(storage, part_path, size, extensions, job->has_crc32,
-                                         job->crc32, unpacking, &r->unpacked);
+    skiff_err err =
+        skiff_unpack_largest(storage, part_path, size, extensions, job->has_crc32, job->crc32,
+                             unpacking, unpack_should_stop, r, &r->unpacked);
+    /* A cancel that came as the last buffer was written still keeps the game out, and the copy
+     * it would replace in place. */
+    if (err == SKIFF_OK && asked_to_stop(r) != SKIFF_OK) {
+        (void)skiff_storage_remove(storage, unpacking);
+        err = SKIFF_ERR_CANCELLED;
+    }
     if (err == SKIFF_OK) {
         err = skiff_storage_remove(storage, part_path);
     }

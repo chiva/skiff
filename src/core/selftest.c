@@ -1130,7 +1130,7 @@ static const char *check_unpack(void) {
     const char *failure = NULL;
     skiff_unpack_result result;
     err = skiff_unpack_largest(run_env->storage, zip_path, zip_size, SELFTEST_CARTRIDGE_EXTENSIONS,
-                               1, crc, out_path, &result);
+                               1, crc, out_path, NULL, NULL, &result);
     uint64_t on_device = 0;
     if (err != SKIFF_OK) {
         failure = storage_failure("the scratch cartridge did not unpack", err);
@@ -1139,8 +1139,8 @@ static const char *check_unpack(void) {
                on_device != sizeof game) {
         failure = "the unpacked cartridge is not the one packed";
     } else if (skiff_unpack_largest(run_env->storage, zip_path, zip_size,
-                                    SELFTEST_CARTRIDGE_EXTENSIONS, 1, crc ^ 1U, out_path,
-                                    &result) != SKIFF_ERR_ROMM_CHECKSUM ||
+                                    SELFTEST_CARTRIDGE_EXTENSIONS, 1, crc ^ 1U, out_path, NULL,
+                                    NULL, &result) != SKIFF_ERR_ROMM_CHECKSUM ||
                skiff_storage_size(run_env->storage, out_path, &on_device) !=
                    SKIFF_ERR_STORAGE_NOT_FOUND) {
         failure = "a cartridge RomM does not list was kept";

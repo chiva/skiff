@@ -622,6 +622,44 @@ static void test_a_zip_holding_another_game_fails_and_leaves_nothing(void) {
     free(zip);
 }
 
+/* Cancels the job as its game starts to be unpacked, as a player pressing cancel then. */
+static uint32_t cancel_on_unpack_id;
+static void cancel_on_unpack(void *ctx, const char *call, const char *path) {
+    (void)ctx;
+    const size_t length = strlen(path);
+    const size_t suffix = sizeof SKIFF_UNPACK_SUFFIX - 1;
+    if (strcmp(call, "open") == 0 && length > suffix &&
+        strcmp(path + length - suffix, SKIFF_UNPACK_SUFFIX) == 0 && cancel_on_unpack_id != 0) {
+        TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_jobs_cancel(jobs, cancel_on_unpack_id));
+        cancel_on_unpack_id = 0;
+    }
+}
+
+static void test_a_cancel_while_unpacking_installs_nothing(void) {
+    unsigned char *zip = NULL;
+    const size_t zip_size = serve_zip(&zip);
+    TEST_PRINTF("Skiff's own copy is there: a cancelled update must keep it");
+    place_at_target("own copy");
+    skiff_job_request request = request_for(ZIP_NAME, target);
+    request.size = zip_size;
+    request.unpack_extensions = ".nes";
+    request.replace_target = 1;
+    request.replace_size = strlen("own copy");
+    uint32_t id = 0;
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_jobs_add(jobs, &request, &id));
+    cancel_on_unpack_id = id;
+    storage.on_call = cancel_on_unpack;
+    run();
+    report(id);
+    TEST_ASSERT_EQUAL_INT(SKIFF_JOB_CANCELLED, job_with(id).state);
+    char text[TEXT_MAX];
+    read_text(target, text, sizeof text);
+    TEST_ASSERT_EQUAL_STRING("own copy", text);
+    assert_nothing_unpacking();
+    TEST_ASSERT_EQUAL_INT(0, handed_over.calls);
+    free(zip);
+}
+
 static void test_an_unpack_list_survives_a_restart_and_bad_ones_are_refused(void) {
     const uint32_t id = add_zip_job(4096, body_crc);
     skiff_jobs_destroy(jobs);
@@ -2410,6 +2448,7 @@ int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_a_zipped_game_is_unpacked_into_its_target);
     RUN_TEST(test_a_zip_holding_another_game_fails_and_leaves_nothing);
+    RUN_TEST(test_a_cancel_while_unpacking_installs_nothing);
     RUN_TEST(test_an_unpack_list_survives_a_restart_and_bad_ones_are_refused);
     RUN_TEST(test_jobs_are_saved_and_survive_a_restart);
     RUN_TEST(test_the_same_file_is_not_queued_twice);

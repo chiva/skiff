@@ -27,9 +27,9 @@
  * .part file's place (src/jobs/runner.c); a cancel or a refusal removes it. */
 #define SKIFF_UNPACK_SUFFIX ".unpack"
 /* The largest game unpacked. No cartridge Skiff installs comes near it (a GBA game is at most
- * 32 MiB, a SNES one 6 MiB), and unpacking cannot be cancelled part-way: a zip that declares more
- * (a bomb, or not a cartridge) is refused before anything is written, rather than keep the PSP
- * busy for minutes. Memory does not grow with it: the game is streamed through fixed buffers. */
+ * 32 MiB, a SNES one 6 MiB): a zip that declares more (a bomb, or not a cartridge) is refused
+ * before anything is written, rather than keep the PSP busy for minutes. Memory does not grow with
+ * it: the game is streamed through fixed buffers. */
 #define SKIFF_UNPACK_GAME_MAX ((uint64_t)64 * 1024 * 1024)
 /* Entries a cartridge zip may hold: the game, and the odd readme or folder beside it. */
 #define SKIFF_UNPACK_ENTRIES_MAX 64
@@ -41,6 +41,10 @@
  * and fewer, larger writes are faster on the Memory Stick (skiff/download.h). */
 #define SKIFF_UNPACK_BUFFER_BYTES ((size_t)256 * 1024)
 
+/* Asked before every buffer: nonzero stops the unpacking (the player cancelled, Skiff is
+ * quitting). */
+typedef int (*skiff_unpack_stop_fn)(void *ctx);
+
 typedef struct skiff_unpack_result {
     /* The game as unpacked: its size and CRC-32. */
     uint64_t size;
@@ -49,9 +53,10 @@ typedef struct skiff_unpack_result {
 
 /*
  * Unpacks the largest file of the zip at zip_path (zip_size bytes, as downloaded) into out_path,
- * replacing anything there, and fills *result. extensions (dot included, NULL-terminated, compared
- * ignoring case) are those the game may have; with has_expected_crc32, its CRC-32 must be
- * expected_crc32. Errors, with out_path removed:
+ * replacing anything there (a game left half unpacked by a power cut is removed before the free
+ * space is checked), and fills *result. should_stop (NULL for never) is asked before every buffer.
+ * extensions (dot included, NULL-terminated, compared ignoring case) are those the game may have;
+ * with has_expected_crc32, its CRC-32 must be expected_crc32. Errors, with out_path removed:
  *   - SKIFF_ERR_ROMM_ARCHIVE_DAMAGED: not a zip Skiff reads (no end record, several disks, ZIP64,
  *     more than SKIFF_UNPACK_ENTRIES_MAX entries, a directory or local header out of place or
  *     disagreeing, encryption, a method other than stored or deflate, damaged deflate data, a
@@ -59,6 +64,7 @@ typedef struct skiff_unpack_result {
  *     largest, in the directory's order) without one of extensions, or over
  *     SKIFF_UNPACK_GAME_MAX;
  *   - SKIFF_ERR_ROMM_CHECKSUM: the game is whole, but not the one RomM lists;
+ *   - SKIFF_ERR_CANCELLED once should_stop said so;
  *   - skiff_storage_check_room()'s error for the game's size in out_path's folder, before anything
  *     is written; the storage's error; SKIFF_ERR_NO_MEMORY;
  *   - SKIFF_ERR_INVALID_ARG for a NULL argument or an empty extension list.
@@ -66,6 +72,7 @@ typedef struct skiff_unpack_result {
 skiff_err skiff_unpack_largest(skiff_storage *storage, const char *zip_path, uint64_t zip_size,
                                const char *const *extensions, int has_expected_crc32,
                                uint32_t expected_crc32, const char *out_path,
+                               skiff_unpack_stop_fn should_stop, void *stop_ctx,
                                skiff_unpack_result *result);
 
 #endif

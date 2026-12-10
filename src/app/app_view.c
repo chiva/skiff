@@ -1141,6 +1141,9 @@ static void recovery_line(skiff_app *app, int converting_shown) {
     case SKIFF_JOBS_RELOADING:
         add_text(app, SKIFF_TEXT_QUEUE_REJOINING);
         break;
+    case SKIFF_JOBS_UNPACKING:
+        add_text(app, SKIFF_TEXT_QUEUE_UNPACKING);
+        break;
     case SKIFF_JOBS_RETRYING:
     case SKIFF_JOBS_CONVERTING: {
         char in[SKIFF_APP_DETAIL_MAX];

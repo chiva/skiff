@@ -2368,6 +2368,18 @@ static void test_the_downloads_screen_follows_the_worker(void) {
     app_queue_event(app, &event);
     frame(0);
     TEST_ASSERT_TRUE(shows(english(SKIFF_TEXT_QUEUE_WAITING_WIFI)));
+    TEST_PRINTF("the whole zip is in: the full bar says the game is being unpacked");
+    event.kind = SKIFF_JOBS_EVENT_PROGRESS;
+    event.done = event.total;
+    app_queue_event(app, &event);
+    event.kind = SKIFF_JOBS_EVENT_RECOVERY;
+    event.step = SKIFF_JOBS_UNPACKING;
+    event.retry_in_ms = 0;
+    app_queue_event(app, &event);
+    frame(0);
+    print_view();
+    TEST_ASSERT_EQUAL_UINT(100, view()->percent);
+    TEST_ASSERT_TRUE(shows("Unpacking the game from its .zip..."));
 }
 
 static void test_the_downloads_screen_shows_romm_converting_before_any_bytes(void) {

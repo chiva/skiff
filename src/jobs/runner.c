@@ -183,6 +183,7 @@ static skiff_err check_unpacked(void *ctx, skiff_storage *storage, const char *p
         return SKIFF_ERR_INVALID_ARG;
     }
     stay_awake(r);
+    push_recovery(r, SKIFF_JOBS_UNPACKING, 0);
     const int64_t started = r->env->now_ms(r->env->ctx);
     skiff_err err =
         skiff_unpack_largest(storage, part_path, size, extensions, job->has_crc32, job->crc32,

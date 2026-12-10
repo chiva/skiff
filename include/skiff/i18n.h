@@ -248,6 +248,8 @@ typedef enum skiff_language {
     X(SKIFF_TEXT_PROGRESS, 3, "{1} of {2} ({3}%)", "{1} de {2} ({3} %)")                           \
     X(SKIFF_TEXT_PROGRESS_RATE, 2, "{1}/s, about {2} left", "{1}/s, quedan unos {2}")              \
     X(SKIFF_TEXT_QUEUE_REJOINING, 0, "Reconnecting to Wi-Fi...", "Reconectando al wifi...")        \
+    X(SKIFF_TEXT_QUEUE_UNPACKING, 0, "Unpacking the game from its .zip...",                        \
+      "Descomprimiendo el juego de su .zip...")                                                    \
     X(SKIFF_TEXT_QUEUE_RETRYING, 1, "Trying again in {1}", "Se reintentará en {1}")                \
     X(SKIFF_TEXT_QUEUE_CONVERTING, 1, "RomM is converting it; asking again in {1}",                \
       "RomM lo está convirtiendo; se preguntará de nuevo en {1}")                                  \

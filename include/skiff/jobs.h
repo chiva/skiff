@@ -218,6 +218,9 @@ typedef enum skiff_jobs_recovery {
     SKIFF_JOBS_RETRYING,
     /* RomM is converting the file; the runner asks again in retry_in_ms. */
     SKIFF_JOBS_CONVERTING,
+    /* The whole archive is in: the game is being unpacked from it (skiff/unpack.h), which takes a
+     * moment with the bar full. */
+    SKIFF_JOBS_UNPACKING,
 } skiff_jobs_recovery;
 
 typedef struct skiff_jobs_event {

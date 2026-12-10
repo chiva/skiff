@@ -595,6 +595,8 @@ static void test_a_zipped_game_is_unpacked_into_its_target(void) {
     run();
     report(id);
     TEST_ASSERT_EQUAL_INT(SKIFF_JOB_DONE, job_with(id).state);
+    TEST_PRINTF("the screen was told the game is being unpacked, once");
+    TEST_ASSERT_EQUAL_INT(1, count_events(SKIFF_JOBS_EVENT_RECOVERY, SKIFF_JOBS_UNPACKING));
     uint64_t size = 0;
     TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_storage_size(posix, target, &size));
     TEST_ASSERT_EQUAL_UINT64(BODY_BYTES, size);

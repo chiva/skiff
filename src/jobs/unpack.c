@@ -265,11 +265,22 @@ static skiff_err copy_data(unpacker *u, skiff_file *zip, skiff_file *out_file, u
         }
         inflater.next_in = u->in;
         inflater.avail_in = (uInt)got;
-        while (err == SKIFF_OK && inflater.avail_in > 0 && !ended) {
+        /* One buffer of input can inflate to many of output (a game padded with blank space):
+         * output is taken a buffer at a time, asking about a cancel before each, until the input
+         * is used up and the last buffer was not filled, so nothing zlib holds back is left. */
+        while (err == SKIFF_OK && !ended) {
+            if (u->should_stop != NULL && u->should_stop(u->stop_ctx)) {
+                err = SKIFF_ERR_CANCELLED;
+                break;
+            }
             inflater.next_out = u->out;
             inflater.avail_out = (uInt)SKIFF_UNPACK_BUFFER_BYTES;
             const int status = inflate(&inflater, Z_NO_FLUSH);
             const size_t produced = SKIFF_UNPACK_BUFFER_BYTES - inflater.avail_out;
+            /* Nothing more from this input: the next buffer of it carries on. */
+            if (status == Z_BUF_ERROR && produced == 0 && inflater.avail_in == 0) {
+                break;
+            }
             if ((status != Z_OK && status != Z_STREAM_END) || produced > game->size - written) {
                 err = damaged();
                 break;
@@ -280,6 +291,9 @@ static skiff_err copy_data(unpacker *u, skiff_file *zip, skiff_file *out_file, u
                 err = skiff_file_write(out_file, u->out, produced);
             }
             ended = status == Z_STREAM_END;
+            if (inflater.avail_in == 0 && inflater.avail_out > 0) {
+                break;
+            }
         }
         /* Deflate data that ends before its declared compressed size is not this entry's. */
         if (err == SKIFF_OK && ended && (inflater.avail_in > 0 || read < game->compressed)) {

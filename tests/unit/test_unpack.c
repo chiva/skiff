@@ -21,6 +21,10 @@
 /* A game larger than the unpacker's buffers, so it is copied and inflated in several reads. */
 #define GAME_BYTES ((size_t)600 * 1024)
 #define SMALL_GAME_BYTES ((size_t)4096)
+/* A game mostly of blank space, as GBA games are padded: a few KB of deflate data, one buffer of
+ * input, inflating into eight buffers of output. */
+#define PADDED_GAME_BYTES ((size_t)2 * 1024 * 1024)
+#define PADDED_CODE_BYTES ((size_t)4096)
 #define ZIP_MAX ((size_t)1536 * 1024)
 #define ENTRIES_MAX 70
 #define FLAG_UNICODE_NAME 0x0800U
@@ -397,6 +401,53 @@ static void watch_out_removal(void *ctx, const char *call, const char *path) {
     }
 }
 
+static unsigned char padded[PADDED_GAME_BYTES];
+
+/* padded: a game's code, then 0xFF to its end, as a cartridge's padding. */
+static void make_padded(void) {
+    memcpy(padded, game, PADDED_CODE_BYTES);
+    memset(padded + PADDED_CODE_BYTES, 0xFF, PADDED_GAME_BYTES - PADDED_CODE_BYTES);
+}
+
+static void test_a_padded_game_inflates_whole_from_one_buffer_of_input(void) {
+    make_padded();
+    const zip_entry_spec entries[] = {{"Game.nes", padded, PADDED_GAME_BYTES, 1, 0}};
+    const size_t size = make_zip(entries, 1, NULL);
+    TEST_PRINTF("%zu bytes deflate to %zu", PADDED_GAME_BYTES, data_sizes[0]);
+    TEST_ASSERT_TRUE(data_sizes[0] < SKIFF_UNPACK_BUFFER_BYTES);
+    skiff_unpack_result result;
+    const uint32_t crc = (uint32_t)crc32(0L, padded, (uInt)PADDED_GAME_BYTES);
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, unpack_zip(size, 1, crc, &result));
+    TEST_ASSERT_EQUAL_UINT64(PADDED_GAME_BYTES, result.size);
+    TEST_PRINTF("asked about a cancel %d times: before the input and before each output buffer",
+                stop_asks);
+    TEST_ASSERT_TRUE(stop_asks >= (int)(PADDED_GAME_BYTES / SKIFF_UNPACK_BUFFER_BYTES));
+    FILE *file = fopen(out_path, "rb");
+    TEST_ASSERT_NOT_NULL(file);
+    static unsigned char read_back[PADDED_GAME_BYTES];
+    TEST_ASSERT_EQUAL_size_t(PADDED_GAME_BYTES, fread(read_back, 1, sizeof read_back, file));
+    fclose(file);
+    TEST_ASSERT_EQUAL_MEMORY(padded, read_back, PADDED_GAME_BYTES);
+}
+
+static void test_a_cancel_stops_a_padded_game_between_output_buffers(void) {
+    make_padded();
+    const zip_entry_spec entries[] = {{"Game.nes", padded, PADDED_GAME_BYTES, 1, 0}};
+    const size_t size = make_zip(entries, 1, NULL);
+    TEST_PRINTF("the player cancels once the first output buffer is written");
+    stop_after = 3;
+    const uint64_t written = storage.bytes_written;
+    skiff_unpack_result result;
+    TEST_ASSERT_EQUAL_INT(
+        SKIFF_ERR_CANCELLED,
+        unpack_zip(size, 1, (uint32_t)crc32(0L, padded, (uInt)PADDED_GAME_BYTES), &result));
+    TEST_ASSERT_EQUAL_INT(3, stop_asks);
+    TEST_PRINTF("%llu bytes written before it stopped",
+                (unsigned long long)(storage.bytes_written - written));
+    TEST_ASSERT_EQUAL_UINT64(SKIFF_UNPACK_BUFFER_BYTES, storage.bytes_written - written);
+    TEST_ASSERT_FALSE(out_exists());
+}
+
 static void test_a_game_left_half_unpacked_is_removed_before_the_space_check(void) {
     const zip_entry_spec entries[] = {{"Game.nes", game, SMALL_GAME_BYTES, 1, 0}};
     const size_t size = make_zip(entries, 1, NULL);
@@ -466,6 +517,8 @@ int main(void) {
     RUN_TEST(test_a_game_that_does_not_fit_is_refused_before_anything_is_written);
     RUN_TEST(test_a_game_declared_over_the_cap_is_refused_before_anything_is_written);
     RUN_TEST(test_a_cancel_part_way_stops_and_removes_the_game);
+    RUN_TEST(test_a_padded_game_inflates_whole_from_one_buffer_of_input);
+    RUN_TEST(test_a_cancel_stops_a_padded_game_between_output_buffers);
     RUN_TEST(test_a_game_left_half_unpacked_is_removed_before_the_space_check);
     RUN_TEST(test_a_write_that_fails_part_way_removes_the_game);
     RUN_TEST(test_bad_arguments_are_refused);

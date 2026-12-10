@@ -228,6 +228,8 @@ typedef struct app_batch {
     int planned[APP_BATCH_MAX];
     skiff_err plan_errors[APP_BATCH_MAX];
     skiff_install_plan plans[APP_BATCH_MAX];
+    /* What each game unpacked from its archive may be called (skiff_job.unpack_extensions). */
+    char unpack_extensions[APP_BATCH_MAX][SKIFF_JOBS_EXTENSIONS_MAX];
     skiff_job_request requests[APP_BATCH_MAX];
     uint32_t ids[APP_BATCH_MAX];
     skiff_job listed[SKIFF_JOBS_MAX];

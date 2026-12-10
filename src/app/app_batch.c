@@ -119,7 +119,7 @@ app_batch_outcome app_batch_take(skiff_app *app, app_batch *batch,
      * list has no download_formats, and a RomM that will not convert it fails its job (221). */
     const int installable =
         rom->has_file && rom->file.size > 0 && rom->file.size <= SKIFF_STORAGE_MAX_FILE_BYTES &&
-        (support == SKIFF_INSTALL_SUPPORTED ||
+        (support == SKIFF_INSTALL_SUPPORTED || support == SKIFF_INSTALL_NEEDS_UNPACKING ||
          (support == SKIFF_INSTALL_NEEDS_CONVERSION && app->server.conversion_enabled));
     if (!installable) {
         batch->refused++;
@@ -149,10 +149,11 @@ app_batch_outcome app_batch_take(skiff_app *app, app_batch *batch,
         return OUTCOME_OVER_RECORDS;
     }
     /* A CHD comes as a CSO, whose size only its download tells: reckoned (the first format the
-     * installer asks for, as the queue run plans it). */
-    batch->game_bytes[batch->count] = skiff_install_expected_bytes(
+     * installer asks for, as the queue run plans it); so is a zipped game, beside its zip. */
+    batch->game_bytes[batch->count] = skiff_install_needed_bytes(
         rom->file.size,
-        skiff_install_format_for(installer, rom->file.file_name, SKIFF_INSTALL_ANY_FORMAT));
+        skiff_install_format_for(installer, rom->file.file_name, SKIFF_INSTALL_ANY_FORMAT),
+        skiff_install_unpacks(installer, rom->file.file_name));
     batch->games[batch->count++] = *rom;
     return OUTCOME_TAKEN;
 }
@@ -410,11 +411,17 @@ skiff_err app_batch_queue_run(skiff_app *app, app_batch *batch) {
         const skiff_err planned =
             skiff_install_plan_download(installer, rom, &rom->file, format, &app->config.roots,
                                         snapshot, app->config.storage, promised, &promise, plan);
-        batch->planned[i] = planned == SKIFF_OK;
-        batch->plan_errors[i] = planned;
+        const skiff_err listed =
+            planned == SKIFF_OK
+                ? skiff_install_unpack_extensions(installer, rom->file.file_name,
+                                                  batch->unpack_extensions[i],
+                                                  sizeof batch->unpack_extensions[i])
+                : planned;
+        batch->planned[i] = listed == SKIFF_OK;
+        batch->plan_errors[i] = listed;
         if (!batch->planned[i]) {
             if (batch->plan_failures++ == 0) {
-                batch->plan_error = planned;
+                batch->plan_error = listed;
             }
             continue;
         }
@@ -432,6 +439,7 @@ skiff_err app_batch_queue_run(skiff_app *app, app_batch *batch) {
             .replace_target = plan->replaces_own,
             .own_folder = installer->folder_file_name != NULL,
             .replace_size = plan->own_size,
+            .unpack_extensions = batch->unpack_extensions[i],
         };
     }
     skiff_install_manifest_destroy(snapshot);

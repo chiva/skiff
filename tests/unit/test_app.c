@@ -7266,30 +7266,35 @@ static void test_cartridges_sent_from_romm_go_to_their_systems_folder(void) {
     const unsigned roms[] = {92, 112, 93};
     serve_claim(roms, NULL, 3)->max_uses = 1;
     serve_empty_claim();
-    TEST_PRINTF("92 an NES cartridge; 112 a GBA one; 93 a zipped NES game, whose CRC-32 RomM "
-                "takes from the archive's contents");
+    TEST_PRINTF("92 an NES cartridge; 112 a GBA one; 93 a zipped NES game, unpacked on arrival");
     serve_sent_rom(92, NES_PLATFORM, "Sent 92 (USA).nes", BODY_BYTES, 1);
     serve_sent_rom(112, GBA_PLATFORM, "Sent 112 (USA).gba", BODY_BYTES, 1);
     serve_sent_rom(93, NES_PLATFORM, "Sent 93.zip", BODY_BYTES, 1);
     serve_report(1, "done");
     serve_report(2, "done");
+    serve_report(3, "done");
     open_sends_library_with_cartridges();
     assert_reported(1, "done", NULL);
     assert_reported(2, "done", NULL);
-    assert_reported(3, "failed", english(SKIFF_TEXT_INSTALL_UNKNOWN_EXTENSION_NES));
+    assert_reported(3, "done", NULL);
 
     skiff_job jobs[SKIFF_JOBS_MAX];
-    TEST_ASSERT_EQUAL_size_t(2, list_jobs(jobs));
-    TEST_PRINTF("each into ROMS/<system>, as RomM stores it, with no folder of its own");
+    TEST_ASSERT_EQUAL_size_t(3, list_jobs(jobs));
+    TEST_PRINTF("each into ROMS/<system>, with no folder of its own");
     assert_job_target(&jobs[0], 92, "ROMS/nes/Sent 92 (USA).nes");
     TEST_ASSERT_EQUAL_INT(SKIFF_ROMM_FORMAT_STORED, jobs[0].format);
     TEST_ASSERT_EQUAL_INT(0, jobs[0].own_folder);
+    TEST_ASSERT_EQUAL_STRING("", jobs[0].unpack_extensions);
     assert_job_target(&jobs[1], 112, "ROMS/gba/Sent 112 (USA).gba");
     TEST_ASSERT_EQUAL_INT(0, jobs[1].own_folder);
+    TEST_PRINTF("the zip downloads as stored, to be unpacked into the game's .nes name");
+    assert_job_target(&jobs[2], 93, "ROMS/nes/Sent 93.nes");
+    TEST_ASSERT_EQUAL_INT(SKIFF_ROMM_FORMAT_STORED, jobs[2].format);
+    TEST_ASSERT_EQUAL_STRING(".nes", jobs[2].unpack_extensions);
     TEST_PRINTF("the systems' folders are made before the downloads start");
     TEST_ASSERT_TRUE(exists_under_device("ROMS/nes"));
     TEST_ASSERT_TRUE(exists_under_device("ROMS/gba"));
-    TEST_ASSERT_EQUAL_STRING("From RomM: 2 added, 1 not added (see RomM)", view()->status);
+    TEST_ASSERT_EQUAL_STRING("From RomM: 3 added to Downloads", view()->status);
 }
 
 static void test_every_platform_the_app_lists_has_an_installer_psp_first(void) {

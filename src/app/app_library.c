@@ -372,7 +372,8 @@ int app_rom_downloadable(const skiff_app *app, const skiff_romm_rom_summary *rom
         support == SKIFF_INSTALL_NEEDS_CONVERSION ||
         (support == SKIFF_INSTALL_MULTIPLE_FILES && app->installer != NULL &&
          app->installer->sheet_extensions != NULL && rom->name_status == SKIFF_ROMM_NAME_OK);
-    return support == SKIFF_INSTALL_SUPPORTED || (may_convert && app->server.conversion_enabled);
+    return support == SKIFF_INSTALL_SUPPORTED || support == SKIFF_INSTALL_NEEDS_UNPACKING ||
+           (may_convert && app->server.conversion_enabled);
 }
 
 void app_rom_detail(skiff_app *app, const skiff_romm_rom_summary *rom, char *out, size_t size) {
@@ -579,6 +580,7 @@ skiff_text_id app_install_support_text(skiff_install_support support) {
         return SKIFF_TEXT_INSTALL_NO_CONVERSION;
     case SKIFF_INSTALL_UNKNOWN_EXTENSION:
     case SKIFF_INSTALL_SUPPORTED:
+    case SKIFF_INSTALL_NEEDS_UNPACKING:
         break;
     }
     return SKIFF_TEXT_INSTALL_UNKNOWN_EXTENSION;
@@ -612,7 +614,7 @@ skiff_text_id app_details_refusal(const skiff_app *app) {
         app_details_format(app) != SKIFF_ROMM_FORMAT_STORED) {
         return SKIFF_TEXT_COUNT;
     }
-    return support == SKIFF_INSTALL_SUPPORTED
+    return support == SKIFF_INSTALL_SUPPORTED || support == SKIFF_INSTALL_NEEDS_UNPACKING
                ? SKIFF_TEXT_COUNT
                : app_platform_text(app, platform_id, app_install_support_text(support));
 }
@@ -653,6 +655,11 @@ static void queue_download(skiff_app *app) {
     if (err == SKIFF_OK) {
         err = skiff_storage_mkdirs(app->config.storage, games);
     }
+    char unpack_extensions[SKIFF_JOBS_EXTENSIONS_MAX];
+    if (err == SKIFF_OK) {
+        err = skiff_install_unpack_extensions(app->installer, file->file_name, unpack_extensions,
+                                              sizeof unpack_extensions);
+    }
     uint32_t id = 0;
     if (err == SKIFF_OK) {
         const skiff_job_request request = {
@@ -668,6 +675,7 @@ static void queue_download(skiff_app *app) {
             .replace_target = plan.replaces_own,
             .own_folder = app->installer->folder_file_name != NULL,
             .replace_size = plan.own_size,
+            .unpack_extensions = unpack_extensions,
         };
         err = skiff_jobs_add(app->jobs, &request, &id);
     }

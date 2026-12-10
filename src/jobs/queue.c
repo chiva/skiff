@@ -3,6 +3,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "skiff/unpack.h"
+
 #include "jobs_internal.h"
 
 #define KEY_VERSION "version"
@@ -22,6 +24,8 @@
 #define KEY_REPLACE_SIZE "replace_size"
 #define KEY_FORMAT "format"
 #define KEY_OWN_FOLDER "own_folder"
+#define KEY_UNPACK "unpack"
+#define EXTENSION_MARK '.'
 #define KEY_FILE_ID "file_id"
 #define CRC32_HEX_DIGITS 8
 #define HEX_BASE 16
@@ -134,6 +138,62 @@ static int read_own_folder(const cJSON *object, skiff_job *job) {
     return item == NULL || cJSON_IsBool(item);
 }
 
+size_t jobs_split_extensions(const char *list, char *copy, size_t copy_size, const char **out) {
+    const size_t length = strlen(list);
+    if (length == 0 || length >= copy_size) {
+        return 0;
+    }
+    memcpy(copy, list, length + 1);
+    size_t count = 0;
+    for (char *start = copy; *start != '\0';) {
+        char *end = strchr(start, SKIFF_JOBS_EXTENSION_SEPARATOR);
+        if (end != NULL) {
+            *end = '\0';
+        }
+        /* A dot and at least one printable character, nothing else. */
+        int shaped = start[0] == EXTENSION_MARK && start[1] != '\0';
+        for (const char *c = start; shaped && *c != '\0'; c++) {
+            shaped = *c > ' ' && *c < 0x7F;
+        }
+        if (!shaped || count == SKIFF_JOBS_EXTENSION_COUNT_MAX) {
+            return 0;
+        }
+        out[count++] = start;
+        if (end == NULL) {
+            break;
+        }
+        start = end + 1;
+        if (*start == '\0') {
+            return 0;
+        }
+    }
+    out[count] = NULL;
+    return count;
+}
+
+/* An unpack list a job may carry: empty, or extensions jobs_split_extensions() reads, only on a
+ * file downloaded as stored. */
+static int unpack_extensions_valid(const char *list, skiff_romm_format format) {
+    if (list == NULL || list[0] == '\0') {
+        return 1;
+    }
+    char copy[SKIFF_JOBS_EXTENSIONS_MAX];
+    const char *extensions[SKIFF_JOBS_EXTENSION_COUNT_MAX + 1];
+    return format == SKIFF_ROMM_FORMAT_STORED &&
+           jobs_split_extensions(list, copy, sizeof copy, extensions) > 0;
+}
+
+/* The extensions of a game unpacked from an archive; absent is a file installed as it arrives. */
+static int read_unpack(const cJSON *object, skiff_job *job) {
+    const cJSON *item = cJSON_GetObjectItemCaseSensitive(object, KEY_UNPACK);
+    if (item == NULL) {
+        return 1;
+    }
+    return read_text(object, KEY_UNPACK, job->unpack_extensions, sizeof job->unpack_extensions,
+                     0) &&
+           unpack_extensions_valid(job->unpack_extensions, job->format);
+}
+
 /* The id of a file picked out of its ROM's several; absent is the ROM's only file, and one is only
  * ever asked for converted. */
 static int read_file_id(const cJSON *object, skiff_job *job) {
@@ -198,7 +258,7 @@ static int parse_job(const cJSON *object, int stored_only, skiff_job *job) {
         !target_fits(job->target) ||
         !read_number(object, KEY_SIZE, (double)SKIFF_STORAGE_MAX_FILE_BYTES, &size) || size == 0 ||
         !read_crc32(object, job) || !read_replace(object, job) || !read_own_folder(object, job) ||
-        !read_state(object, &job->state) ||
+        !read_unpack(object, job) || !read_state(object, &job->state) ||
         !read_number(object, KEY_ERROR, JSON_ERROR_LIMIT, &error) ||
         !read_number(object, KEY_ATTEMPTS, JSON_UINT32_LIMIT, &attempts)) {
         return 0;
@@ -238,7 +298,8 @@ static int request_valid(const skiff_job_request *request) {
            request->size <= SKIFF_STORAGE_MAX_FILE_BYTES &&
            text_fits(request->title != NULL ? request->title : "", SKIFF_JOBS_TITLE_MAX, 1) &&
            text_fits(request->file_name, SKIFF_JOBS_FILE_NAME_MAX, 0) &&
-           text_fits(request->target, SKIFF_JOBS_TARGET_MAX, 0) && target_fits(request->target);
+           text_fits(request->target, SKIFF_JOBS_TARGET_MAX, 0) && target_fits(request->target) &&
+           unpack_extensions_valid(request->unpack_extensions, request->format);
 }
 
 static char ascii_lower(char c) {
@@ -378,7 +439,9 @@ static cJSON *job_object(const skiff_job *job) {
          cJSON_AddNumberToObject(object, KEY_REPLACE_SIZE, (double)job->replace_size) == NULL) ||
         (job->format != SKIFF_ROMM_FORMAT_STORED &&
          cJSON_AddStringToObject(object, KEY_FORMAT, skiff_romm_format_name(job->format)) ==
-             NULL)) {
+             NULL) ||
+        (job->unpack_extensions[0] != '\0' &&
+         cJSON_AddStringToObject(object, KEY_UNPACK, job->unpack_extensions) == NULL)) {
         cJSON_Delete(object);
         return NULL;
     }
@@ -526,6 +589,13 @@ void jobs_push_state_event(skiff_jobs *jobs, const skiff_job *job) {
 
 skiff_err jobs_discard_download(skiff_jobs *jobs, const char *target, int own_folder) {
     const skiff_err err = skiff_download_discard(jobs->storage, target);
+    /* A game being unpacked when the job stopped: best effort, it is never trusted again (the next
+     * attempt replaces it). */
+    char unpacking[SKIFF_DOWNLOAD_PATH_MAX];
+    if (err == SKIFF_OK && snprintf(unpacking, sizeof unpacking, "%s%s", target,
+                                    SKIFF_UNPACK_SUFFIX) < (int)sizeof unpacking) {
+        (void)skiff_storage_remove(jobs->storage, unpacking);
+    }
     const char *last_slash = strrchr(target, '/');
     if (err == SKIFF_OK && own_folder && last_slash != NULL && last_slash != target) {
         char folder[SKIFF_JOBS_TARGET_MAX];
@@ -712,6 +782,10 @@ static void fill_job(skiff_job *job, uint32_t id, const skiff_job_request *reque
     job->replace_target = request->replace_target != 0;
     job->replace_size = job->replace_target ? request->replace_size : 0;
     job->own_folder = request->own_folder != 0;
+    if (request->unpack_extensions != NULL) {
+        snprintf(job->unpack_extensions, sizeof job->unpack_extensions, "%s",
+                 request->unpack_extensions);
+    }
     job->state = SKIFF_JOB_QUEUED;
 }
 

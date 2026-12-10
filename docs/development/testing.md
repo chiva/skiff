@@ -932,15 +932,15 @@ Afterwards restore Skiff's folder from the backup, and delete the three `.cso` f
 **Emulated systems (R1).** NES, SNES, Game Boy, Game Boy Color and Game Boy Advance games into
 `ROMS/<slug>` ([Adding a platform](adding-a-platform.md)), played in a PSP emulator. The test
 server holds no playable cartridges (fixtures are synthetic): use a RomM whose `nes`, `snes`, `gb`,
-`gbc` and `gba` platforms hold one homebrew or own game each, plus one `.zip` and one game of
-several files. Install one candidate emulator per system on the Memory Stick first; the
-run picks the guide's recommendation. **First back up Skiff's folder** as for I1.
+`gbc` and `gba` platforms hold one homebrew or own game each, some of them zipped, plus one
+`.7z` and one game of several files. Install one candidate emulator per system on the Memory Stick
+first; the run picks the guide's recommendation. **First back up Skiff's folder** as for I1.
 
 | # | Step | Pass criteria |
 |---|---|---|
 | R1.1 | Open the library; press right until the last system | the title steps through each system RomM has (`< Library (NES) >` …, an arrow only toward a side with another), skipping those it lacks; left walks back to `Library (PSP) >` |
-| R1.2 | Download one game per system from its details | each lands as `ROMS/<slug>/<file>`; the row says Installed; the log's `queue ROM` line names `roms:/<slug>/…` |
-| R1.3 | Open the game of several files, and the `.zip` | greyed out; their details say why (a folder of several files; the kind of file) |
+| R1.2 | Download one game per system from its details, zipped where RomM keeps it so | each lands as `ROMS/<slug>/<file>` (a zip's game under the zip's name with the system's extension); the row says Installed; the log's `queue ROM` line names `roms:/<slug>/…`, and a zip's job logs `unpacked <n> bytes from a <m>-byte archive in <t> ms` (note the time for the largest game); no `.zip` or `.unpack` is left |
+| R1.3 | Open the game of several files, and one in a `.7z` | greyed out; their details say why (a folder of several files; the kind of file) |
 | R1.4 | Send a GBA game from RomM's web UI (Install on device) while the library lists PSP | RomM shows it done; it lands in `ROMS/gba/` |
 | R1.5 | Cancel a download of each kind halfway | no `.part` file left; `ROMS/<slug>/` stays |
 | R1.6 | In each emulator, browse to `ROMS/<slug>` and start the game | it plays at full speed on a PSP-1000 |

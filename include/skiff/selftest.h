@@ -28,8 +28,9 @@ typedef struct skiff_selftest_result {
 
 /* Where the storage checks work: the device's storage and its roots. They create, list and remove
  * scratch folders under app: (SKIFF_SELFTEST_SCRATCH_FOLDER, SKIFF_SELFTEST_SAVES_FOLDER,
- * SKIFF_SELFTEST_RESTORE_FOLDER) and a scratch file (SKIFF_SELFTEST_DISC_FILE), so the EBOOT's own
- * folder must be writable. */
+ * SKIFF_SELFTEST_RESTORE_FOLDER) and scratch files (SKIFF_SELFTEST_DISC_FILE,
+ * SKIFF_SELFTEST_ZIP_FILE, SKIFF_SELFTEST_UNPACKED_FILE), so the EBOOT's own folder must be
+ * writable. */
 #define SKIFF_SELFTEST_SCRATCH_FOLDER SKIFF_STORAGE_ROOT_APP "/selftest-scratch"
 /* The saves-unit check's own scratch folder under app:: synthetic save folders, a unit written
  * from them, and the staging folder it is extracted into, all removed afterwards. */
@@ -40,6 +41,10 @@ typedef struct skiff_selftest_result {
 /* The disc-image check's: a one-sector CSO, checked as a download RomM converted would be, then
  * removed. */
 #define SKIFF_SELFTEST_DISC_FILE SKIFF_STORAGE_ROOT_APP "/selftest-disc.cso"
+/* The unpack check's: a deflated cartridge in a zip, unpacked as a download of one would be, then
+ * both removed. */
+#define SKIFF_SELFTEST_ZIP_FILE SKIFF_STORAGE_ROOT_APP "/selftest-cartridge.zip"
+#define SKIFF_SELFTEST_UNPACKED_FILE SKIFF_STORAGE_ROOT_APP "/selftest-cartridge.nes"
 
 typedef struct skiff_selftest_env {
     skiff_storage *storage;

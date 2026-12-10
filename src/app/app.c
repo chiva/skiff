@@ -281,7 +281,9 @@ static void on_downloaded(void *ctx, const skiff_job *job, const skiff_jobs_inst
         record.size = file->size;
         record.has_crc32 = 1;
         record.crc32 = file->crc32;
-        if (job->format != SKIFF_ROMM_FORMAT_STORED) {
+        /* RomM's file is not what is on the Memory Stick: converted, or unpacked from its
+         * archive. */
+        if (job->format != SKIFF_ROMM_FORMAT_STORED || job->unpack_extensions[0] != '\0') {
             record.has_source = 1;
             record.source_size = job->size;
             record.has_source_crc32 = job->has_crc32;

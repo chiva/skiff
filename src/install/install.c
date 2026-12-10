@@ -4,9 +4,12 @@
 #include <string.h>
 
 #include "skiff/download.h"
+#include "skiff/unpack.h"
 
 #define PATH_SEPARATOR "/"
 #define EXTENSION_MARK '.'
+/* Between the extensions of a job's unpack list (skiff/jobs.h). */
+#define EXTENSION_SEPARATOR " "
 /* " [<rom id>]": a blank, brackets, and up to 20 digits for a 64-bit id. */
 #define ROM_ID_SUFFIX_FORMAT " [%llu]"
 #define ROM_ID_SUFFIX_MAX 24
@@ -31,10 +34,11 @@ static const char *const PS1_SHEET_EXTENSIONS[] = {".cue", NULL};
 static const skiff_romm_format PS1_CONVERT_FORMATS[] = {SKIFF_ROMM_FORMAT_PBP,
                                                         SKIFF_ROMM_FORMAT_STORED};
 
-/* Systems the PSP plays through emulators: a cartridge's one file, as stored, in roms:/<RomM slug>,
- * where the player points the emulator of their choice. Not a .zip: RomM's CRC-32 of one is its
- * contents', not the archive's, so the download's check would refuse every one. */
+/* Systems the PSP plays through emulators: a cartridge's one file in roms:/<RomM slug>, where the
+ * player points the emulator of their choice; as stored, or unpacked from the .zip RomM's library
+ * keeps it in (skiff/unpack.h), so every emulator can open it. */
 #define ROMS_FOLDER(slug) SKIFF_STORAGE_ROOT_ROMS "/" slug
+static const char *const CARTRIDGE_ARCHIVES[] = {".zip", NULL};
 static const char *const NES_EXTENSIONS[] = {".nes", NULL};
 static const char *const SNES_EXTENSIONS[] = {".sfc", ".smc", NULL};
 static const char *const GB_EXTENSIONS[] = {".gb", NULL};
@@ -43,15 +47,16 @@ static const char *const GBA_EXTENSIONS[] = {".gba", NULL};
 
 /* One entry per platform Skiff installs (docs/development/adding-a-platform.md). */
 static const skiff_installer INSTALLERS[] = {
-    {"psp", PSP_EXTENSIONS, PSP_CONVERT_EXTENSIONS, PSP_CONVERT_FORMATS, NULL,
+    {"psp", PSP_EXTENSIONS, PSP_CONVERT_EXTENSIONS, PSP_CONVERT_FORMATS, NULL, NULL,
      SKIFF_STORAGE_ROOT_GAMES, NULL, NULL},
-    {"psx", PS1_EXTENSIONS, PS1_CONVERT_EXTENSIONS, PS1_CONVERT_FORMATS, PS1_SHEET_EXTENSIONS,
+    {"psx", PS1_EXTENSIONS, PS1_CONVERT_EXTENSIONS, PS1_CONVERT_FORMATS, PS1_SHEET_EXTENSIONS, NULL,
      SKIFF_STORAGE_ROOT_PS1_GAMES, PS1_EBOOT_NAME, NULL},
-    {"nes", NES_EXTENSIONS, NULL, NULL, NULL, ROMS_FOLDER("nes"), NULL, NULL},
-    {"snes", SNES_EXTENSIONS, NULL, NULL, NULL, ROMS_FOLDER("snes"), NULL, NULL},
-    {"gb", GB_EXTENSIONS, NULL, NULL, NULL, ROMS_FOLDER("gb"), NULL, NULL},
-    {"gbc", GBC_EXTENSIONS, NULL, NULL, NULL, ROMS_FOLDER("gbc"), NULL, NULL},
-    {"gba", GBA_EXTENSIONS, NULL, NULL, NULL, ROMS_FOLDER("gba"), NULL, NULL},
+    {"nes", NES_EXTENSIONS, NULL, NULL, NULL, CARTRIDGE_ARCHIVES, ROMS_FOLDER("nes"), NULL, NULL},
+    {"snes", SNES_EXTENSIONS, NULL, NULL, NULL, CARTRIDGE_ARCHIVES, ROMS_FOLDER("snes"), NULL,
+     NULL},
+    {"gb", GB_EXTENSIONS, NULL, NULL, NULL, CARTRIDGE_ARCHIVES, ROMS_FOLDER("gb"), NULL, NULL},
+    {"gbc", GBC_EXTENSIONS, NULL, NULL, NULL, CARTRIDGE_ARCHIVES, ROMS_FOLDER("gbc"), NULL, NULL},
+    {"gba", GBA_EXTENSIONS, NULL, NULL, NULL, CARTRIDGE_ARCHIVES, ROMS_FOLDER("gba"), NULL, NULL},
 };
 
 static char ascii_lower(char c) {
@@ -119,9 +124,39 @@ skiff_install_support skiff_install_check(const skiff_installer *installer,
     if (has_extension(installer->extensions, file->file_name)) {
         return SKIFF_INSTALL_SUPPORTED;
     }
+    if (has_extension(installer->archive_extensions, file->file_name)) {
+        return SKIFF_INSTALL_NEEDS_UNPACKING;
+    }
     return has_extension(installer->convert_extensions, file->file_name)
                ? SKIFF_INSTALL_NEEDS_CONVERSION
                : SKIFF_INSTALL_UNKNOWN_EXTENSION;
+}
+
+int skiff_install_unpacks(const skiff_installer *installer, const char *file_name) {
+    return installer != NULL && file_name != NULL &&
+           has_extension(installer->archive_extensions, file_name);
+}
+
+skiff_err skiff_install_unpack_extensions(const skiff_installer *installer, const char *file_name,
+                                          char *out, size_t out_size) {
+    if (installer == NULL || file_name == NULL || out == NULL || out_size == 0) {
+        return SKIFF_ERR_INVALID_ARG;
+    }
+    out[0] = '\0';
+    if (!skiff_install_unpacks(installer, file_name)) {
+        return SKIFF_OK;
+    }
+    size_t used = 0;
+    for (const char *const *extension = installer->extensions; *extension != NULL; extension++) {
+        const int written = snprintf(out + used, out_size - used, "%s%s",
+                                     used > 0 ? EXTENSION_SEPARATOR : "", *extension);
+        if (written < 0 || (size_t)written >= out_size - used) {
+            out[0] = '\0';
+            return SKIFF_ERR_BUFFER_TOO_SMALL;
+        }
+        used += (size_t)written;
+    }
+    return SKIFF_OK;
 }
 
 int skiff_install_entry_file(const skiff_installer *installer, const skiff_romm_rom *rom,
@@ -180,6 +215,16 @@ uint64_t skiff_install_expected_bytes(uint64_t stored_size, skiff_romm_format fo
     return stored_size * SKIFF_INSTALL_CONVERTED_PERCENT / 100U;
 }
 
+uint64_t skiff_install_needed_bytes(uint64_t stored_size, skiff_romm_format format, int unpacks) {
+    if (!unpacks) {
+        return skiff_install_expected_bytes(stored_size, format);
+    }
+    if (stored_size >= SKIFF_STORAGE_MAX_FILE_BYTES / SKIFF_INSTALL_UNPACKED_PERCENT * 100U) {
+        return SKIFF_STORAGE_MAX_FILE_BYTES;
+    }
+    return stored_size * SKIFF_INSTALL_UNPACKED_PERCENT / 100U;
+}
+
 /* Whether installer asks RomM for format: one of its convert_formats. */
 static int converts_to(const skiff_installer *installer, skiff_romm_format format) {
     for (const skiff_romm_format *f = installer->convert_formats;
@@ -223,8 +268,9 @@ typedef struct planner {
     const skiff_romm_rom_summary *rom;
     const skiff_romm_file *file;
     /* What the downloaded file is named from: the file's name, or for a file RomM converts that
-     * name with the format's extension; for a game that gets a folder, the folder's name (the
-     * file's name without its extension). */
+     * name with the format's extension, for an archive Skiff unpacks with the installer's first
+     * extension; for a game that gets a folder, the folder's name (the file's name without its
+     * extension). */
     const char *name;
     const skiff_storage_roots *roots;
     const skiff_install_manifest *manifest;
@@ -233,10 +279,11 @@ typedef struct planner {
     void *taken_ctx;
 } planner;
 
-/* A download's .part or .resume file at path: the download engine trusts or deletes those, so a
- * name whose ones exist is not free, whoever left them. */
+/* A download's .part, .resume or .unpack file at path: the download engine and the unpacker trust,
+ * replace or delete those, so a name whose ones exist is not free, whoever left them. */
 static skiff_err partial_files_present(const planner *p, const char *path, int *present) {
-    static const char *const SUFFIXES[] = {SKIFF_DOWNLOAD_PART_SUFFIX, SKIFF_DOWNLOAD_STATE_SUFFIX};
+    static const char *const SUFFIXES[] = {SKIFF_DOWNLOAD_PART_SUFFIX, SKIFF_DOWNLOAD_STATE_SUFFIX,
+                                           SKIFF_UNPACK_SUFFIX};
     *present = 0;
     for (size_t i = 0; i < sizeof SUFFIXES / sizeof SUFFIXES[0]; i++) {
         char partial[SKIFF_DOWNLOAD_PATH_MAX];
@@ -486,6 +533,15 @@ static int converted_name(const char *name, skiff_romm_format format, char *out,
     return written > 0 && (size_t)written < out_size;
 }
 
+/* name with installer's first extension in place of its own (an archive's), into out; 0 if it does
+ * not fit. */
+static int unpacked_name(const skiff_installer *installer, const char *name, char *out,
+                         size_t out_size) {
+    const int written = snprintf(out, out_size, "%.*s%s", (int)(extension_of(name) - name), name,
+                                 installer->extensions[0]);
+    return written > 0 && (size_t)written < out_size;
+}
+
 /* name without its extension into out, for a game's folder; 0 if nothing is left or it does not
  * fit. */
 static int folder_name(const char *name, char *out, size_t out_size) {
@@ -504,6 +560,7 @@ static int format_fits(const skiff_installer *installer, const skiff_romm_rom_su
                        const skiff_romm_file *file, skiff_romm_format format) {
     switch (skiff_install_check(installer, rom, file)) {
     case SKIFF_INSTALL_SUPPORTED:
+    case SKIFF_INSTALL_NEEDS_UNPACKING:
         return format == SKIFF_ROMM_FORMAT_STORED;
     case SKIFF_INSTALL_NEEDS_CONVERSION:
         return converts_to(installer, format);
@@ -538,6 +595,11 @@ skiff_err skiff_install_plan_download(const skiff_installer *installer,
         name = converted;
     } else if (format != SKIFF_ROMM_FORMAT_STORED) {
         if (!converted_name(file->file_name, format, converted, sizeof converted)) {
+            return SKIFF_ERR_BUFFER_TOO_SMALL;
+        }
+        name = converted;
+    } else if (skiff_install_unpacks(installer, file->file_name)) {
+        if (!unpacked_name(installer, file->file_name, converted, sizeof converted)) {
             return SKIFF_ERR_BUFFER_TOO_SMALL;
         }
         name = converted;

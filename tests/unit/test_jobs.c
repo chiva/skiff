@@ -11,6 +11,8 @@
 #include <zlib.h>
 
 #include "skiff/jobs.h"
+#include "skiff/unpack.h"
+#include "skiff/zip_format.h"
 
 #include "fake_storage.h"
 #include "fake_transport.h"
@@ -23,6 +25,12 @@
 #define ROM_ID 7U
 #define FILE_NAME "Skiff Test.iso"
 #define CONTENT_PATH "/api/roms/7/content/Skiff%20Test.iso"
+/* The same ROM stored as a zip, holding the body as "Skiff Test.nes" and a readme. */
+#define ZIP_NAME "Skiff Test.zip"
+#define ZIP_CONTENT_PATH "/api/roms/7/content/Skiff%20Test.zip"
+#define ZIP_GAME_NAME "Skiff Test.nes"
+#define ZIP_README_NAME "readme.txt"
+#define ZIP_README "Not the game.\n"
 #define ETAG "\"v1\""
 #define MIB ((uint64_t)1024 * 1024)
 /* Two full write buffers and a tail. */
@@ -473,6 +481,168 @@ static void place_at_target(const char *text) {
 }
 
 /* ---- The queue ---- */
+
+/* ---- Zipped cartridges ---- */
+
+static void put16(unsigned char *at, uint16_t value) {
+    at[0] = (unsigned char)value;
+    at[1] = (unsigned char)(value >> 8);
+}
+
+static void put32(unsigned char *at, uint32_t value) {
+    for (int i = 0; i < 4; i++) {
+        at[i] = (unsigned char)(value >> (8 * i));
+    }
+}
+
+/* A zip entry's name is its bytes alone, with no terminator. */
+static size_t name_bytes(const char *name) { return strlen(name); }
+
+/* One stored entry's local header and data at zip + at; returns the bytes written. */
+static size_t put_local(unsigned char *zip, size_t at, const char *name, const unsigned char *data,
+                        size_t size) {
+    unsigned char *local = zip + at;
+    memset(local, 0, ZIP_LOCAL_BYTES);
+    put32(local, ZIP_LOCAL_SIGNATURE);
+    put16(local + ZIP_LOCAL_VERSION, ZIP_VERSION_20);
+    put32(local + ZIP_LOCAL_CRC, (uint32_t)crc32(0L, data, (uInt)size));
+    put32(local + ZIP_LOCAL_COMPRESSED, (uint32_t)size);
+    put32(local + ZIP_LOCAL_SIZE, (uint32_t)size);
+    put16(local + ZIP_LOCAL_NAME_LENGTH, (uint16_t)strlen(name));
+    memcpy(local + ZIP_LOCAL_BYTES, name, name_bytes(name));
+    memcpy(local + ZIP_LOCAL_BYTES + strlen(name), data, size);
+    return ZIP_LOCAL_BYTES + strlen(name) + size;
+}
+
+/* The entry's central directory record at zip + at; returns the bytes written. */
+static size_t put_central(unsigned char *zip, size_t at, const char *name,
+                          const unsigned char *data, size_t size, size_t local_offset) {
+    unsigned char *central = zip + at;
+    memset(central, 0, ZIP_CENTRAL_BYTES);
+    put32(central, ZIP_CENTRAL_SIGNATURE);
+    put16(central + ZIP_CENTRAL_MADE_BY, ZIP_VERSION_20);
+    put16(central + ZIP_CENTRAL_VERSION, ZIP_VERSION_20);
+    put32(central + ZIP_CENTRAL_CRC, (uint32_t)crc32(0L, data, (uInt)size));
+    put32(central + ZIP_CENTRAL_COMPRESSED, (uint32_t)size);
+    put32(central + ZIP_CENTRAL_SIZE, (uint32_t)size);
+    put16(central + ZIP_CENTRAL_NAME_LENGTH, (uint16_t)strlen(name));
+    put32(central + ZIP_CENTRAL_OFFSET, (uint32_t)local_offset);
+    memcpy(central + ZIP_CENTRAL_BYTES, name, name_bytes(name));
+    return ZIP_CENTRAL_BYTES + strlen(name);
+}
+
+/* A zip of the body as ZIP_GAME_NAME and a readme, stored, as RomM's library keeps a cartridge;
+ * served for ZIP_NAME. Returns its size; the caller frees *out. */
+static size_t serve_zip(unsigned char **out) {
+    const size_t capacity = BODY_BYTES + 1024;
+    unsigned char *zip = calloc(1, capacity);
+    TEST_ASSERT_NOT_NULL(zip);
+    const unsigned char *readme = (const unsigned char *)ZIP_README;
+    size_t at = put_local(zip, 0, ZIP_README_NAME, readme, strlen(ZIP_README));
+    const size_t game_at = at;
+    at += put_local(zip, at, ZIP_GAME_NAME, body, BODY_BYTES);
+    const size_t directory_at = at;
+    at += put_central(zip, at, ZIP_README_NAME, readme, strlen(ZIP_README), 0);
+    at += put_central(zip, at, ZIP_GAME_NAME, body, BODY_BYTES, game_at);
+    unsigned char *end = zip + at;
+    memset(end, 0, ZIP_END_BYTES);
+    put32(end, ZIP_END_SIGNATURE);
+    put16(end + ZIP_END_DISK_ENTRIES, 2);
+    put16(end + ZIP_END_ENTRIES, 2);
+    put32(end + ZIP_END_DIRECTORY_SIZE, (uint32_t)(at - directory_at));
+    put32(end + ZIP_END_DIRECTORY_OFFSET, (uint32_t)directory_at);
+    const size_t size = at + ZIP_END_BYTES;
+    char headers[HEADERS_MAX];
+    const int used =
+        snprintf(headers, sizeof headers,
+                 "HTTP/1.1 200 OK\r\nETag: %s\r\nContent-Length: %zu\r\n\r\n", ETAG, size);
+    char *raw = malloc((size_t)used + size);
+    TEST_ASSERT_NOT_NULL(raw);
+    memcpy(raw, headers, (size_t)used);
+    memcpy(raw + used, zip, size);
+    TEST_ASSERT_NOT_NULL(
+        fake_transport_add_raw(&transport, ZIP_CONTENT_PATH, raw, (size_t)used + size));
+    free(raw);
+    *out = zip;
+    return size;
+}
+
+/* A job for the zip, unpacked into target as an NES game; crc32 is what RomM lists. */
+static uint32_t add_zip_job(size_t zip_size, uint32_t crc32_listed) {
+    skiff_job_request request = request_for(ZIP_NAME, target);
+    request.size = zip_size;
+    request.crc32 = crc32_listed;
+    request.unpack_extensions = ".nes";
+    uint32_t id = 0;
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_jobs_add(jobs, &request, &id));
+    return id;
+}
+
+static void assert_nothing_unpacking(void) {
+    char unpacking[TEMP_DIR_PATH_MAX + sizeof SKIFF_UNPACK_SUFFIX];
+    snprintf(unpacking, sizeof unpacking, "%s" SKIFF_UNPACK_SUFFIX, target);
+    TEST_ASSERT_FALSE(exists(part));
+    TEST_ASSERT_FALSE(exists(state_file));
+    TEST_ASSERT_FALSE(exists(unpacking));
+}
+
+static void test_a_zipped_game_is_unpacked_into_its_target(void) {
+    unsigned char *zip = NULL;
+    const size_t zip_size = serve_zip(&zip);
+    TEST_PRINTF("RomM lists the zip (%zu bytes) with its game's CRC-32 %08lx", zip_size,
+                (unsigned long)body_crc);
+    const uint32_t id = add_zip_job(zip_size, body_crc);
+    run();
+    report(id);
+    TEST_ASSERT_EQUAL_INT(SKIFF_JOB_DONE, job_with(id).state);
+    uint64_t size = 0;
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_storage_size(posix, target, &size));
+    TEST_ASSERT_EQUAL_UINT64(BODY_BYTES, size);
+    assert_nothing_unpacking();
+    TEST_PRINTF("the manifest is told of the game, not the zip");
+    TEST_ASSERT_EQUAL_INT(1, handed_over.calls);
+    TEST_ASSERT_EQUAL_UINT64(BODY_BYTES, handed_over.file.size);
+    TEST_ASSERT_EQUAL_HEX32(body_crc, handed_over.file.crc32);
+    TEST_ASSERT_EQUAL_STRING(".nes", handed_over.job.unpack_extensions);
+    free(zip);
+}
+
+static void test_a_zip_holding_another_game_fails_and_leaves_nothing(void) {
+    unsigned char *zip = NULL;
+    const size_t zip_size = serve_zip(&zip);
+    const uint32_t id = add_zip_job(zip_size, body_crc ^ 1U);
+    run();
+    report(id);
+    const skiff_job job = job_with(id);
+    TEST_ASSERT_EQUAL_INT(SKIFF_JOB_FAILED, job.state);
+    TEST_ASSERT_EQUAL_INT(SKIFF_ERR_ROMM_CHECKSUM, job.error);
+    TEST_ASSERT_FALSE(exists(target));
+    assert_nothing_unpacking();
+    TEST_ASSERT_EQUAL_INT(0, handed_over.calls);
+    free(zip);
+}
+
+static void test_an_unpack_list_survives_a_restart_and_bad_ones_are_refused(void) {
+    const uint32_t id = add_zip_job(4096, body_crc);
+    skiff_jobs_destroy(jobs);
+    jobs = NULL;
+    create_jobs();
+    TEST_ASSERT_EQUAL_STRING(".nes", job_with(id).unpack_extensions);
+    char other[TEMP_DIR_PATH_MAX];
+    skiff_job_request request = request_named("Other.zip", other, sizeof other);
+    uint32_t refused = 0;
+    static const char *const BAD[] = {"nes", ". .nes", ".nes ", ".a .b .c .d .e .f .g .h .i",
+                                      ".nes .sfc .smc .gb .gbc .gba .zz .yy"};
+    for (size_t i = 0; i < sizeof BAD / sizeof BAD[0]; i++) {
+        request.unpack_extensions = BAD[i];
+        TEST_PRINTF("'%s'", BAD[i]);
+        TEST_ASSERT_EQUAL_INT(SKIFF_ERR_INVALID_ARG, skiff_jobs_add(jobs, &request, &refused));
+    }
+    TEST_PRINTF("an archive is downloaded as stored: never with a format");
+    request.unpack_extensions = ".nes";
+    request.format = SKIFF_ROMM_FORMAT_CSO;
+    TEST_ASSERT_EQUAL_INT(SKIFF_ERR_INVALID_ARG, skiff_jobs_add(jobs, &request, &refused));
+}
 
 static void test_jobs_are_saved_and_survive_a_restart(void) {
     const uint32_t first = add_job();
@@ -2238,6 +2408,9 @@ static void test_bad_arguments_are_refused(void) {
 
 int main(void) {
     UNITY_BEGIN();
+    RUN_TEST(test_a_zipped_game_is_unpacked_into_its_target);
+    RUN_TEST(test_a_zip_holding_another_game_fails_and_leaves_nothing);
+    RUN_TEST(test_an_unpack_list_survives_a_restart_and_bad_ones_are_refused);
     RUN_TEST(test_jobs_are_saved_and_survive_a_restart);
     RUN_TEST(test_the_same_file_is_not_queued_twice);
     RUN_TEST(test_a_full_queue_makes_room_from_finished_jobs_only);

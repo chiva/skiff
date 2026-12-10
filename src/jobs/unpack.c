@@ -321,8 +321,8 @@ static skiff_err unpack(unpacker *u, const char *const *extensions, int has_expe
     if (err == SKIFF_OK) {
         err = check_game(u, extensions);
     }
-    char folder[SKIFF_STORAGE_PATH_MAX];
     if (err == SKIFF_OK) {
+        char folder[SKIFF_STORAGE_PATH_MAX];
         err = folder_of(u->out_path, folder, sizeof folder)
                   ? skiff_storage_check_room(u->storage, folder, u->game.size)
                   : SKIFF_ERR_INVALID_ARG;

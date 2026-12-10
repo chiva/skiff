@@ -858,6 +858,7 @@ typedef struct skiff_installer {
     const char *const *convert_extensions;      /* {".chd", NULL}: RomM converts them */
     const skiff_romm_format *convert_formats;   /* CSO, ZSO, ISO, then STORED: by preference */
     const char *const *sheet_extensions;        /* NULL, or {".cue", NULL}: stands for several files */
+    const char *const *archive_extensions;      /* NULL, or {".zip", NULL}: unpacked on arrival */
     const char *target_dir;             /* "games:", which is <device>/ISO */
     const char *folder_file_name;       /* NULL, or "EBOOT.PBP": a folder per game */
     skiff_err (*post_install)(const char *installed_path); /* optional */
@@ -866,10 +867,20 @@ typedef struct skiff_installer {
 
 Seven installers are registered (`src/install/install.c`). PSP: `psp` → `.iso`, `.cso`, `.zso` (any
 case) → `games:`, which is `<device>/ISO`. Emulated systems: `nes`, `snes`, `gb`, `gbc` and `gba`,
-each a cartridge's one file (its own extensions; not a `.zip`, whose CRC-32 RomM takes from its
-contents, so the download's check would refuse it) as stored → `roms:/<slug>`, which is
+each a cartridge's one file (its own extensions) as stored → `roms:/<slug>`, which is
 `<device>/ROMS/<slug>`, where the player points the emulator of their choice; the CRC-32 RomM lists
-checks the download as for any stored file. PS1: `psx` → `.pbp` as stored, or `.chd` converted by
+checks the download as for any stored file. A cartridge in a `.zip` (`archive_extensions`) is
+downloaded whole and unpacked into the same folder under the zip's name with the system's first
+extension: RomM 5.4+ takes a single zip's CRC-32 from its largest file (`hash_largest_member()`), so
+that file is the game, and the check moves from the download to the unpacked game
+(`skiff/unpack.h`, the download's `check` hook, `skiff_job.unpack_extensions`). The unpacker reads
+the end record and central directory first and refuses the zip whole at the first problem (several
+disks, ZIP64, encryption, a method other than stored or deflate, headers that disagree or overlap,
+more than 64 entries, a largest file of another kind or over 64 MiB, error 224), then streams the
+game through two 256 KB buffers into `<target>.unpack`, checks its CRC-32 against the zip's and
+RomM's, and swaps it in for the `.part` file, which the download then renames as usual. Space for
+the game is checked before it is written; the manifest records the zip as the source and the game
+as what is on the Memory Stick, as for a converted file. PS1: `psx` → `.pbp` as stored, or `.chd` converted by
 RomM into PBP → `ps1games:`, which is `<device>/PSP/GAME`, each game in a folder named after its
 file with the file as `EBOOT.PBP` (`folder_file_name`), where the PSP's own PS1 emulator runs it
 under custom firmware. The library lists one platform at a time, in the app's table order (`APP_PLATFORMS`: PSP, PS1,

@@ -12,28 +12,33 @@ game from a folder works, and you can switch emulators without downloading anyth
 ## What Skiff can install
 
 RomM must hold the games in the platform for their system, a library folder named after the slug
-below. Each game must be one file.
+below. Each game must be one file: the game itself, or a `.zip` holding it.
 
 | System | RomM platform (folder) | Files Skiff downloads | Where they go |
 |---|---|---|---|
-| NES | `nes` | `.nes` | `ROMS/nes` |
-| SNES | `snes` | `.sfc`, `.smc` | `ROMS/snes` |
-| Game Boy | `gb` | `.gb` | `ROMS/gb` |
-| Game Boy Color | `gbc` | `.gbc` | `ROMS/gbc` |
-| Game Boy Advance | `gba` | `.gba` | `ROMS/gba` |
+| NES | `nes` | `.nes`, `.zip` | `ROMS/nes` |
+| SNES | `snes` | `.sfc`, `.smc`, `.zip` | `ROMS/snes` |
+| Game Boy | `gb` | `.gb`, `.zip` | `ROMS/gb` |
+| Game Boy Color | `gbc` | `.gbc`, `.zip` | `ROMS/gbc` |
+| Game Boy Advance | `gba` | `.gba`, `.zip` | `ROMS/gba` |
 
-A game stored as a folder of several files, or as `.zip`, `.7z` or any other kind of file, is
-listed but cannot be downloaded; its details say why. Unzip those games in RomM's library: for a
-`.zip`, RomM checks the files inside it, not the archive Skiff would download, so Skiff could not
-check what arrives.
+A `.zip` is downloaded whole and unpacked on the PSP, so every emulator can open the game. The
+game is the largest file in the zip, which must be one of the system's (a readme beside it is
+fine), and Skiff checks it against RomM's checksum for the zip, which RomM takes from that same
+file. A zip that is damaged or encrypted, or whose largest file is something else or over 64 MB,
+fails with [error 224](troubleshooting.md). Unpacking needs room for the zip and the game at once
+for a moment; the zip is gone once the game is in place.
+
+A game stored as a folder of several files, or as `.7z` or any other kind of file, is listed but
+cannot be downloaded; its details say why.
 
 ## In the library
 
 When RomM has games of more than one system Skiff installs, the library's title names the one it
 is listing, such as **< Library (NES) >**, and the d-pad's **left** and **right** step through them
 in this order: PSP, PS1, NES, SNES, GB, GBC, GBA. The `<` and `>` show the sides with another
-system to go to. Systems RomM does not have are skipped. Favourites,
-collections and **Download all** follow the same switch.
+system to go to. Systems RomM does not have are skipped. Favourites, collections and **Download
+all** follow the same switch.
 
 Games sent from RomM's web UI ([Install on device](04-connect-to-romm.md#games-sent-from-romm))
 work for these systems too, whichever system the library is listing.
@@ -41,7 +46,8 @@ work for these systems too, whichever system the library is listing.
 ## Where the games go
 
 Each game goes into its system's folder under its file's name in RomM:
-`ROMS/snes/Super Game (USA).sfc`.
+`ROMS/snes/Super Game (USA).sfc`. A zipped game takes the zip's name with the system's extension:
+`Super Game (USA).zip` becomes `ROMS/snes/Super Game (USA).sfc`.
 
 - Skiff never replaces a file it did not install. When the name is taken, Skiff adds the game's
   RomM number: `Super Game (USA) [42].sfc`.

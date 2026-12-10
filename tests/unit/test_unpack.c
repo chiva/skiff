@@ -82,6 +82,9 @@ static void put32(unsigned char *at, uint32_t value) {
     }
 }
 
+/* What a zip holds of a text: its bytes alone, with no terminator. */
+static size_t text_bytes(const char *text) { return strlen(text); }
+
 static size_t deflate_raw(const unsigned char *data, size_t size, unsigned char *out,
                           size_t out_size) {
     z_stream stream;
@@ -148,7 +151,7 @@ static size_t make_zip(const zip_entry_spec *entries, size_t count, const char *
         at += ZIP_CENTRAL_BYTES + name_length;
     }
     unsigned char *end = zip + at;
-    const size_t comment_length = comment != NULL ? strlen(comment) : 0;
+    const size_t comment_length = comment != NULL ? text_bytes(comment) : 0;
     put32(end, ZIP_END_SIGNATURE);
     put16(end + ZIP_END_DISK_ENTRIES, (uint16_t)count);
     put16(end + ZIP_END_ENTRIES, (uint16_t)count);
@@ -281,7 +284,7 @@ static void test_damaged_data_is_refused_and_nothing_is_left(void) {
 
 static void test_what_is_no_zip_or_a_cut_one_is_refused(void) {
     const char *page = "<html><body>502 Bad Gateway</body></html>";
-    memcpy(zip, page, strlen(page));
+    memcpy(zip, page, text_bytes(page));
     assert_refused(SKIFF_ERR_ROMM_ARCHIVE_DAMAGED, strlen(page));
     const zip_entry_spec entries[] = {{"Game.nes", game, SMALL_GAME_BYTES, 1, 0}};
     const size_t size = make_zip(entries, 1, NULL);

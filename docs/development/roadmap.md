@@ -151,9 +151,9 @@ has, and NES, SNES, Game Boy, Game Boy Color and Game Boy Advance games (one fil
 a `.zip` Skiff unpacks on the PSP, checked against RomM's CRC-32 of its largest file) install from
 the library, Download all and RomM's web UI, with the [guide](../guide/08-retro-games.md). Hardware
 run R1 (2026-12-10) played every system from `ROMS/` and picked the guide's emulators
-([findings](hardware-findings.md#emulated-systems-r1)). Still to do: whether the 512 installed games
-Skiff keeps track of is enough for libraries of small cartridges (raising it costs heap). Later,
-driven by
+([findings](hardware-findings.md#emulated-systems-r1)); GBA plays only slowly from there (no
+emulator both fast and able to reach `ROMS/`), and the 512 installed games Skiff tracks stay.
+Later, driven by
 [platform requests](https://github.com/chiva/skiff/issues?q=label%3Aplatform): more systems,
 RetroArch playlists over the same folders once RetroArch is measured on a PSP-1000, and systems on
 discs (several files, as PS1's cue sheets). Saves of emulated games are not planned.

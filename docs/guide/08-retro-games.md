@@ -68,7 +68,8 @@ top folder works too.
 | NES | RetroArch |
 | SNES | RetroArch |
 | Game Boy, Game Boy Color | Homer's RIN |
-| Game Boy Advance | RetroArch: its gpSP core (not yet tried); its mGBA core plays, but slowly on a PSP-1000 |
+| Game Boy Advance | RetroArch's mGBA core plays them, but slowly on a PSP-1000 |
 
-Standalone gpSP cannot browse outside `PSP/`, so it cannot open `ROMS/gba`: use RetroArch for GBA
-games, whose gpSP core is the fast one.
+GBA is the weak one: standalone gpSP, the fast GBA emulator, cannot browse outside `PSP/`, so it
+cannot open `ROMS/gba`, and RetroArch's gpSP core crashed the PSP in December 2026's test. Copy a
+game from `ROMS/gba` into gpSP's own folder on a computer to play it there.

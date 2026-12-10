@@ -508,10 +508,16 @@ game landed in `ROMS/<slug>` under its zip's name with the system's extension, w
 - RomM listed a SNES zip 3,933 bytes larger than it served: repacked after RomM's scan, the same
   game inside. A zip's size now comes from the response, its game's CRC-32 being the check
   (7e5f96b).
-- Standalone gpSP's file browser cannot leave `ms0:/PSP`, so it cannot open `ROMS/`. RetroArch's
-  mGBA core opens it but runs GBA games slowly on a PSP-1000 (two games tried); RetroArch's gpSP
-  core, the same dynamic recompiler as standalone gpSP behind RetroArch's file browser, is the one
-  to try next.
+- GBA has no good emulator for `ROMS/gba` on a PSP-1000. Standalone gpSP's file browser cannot
+  leave `ms0:/PSP`, so it cannot open `ROMS/`; RetroArch's mGBA core opens it but runs both games
+  tried slowly; RetroArch's gpSP core crashed and powered the PSP off. Skiff installs GBA games
+  correctly; playing them well needs standalone gpSP to reach them (a per-system folder, if a
+  player asks for one).
+- The 512 installed games the manifest keeps stay (maintainer, 2026-12-10): a download past it is
+  refused with its error and Download all counts what did not fit, real libraries on a PSP stay well
+  under it, and 2048 records would cost about 1.2 MB of heap, doubled during Download all, plus
+  their parse tree. If it is ever reached, records of variable length fit several times more in the
+  same memory.
 
 ## Open questions
 

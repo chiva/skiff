@@ -6,8 +6,9 @@ You install the emulator yourself and point it at that folder once; any emulator
 game from a folder works, and you can switch emulators without downloading anything again.
 
 > [!NOTE]
-> These systems are new and have not been through a test on a real PSP yet (December 2026). Skiff
-> does not install emulators, and it never downloads BIOS files.
+> Skiff does not install emulators, and it never downloads BIOS files. Every system below was
+> tested on a PSP-1000 in December 2026 with the emulators the table under
+> [Playing](#playing) names.
 
 ## What Skiff can install
 
@@ -58,3 +59,16 @@ Each game goes into its system's folder under its file's name in RomM:
 
 Open your emulator from the XMB, browse to `ROMS/<system>` on the Memory Stick, and start the game.
 Saves stay where your emulator keeps them; Skiff does not sync them.
+
+These played from `ROMS/` on a PSP-1000; any emulator whose file browser reaches the Memory Stick's
+top folder works too.
+
+| System | Emulator |
+|---|---|
+| NES | RetroArch |
+| SNES | RetroArch |
+| Game Boy, Game Boy Color | Homer's RIN |
+| Game Boy Advance | RetroArch: its gpSP core (not yet tried); its mGBA core plays, but slowly on a PSP-1000 |
+
+Standalone gpSP cannot browse outside `PSP/`, so it cannot open `ROMS/gba`: use RetroArch for GBA
+games, whose gpSP core is the fast one.

@@ -11,10 +11,10 @@
 # Usage: build-tls.sh <prefix> [extra cmake arguments...]
 set -eu
 
-MBEDTLS_VERSION=4.1.1
-MBEDTLS_SHA256=3359a349e23db3d5536fcee032ae7b2ecbfc08972fab643089b5cbf2a375c98c
-CURL_VERSION=8.22.0
-CURL_SHA256=5d956a6a22b3c279f50c421ee5d3c9e9d660cb6f115dcf881b579e952130549c
+MBEDTLS_VERSION=4.1.2
+MBEDTLS_SHA256=392215e5e4846df04e2f4c4516079303bd73edde837d8f3e68fb4d4d7ddf0126
+CURL_VERSION=8.23.0
+CURL_SHA256=95b22eb32bf6d1fa6e3e9463bdb61cece3efc56d86576a9b3cbd428246a6d854
 
 readonly PREFIX="${1:?usage: build-tls.sh <prefix> [extra cmake arguments...]}"
 shift
@@ -49,7 +49,8 @@ install -D -m 644 "$MBEDTLS_SRC/tf-psa-crypto/LICENSE" "$LICENSES/mbedtls/tf-psa
 # HTTPS only, IPv4 only, no resolver thread (the PSP resolver is synchronous), and every optional
 # dependency off. CA bundle and path are unset because Skiff passes the CA file at runtime.
 # zlib is off for now: RomM's JSON pages are small and decompression costs RAM; revisit with
-# Phase 1 measurements.
+# Phase 1 measurements. curl 8.23 dropped HTTP_ONLY, so every other protocol is disabled by name
+# (the TLS probe fails if one comes back).
 fetch_verified "https://curl.se/download/curl-${CURL_VERSION}.tar.bz2" "$CURL_SHA256" \
   "$WORK/curl.tar.bz2"
 tar -xjf "$WORK/curl.tar.bz2" -C "$WORK"
@@ -66,7 +67,21 @@ cmake -S "$CURL_SRC" -B "$WORK/curl-build" -Wno-dev "$@" \
   -DBUILD_MISC_DOCS=OFF \
   -DENABLE_CURL_MANUAL=OFF \
   -DCURL_USE_PKGCONFIG=OFF \
-  -DHTTP_ONLY=ON \
+  -DCURL_DISABLE_DICT=ON \
+  -DCURL_DISABLE_FILE=ON \
+  -DCURL_DISABLE_FTP=ON \
+  -DCURL_DISABLE_GOPHER=ON \
+  -DCURL_DISABLE_IMAP=ON \
+  -DCURL_DISABLE_IPFS=ON \
+  -DCURL_DISABLE_LDAP=ON \
+  -DCURL_DISABLE_LDAPS=ON \
+  -DCURL_DISABLE_MQTT=ON \
+  -DCURL_DISABLE_POP3=ON \
+  -DCURL_DISABLE_RTSP=ON \
+  -DCURL_DISABLE_SMTP=ON \
+  -DCURL_DISABLE_TELNET=ON \
+  -DCURL_DISABLE_TFTP=ON \
+  -DCURL_USE_LIBSSH=OFF \
   -DCURL_USE_MBEDTLS=ON \
   -DCURL_USE_OPENSSL=OFF \
   -DENABLE_IPV6=OFF \

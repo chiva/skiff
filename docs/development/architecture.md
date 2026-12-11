@@ -849,6 +849,7 @@ typedef struct skiff_installer {
     const char *const *convert_extensions;      /* {".chd", NULL}: RomM converts them */
     const skiff_romm_format *convert_formats;   /* CSO, ZSO, ISO, then STORED: by preference */
     const char *const *sheet_extensions;        /* NULL, or {".cue", NULL}: stands for several files */
+    const char *const *playlist_extensions;     /* NULL, or {".m3u", NULL}: a game's discs */
     const char *target_dir;             /* "games:", which is <device>/ISO */
     const char *folder_file_name;       /* NULL, or "EBOOT.PBP": a folder per game */
     skiff_err (*post_install)(const char *installed_path); /* optional */
@@ -880,7 +881,13 @@ request names one of them: `skiff_install_entry_file()` picks the folder's only 
 (`sheet_extensions`), with the whole ROM's size and CRC-32 so the manifest compares like with
 like, and the job carries the sheet's RomM id (`skiff_job.file_id`), which the runner sends as
 `&file_ids=` after the format (`skiff_romm_member_url()`). RomM lists no `download_formats` for
-such a ROM, so the details screen goes by the heartbeat there too. Download all reads lists,
+such a ROM, so the details screen goes by the heartbeat there too. A PS1 game of several discs is
+a folder with an `.m3u` playlist of them (`playlist_extensions`), which RomM converts into one
+multi-disc EBOOT: `skiff_install_entry_file()` picks the folder's only playlist when it has no
+single sheet (a single sheet wins: RomM releases before playlist conversion convert it, and a
+one-disc playlist gains nothing), the same way. A playlist that is a ROM of its own, its discs
+other ROMs beside it, is `SKIFF_INSTALL_LONE_PLAYLIST`: RomM converts one only from its game's
+folder. Download all reads lists,
 which carry a file only for a ROM of one, and leaves these games out. PS1 and emulated systems are new
 table entries; see [Adding a platform](adding-a-platform.md). A ROM that is any other folder of several
 files, a file with another extension, or a name RomM gives in a way Skiff cannot use

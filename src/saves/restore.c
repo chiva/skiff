@@ -435,10 +435,14 @@ static skiff_err write_journal(restorer *r) {
     char path[SKIFF_STORAGE_PATH_MAX];
     size_t length = 0;
     skiff_err err = format_journal(&r->journal, r->text, sizeof r->text, &length);
-    if (err == SKIFF_OK) {
-        err = resolve(r, SKIFF_SAVES_JOURNAL_PATH, path);
+    if (err != SKIFF_OK) {
+        return err;
     }
-    return err == SKIFF_OK ? skiff_storage_replace_whole(r->storage, path, r->text, length) : err;
+    err = resolve(r, SKIFF_SAVES_JOURNAL_PATH, path);
+    if (err != SKIFF_OK) {
+        return err;
+    }
+    return skiff_storage_replace_whole(r->storage, path, r->text, length);
 }
 
 /* Removes the journal and what a replacement of it may have left (its draft first, then the

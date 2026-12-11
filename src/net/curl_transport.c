@@ -72,8 +72,6 @@ static void read_tls_session(const transfer *current) {
     snprintf(response->tls_cipher, sizeof response->tls_cipher, "%s", cipher != NULL ? cipher : "");
 }
 
-/* curl's callback signature takes a non-const buffer. */
-// cppcheck-suppress constParameterCallback
 static size_t on_header(char *buffer, size_t size, size_t count, void *userdata) {
     transfer *current = userdata;
     const size_t length = size * count;

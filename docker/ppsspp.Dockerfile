@@ -2,29 +2,21 @@
 # this image (keyed on this file's hash) and rebuilds it only when the pin changes.
 #
 # Every input is pinned: the Debian base by digest, PPSSPP (and through it, its submodules) by
-# commit, and every Debian package by installing from a dated snapshot.debian.org archive, so the
-# same commit always builds the same emulator. Packages arrive over plain HTTP because the base image
-# has no CA certificates; apt verifies them against Debian's signing keys, as on any Debian mirror.
-# Bump SNAPSHOT alongside PPSSPP_COMMIT (any timestamp from snapshot.debian.org).
+# commit, and every Debian package by installing from the snapshot.debian.org archive the base image
+# was built from, so the same commit always builds the same emulator. Debian's images record that
+# snapshot as a comment above each URIs line of debian.sources; pointing apt at it keeps packages
+# level with the base (a fixed, older snapshot would need downgrades of whatever security updates the
+# base already carries, which apt refuses). A Renovate digest bump therefore moves both together.
+# Packages arrive over plain HTTP because the base image has no CA certificates; apt verifies them
+# against Debian's signing keys, as on any Debian mirror.
 FROM debian:trixie-slim@sha256:a99cfc517144bc59b1978475ec53b46ecabec7e43635402ee5b77cc54cd1b20a AS base
 
 ARG DEBIAN_FRONTEND=noninteractive
-ARG SNAPSHOT=20261001T000000Z
-# A snapshot's Release files are past their validity date by design.
-RUN rm -f /etc/apt/sources.list.d/debian.sources \
- && printf '%s\n' \
-      'Types: deb' \
-      "URIs: http://snapshot.debian.org/archive/debian/${SNAPSHOT}" \
-      'Suites: trixie trixie-updates' \
-      'Components: main' \
-      'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' \
-      '' \
-      'Types: deb' \
-      "URIs: http://snapshot.debian.org/archive/debian-security/${SNAPSHOT}" \
-      'Suites: trixie-security' \
-      'Components: main' \
-      'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' \
-      > /etc/apt/sources.list.d/snapshot.sources \
+# A snapshot's Release files are past their validity date by design. The grep fails the build if
+# the base image stops recording its snapshot, rather than silently installing from the live mirror.
+RUN f=/etc/apt/sources.list.d/debian.sources \
+ && sed -i -E '/^URIs: /d; s|^# (http://snapshot\.debian\.org/archive/[^ ]+)$|URIs: \1|' "$f" \
+ && test "$(grep -c '^URIs: http://snapshot\.debian\.org/archive/' "$f")" -eq "$(grep -c '^Types: ' "$f")" \
  && echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99snapshot
 
 FROM base AS build

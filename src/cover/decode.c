@@ -108,6 +108,7 @@ static uint32_t over_background(uint32_t channel, uint32_t alpha, uint32_t backg
 }
 
 /* Writes the gathered row and starts the next one. */
+// cppcheck-suppress constParameterPointer ; writes out->pixels, an array member, through a local
 static void write_row(scaler *scale, skiff_cover *out) {
     /* libpng refuses an empty picture, so the weight is never 0; the guard tells the analyzer. */
     const uint32_t weight = scale->source_width * scale->source_height;

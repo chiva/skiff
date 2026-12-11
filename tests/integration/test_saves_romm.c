@@ -292,7 +292,8 @@ static void write_bytes(const char *path, const char *data, size_t size) {
     FILE *file = fopen(path, "wb");
     TEST_ASSERT_NOT_NULL_MESSAGE(file, path);
     TEST_ASSERT_EQUAL_size_t(size, fwrite(data, 1, size, file));
-    TEST_ASSERT_EQUAL_INT(0, fclose(file));
+    const int closed = fclose(file);
+    TEST_ASSERT_EQUAL_INT(0, closed);
 }
 
 /* The operation for this run's slot in the last plan, or NULL. */

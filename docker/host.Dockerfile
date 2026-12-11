@@ -12,7 +12,7 @@ ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       bzip2 ca-certificates clang cmake cppcheck clang-tidy curl gcc gcovr git jq \
-      libclang-rt-18-dev librsvg2-bin make ninja-build openssl zlib1g-dev \
+      libclang-rt-dev librsvg2-bin make ninja-build openssl zlib1g-dev \
  && rm -rf /var/lib/apt/lists/*
 
 # The same TLS stack the EBOOTs link (curl over Mbed TLS with Skiff's profile, pinned by SHA256),
@@ -27,7 +27,8 @@ COPY toolchain/ /opt/skiff-docker/toolchain/
 RUN /opt/skiff-docker/toolchain/build-tls.sh /opt/skiff-tls
 
 # cJSON for RomM's responses (src/romm/), the version pspdev packages for the PSP (1.7.16), so host
-# tests parse with the same code the EBOOTs link. Static only; pinned by SHA256.
+# tests parse with the same code the EBOOTs link. Static only; pinned by SHA256. Its CMakeLists asks
+# for CMake 3.0 compatibility, which CMake 4 removed; CMAKE_POLICY_VERSION_MINIMUM lets it configure.
 ARG CJSON_VERSION=1.7.16
 ARG CJSON_SHA256=451131a92c55efc5457276807fc0c4c2c2707c9ee96ef90c47d68852d5384c6c
 RUN . /opt/skiff-docker/fetch/fetch-verified.sh \
@@ -38,6 +39,7 @@ RUN . /opt/skiff-docker/fetch/fetch-verified.sh \
  && cmake -S /tmp/cjson -B /tmp/cjson/build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
       -DENABLE_CJSON_TEST=OFF -DENABLE_CJSON_UTILS=OFF -DENABLE_CUSTOM_COMPILER_FLAGS=OFF \
       -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DCMAKE_INSTALL_PREFIX=/opt/skiff-cjson \
+      -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
  && cmake --build /tmp/cjson/build --target install \
  && rm -rf /tmp/cjson /tmp/cjson.tar.gz
 ENV CMAKE_PREFIX_PATH=/opt/skiff-tls:/opt/skiff-cjson

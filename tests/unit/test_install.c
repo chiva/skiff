@@ -512,6 +512,12 @@ static void test_the_ps1_installer_takes_eboots_and_chd_discs(void) {
     TEST_ASSERT_EQUAL_INT(
         SKIFF_ROMM_FORMAT_PBP,
         skiff_install_format_for(ps1, "Game (USA).CUE", SKIFF_INSTALL_ANY_FORMAT));
+    TEST_PRINTF("a playlist is a ROM of its own when its discs sit beside it at the platform's top "
+                "level, and RomM refuses to convert it there; a PSP game is never one");
+    snprintf(file.file_name, sizeof file.file_name, "Game (USA).M3U");
+    TEST_ASSERT_EQUAL_INT(SKIFF_INSTALL_LONE_PLAYLIST, skiff_install_check(ps1, &rom, &file));
+    TEST_ASSERT_EQUAL_INT(SKIFF_INSTALL_UNKNOWN_EXTENSION, skiff_install_check(psp, &rom, &file));
+    TEST_ASSERT_NULL(psp->playlist_extensions);
     snprintf(file.file_name, sizeof file.file_name, "Game (USA).bin");
     TEST_ASSERT_EQUAL_INT(SKIFF_INSTALL_UNKNOWN_EXTENSION, skiff_install_check(ps1, &rom, &file));
     snprintf(file.file_name, sizeof file.file_name, "Game (USA).iso");
@@ -594,10 +600,90 @@ static void test_a_cue_sheet_stands_for_a_ps1_disc_of_several_files(void) {
                           skiff_install_check(psp, &several.summary, &several.files[2]));
 }
 
+/* ---- A PS1 game of several discs: a folder with its .m3u playlist ---- */
+
+#define PLAYLIST "Game (USA).m3u"
+#define PLAYLIST_ID 60U
+
+/* Asserts several installs from its playlist, with the whole ROM's size and CRC-32, into the
+ * folder the playlist's name gives. */
+static void assert_installs_from_playlist(const skiff_romm_rom *several) {
+    skiff_romm_file entry;
+    TEST_ASSERT_TRUE(skiff_install_entry_file(ps1, several, &entry));
+    TEST_PRINTF("entry: %s, id %llu, %llu bytes", entry.file_name, (unsigned long long)entry.id,
+                (unsigned long long)entry.size);
+    TEST_ASSERT_EQUAL_STRING(PLAYLIST, entry.file_name);
+    TEST_ASSERT_EQUAL_UINT64(PLAYLIST_ID, entry.id);
+    TEST_ASSERT_EQUAL_UINT64(several->summary.size, entry.size);
+    TEST_ASSERT_EQUAL_HEX32(several->summary.crc32, entry.crc32);
+    TEST_ASSERT_EQUAL_INT(SKIFF_INSTALL_NEEDS_CONVERSION,
+                          skiff_install_check(ps1, &several->summary, &entry));
+    TEST_ASSERT_EQUAL_INT(SKIFF_ROMM_FORMAT_PBP,
+                          skiff_install_format_for(ps1, entry.file_name, SKIFF_INSTALL_ANY_FORMAT));
+    installer = ps1;
+    rom = several->summary;
+    file = entry;
+    format = SKIFF_ROMM_FORMAT_PBP;
+    assert_planned(PS1_EBOOT, 0, 0);
+}
+
+static void test_a_playlist_stands_for_a_ps1_game_of_several_discs(void) {
+    static skiff_romm_rom several;
+    TEST_PRINTF("two discs as cue sheets: a sheet each, so the playlist stands for the game");
+    a_cue_rom(&several);
+    add_file(&several, 49, "Game (USA) (Disc 2) (Track 1).bin", 600000);
+    add_file(&several, 50, "Game (USA) (Disc 2).cue", 100);
+    add_file(&several, PLAYLIST_ID, PLAYLIST, 60);
+    assert_installs_from_playlist(&several);
+
+    TEST_PRINTF("two discs as CHDs: no sheet at all");
+    a_cue_rom(&several);
+    several.stored_count = 0;
+    several.file_count = 0;
+    add_file(&several, 61, "Game (USA) (Disc 1).chd", 400000);
+    add_file(&several, 62, "Game (USA) (Disc 2).chd", 300000);
+    add_file(&several, PLAYLIST_ID, PLAYLIST, 60);
+    assert_installs_from_playlist(&several);
+
+    TEST_PRINTF("the PSP installer takes no playlist");
+    skiff_romm_file entry;
+    TEST_ASSERT_FALSE(skiff_install_entry_file(psp, &several, &entry));
+    TEST_ASSERT_EQUAL_INT(SKIFF_INSTALL_MULTIPLE_FILES,
+                          skiff_install_check(psp, &several.summary, &several.files[2]));
+    TEST_PRINTF("a disc of the folder is not the game's file");
+    TEST_ASSERT_EQUAL_INT(SKIFF_INSTALL_MULTIPLE_FILES,
+                          skiff_install_check(ps1, &several.summary, &several.files[0]));
+}
+
+static void test_a_single_cue_sheet_wins_over_a_playlist(void) {
+    static skiff_romm_rom several;
+    skiff_romm_file entry;
+    TEST_PRINTF("one disc with a playlist of it: the sheet, which RomM releases older than "
+                "playlist conversion convert too");
+    a_cue_rom(&several);
+    add_file(&several, PLAYLIST_ID, PLAYLIST, 20);
+    TEST_ASSERT_TRUE(skiff_install_entry_file(ps1, &several, &entry));
+    TEST_ASSERT_EQUAL_STRING(CUE_SHEET, entry.file_name);
+    TEST_ASSERT_EQUAL_UINT64(CUE_SHEET_ID, entry.id);
+
+    TEST_PRINTF("several discs with two playlists: neither is sure to list them all");
+    a_cue_rom(&several);
+    add_file(&several, 50, "Game (USA) (Disc 2).cue", 100);
+    add_file(&several, PLAYLIST_ID, PLAYLIST, 60);
+    add_file(&several, 63, "Game (USA) (Alt).m3u", 60);
+    TEST_ASSERT_FALSE(skiff_install_entry_file(ps1, &several, &entry));
+
+    TEST_PRINTF("a playlist whose id RomM did not give cannot be asked for");
+    a_cue_rom(&several);
+    add_file(&several, 50, "Game (USA) (Disc 2).cue", 100);
+    add_file(&several, 0, PLAYLIST, 60);
+    TEST_ASSERT_FALSE(skiff_install_entry_file(ps1, &several, &entry));
+}
+
 static void test_several_files_without_one_usable_sheet_have_no_entry_file(void) {
     static skiff_romm_rom several;
     skiff_romm_file entry;
-    TEST_PRINTF("a game of two discs has a sheet each");
+    TEST_PRINTF("a game of two discs has a sheet each, and no playlist here");
     a_cue_rom(&several);
     add_file(&several, 49, "Game (USA) (Disc 2).cue", 100);
     TEST_ASSERT_FALSE(skiff_install_entry_file(ps1, &several, &entry));
@@ -1240,6 +1326,8 @@ int main(void) {
     RUN_TEST(test_a_damaged_manifest_that_cannot_be_moved_is_not_overwritten);
     RUN_TEST(test_the_ps1_installer_takes_eboots_and_chd_discs);
     RUN_TEST(test_a_cue_sheet_stands_for_a_ps1_disc_of_several_files);
+    RUN_TEST(test_a_playlist_stands_for_a_ps1_game_of_several_discs);
+    RUN_TEST(test_a_single_cue_sheet_wins_over_a_playlist);
     RUN_TEST(test_several_files_without_one_usable_sheet_have_no_entry_file);
     RUN_TEST(test_a_ps1_game_goes_into_a_folder_of_its_own);
     RUN_TEST(test_a_ps1_game_never_goes_into_a_folder_that_exists);

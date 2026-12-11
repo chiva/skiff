@@ -7084,6 +7084,60 @@ static void test_a_ps1_disc_sent_as_a_cue_sheet_with_tracks_is_queued_by_its_she
     TEST_ASSERT_EQUAL_STRING("From RomM: 1 added, 1 not added (see RomM)", view()->status);
 }
 
+/* A PS1 game of several discs: RomM's folder of discs CHDs (ids id * 10 + 1 onwards) and their
+ * playlist (id id * 10 + 9). */
+#define PLAYLIST_BYTES 60U
+static void serve_playlist_rom(unsigned id, const char *name, unsigned discs) {
+    char raw[4096];
+    int used = snprintf(raw, sizeof raw,
+                        JSON_OK "{\"id\":%u,\"platform_id\":%u,\"name\":\"%s\",\"fs_name\":"
+                                "\"%s\",\"fs_size_bytes\":%u,\"crc_hash\":\"\","
+                                "\"has_multiple_files\":true,\"files\":[",
+                        id, PS1_PLATFORM, name, name, discs * BODY_BYTES + PLAYLIST_BYTES);
+    for (unsigned d = 0; d < discs; d++) {
+        used += snprintf(raw + used, sizeof raw - (size_t)used,
+                         "{\"id\":%u,\"rom_id\":%u,\"file_name\":\"%s (Disc %u).chd\","
+                         "\"file_size_bytes\":%u,\"crc_hash\":\"%08x\"},",
+                         id * 10 + 1 + d, id, name, d + 1, BODY_BYTES, (unsigned)body_crc);
+    }
+    snprintf(raw + used, sizeof raw - (size_t)used,
+             "{\"id\":%u,\"rom_id\":%u,\"file_name\":\"%s.m3u\",\"file_size_bytes\":%u,"
+             "\"crc_hash\":\"0000abcd\"}]}",
+             id * 10 + 9, id, name, PLAYLIST_BYTES);
+    char path[64];
+    snprintf(path, sizeof path, "/api/roms/%u", id);
+    serve_raw(path, raw);
+}
+
+static void test_a_ps1_game_of_several_discs_sent_with_its_playlist_is_queued_by_it(void) {
+    serve_register(1);
+    const unsigned roms[] = {66, 67};
+    const unsigned files[] = {3, 1};
+    serve_claim(roms, files, 2)->max_uses = 1;
+    serve_empty_claim();
+    TEST_PRINTF("66 a folder of two CHD discs and their playlist; 67 a playlist with its discs "
+                "beside it at the top level, a ROM of its own");
+    serve_playlist_rom(66, "Sent 66", 2);
+    serve_sent_rom(67, PS1_PLATFORM, "Sent 67.m3u", PLAYLIST_BYTES, 1);
+    serve_report(1, "done");
+    open_sends_library_with_ps1();
+    assert_reported(1, "done", NULL);
+    assert_reported(2, "failed", english(SKIFF_TEXT_INSTALL_LONE_PLAYLIST));
+
+    skiff_job jobs[SKIFF_JOBS_MAX];
+    TEST_ASSERT_EQUAL_size_t(1, list_jobs(jobs));
+    TEST_PRINTF("job: %s, file id %llu, %llu bytes", jobs[0].file_name,
+                (unsigned long long)jobs[0].file_id, (unsigned long long)jobs[0].size);
+    assert_job_target(&jobs[0], 66, "PSP/GAME/Sent 66/EBOOT.PBP");
+    TEST_ASSERT_EQUAL_STRING("Sent 66.m3u", jobs[0].file_name);
+    TEST_ASSERT_EQUAL_INT(SKIFF_ROMM_FORMAT_PBP, jobs[0].format);
+    TEST_ASSERT_EQUAL_UINT64(669, jobs[0].file_id);
+    TEST_PRINTF("its size is every disc's, which RomM puts in one EBOOT");
+    TEST_ASSERT_EQUAL_UINT64(2 * BODY_BYTES + PLAYLIST_BYTES, jobs[0].size);
+    TEST_ASSERT_EQUAL_INT(1, jobs[0].own_folder);
+    TEST_ASSERT_EQUAL_STRING("From RomM: 1 added, 1 not added (see RomM)", view()->status);
+}
+
 #define PS1_PAGE_PATH "/api/roms?platform_ids=7&limit=25&offset=0" LIST_QUERY
 /* RomM's PS1 games: 71 a disc stored as CHD, 72 a cue sheet. */
 static void serve_ps1_page(void) {
@@ -8051,6 +8105,7 @@ int main(void) {
     RUN_TEST(test_a_game_sent_from_romm_is_added_right_after_connecting);
     RUN_TEST(test_a_ps1_game_sent_from_romm_gets_a_folder_in_psp_game);
     RUN_TEST(test_a_ps1_disc_sent_as_a_cue_sheet_with_tracks_is_queued_by_its_sheet);
+    RUN_TEST(test_a_ps1_game_of_several_discs_sent_with_its_playlist_is_queued_by_it);
     RUN_TEST(test_a_ps1_disc_stored_as_a_cue_sheet_with_tracks_downloads_by_its_sheet);
     RUN_TEST(test_the_dpad_switches_the_library_between_psp_and_ps1_games);
     RUN_TEST(test_a_romm_with_psp_games_alone_offers_no_switch);

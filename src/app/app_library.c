@@ -330,8 +330,8 @@ void app_request_run(skiff_app *app) {
 
 /* ---- What a ROM shows ---- */
 
-/* The file the details' game downloads, into *out: its only one, or the cue sheet that stands for
- * a PS1 disc's several (skiff_install_entry_file()). 0 when it has none. */
+/* The file the details' game downloads, into *out: its only one, or the cue sheet or playlist that
+ * stands for a PS1 game's several (skiff_install_entry_file()). 0 when it has none. */
 static int entry_file(const skiff_app *app, skiff_romm_file *out) {
     return skiff_install_entry_file(app->installer, &app->rom, out);
 }
@@ -358,8 +358,8 @@ static skiff_install_support support_of(const skiff_app *app, const skiff_romm_r
 int app_rom_downloadable(const skiff_app *app, const skiff_romm_rom_summary *rom) {
     const skiff_install_support support = support_of(app, rom, NULL);
     /* A list has no download_formats: the heartbeat says whether RomM may convert it. Nor has it a
-     * folder's files: under an installer that takes a cue sheet with its tracks, the details tell
-     * whether the folder is one. */
+     * folder's files: under an installer that takes a cue sheet with its tracks (or a playlist with
+     * its discs), the details tell whether the folder is one. */
     const int may_convert =
         support == SKIFF_INSTALL_NEEDS_CONVERSION ||
         (support == SKIFF_INSTALL_MULTIPLE_FILES && app->installer != NULL &&
@@ -561,6 +561,8 @@ skiff_text_id app_install_support_text(skiff_install_support support) {
         return SKIFF_TEXT_NAME_UNSUPPORTED;
     case SKIFF_INSTALL_NEEDS_CONVERSION:
         return SKIFF_TEXT_INSTALL_NO_CONVERSION;
+    case SKIFF_INSTALL_LONE_PLAYLIST:
+        return SKIFF_TEXT_INSTALL_LONE_PLAYLIST;
     case SKIFF_INSTALL_UNKNOWN_EXTENSION:
     case SKIFF_INSTALL_SUPPORTED:
         break;
@@ -570,8 +572,8 @@ skiff_text_id app_install_support_text(skiff_install_support support) {
 
 /* The format the details' game downloads in: RomM converts it into the first of the installer's
  * formats its details offer; SKIFF_ROMM_FORMAT_STORED for a file downloaded as stored, or none.
- * RomM offers formats only for a ROM of one file: for a cue sheet among several, the heartbeat
- * says whether RomM may convert it, as for a list. */
+ * RomM offers formats only for a ROM of one file: for a cue sheet or playlist among several, the
+ * heartbeat says whether RomM may convert it, as for a list. */
 skiff_romm_format app_details_format(const skiff_app *app) {
     skiff_romm_file file;
     if (!entry_file(app, &file)) {

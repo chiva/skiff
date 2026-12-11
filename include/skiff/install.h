@@ -48,6 +48,12 @@ typedef struct skiff_installer {
      * of several files: a disc's cue sheet, which RomM converts with the tracks beside it
      * (skiff_install_entry_file()). Any other ROM of several files is not installable. */
     const char *const *sheet_extensions;
+    /* Those of the convert_extensions, NULL-terminated (NULL for none), whose file lists a game's
+     * discs (an .m3u playlist): RomM converts one only as one of its ROM's several files, the discs
+     * beside it, into one file that holds them all. Such a ROM installs from its playlist when it
+     * has no single sheet (skiff_install_entry_file()); a playlist that is a ROM of its own never
+     * installs (SKIFF_INSTALL_LONE_PLAYLIST). */
+    const char *const *playlist_extensions;
     /* A logical root path (skiff/storage_paths.h), e.g. "games:" (<device>/ISO). */
     const char *target_dir;
     /* NULL when a file goes straight into target_dir under its own name ("games:/Game.iso").
@@ -65,7 +71,7 @@ const skiff_installer *skiff_install_find_installer(const char *romm_platform_sl
 typedef enum skiff_install_support {
     SKIFF_INSTALL_SUPPORTED,
     /* A folder of several files (Skiff installs a game from one file), other than one that a file
-     * with one of the installer's sheet_extensions stands for. */
+     * with one of the installer's sheet_extensions or playlist_extensions stands for. */
     SKIFF_INSTALL_MULTIPLE_FILES,
     /* RomM names the ROM or the file in a way Skiff cannot use (skiff_romm_name_status). */
     SKIFF_INSTALL_UNUSABLE_NAME,
@@ -75,6 +81,9 @@ typedef enum skiff_install_support {
      * convert_extensions. Whether RomM converts it is the caller's to find out
      * (skiff_install_format_for()). */
     SKIFF_INSTALL_NEEDS_CONVERSION,
+    /* A playlist (one of the installer's playlist_extensions) that is a ROM of its own, its discs
+     * other ROMs beside it: RomM converts a playlist only from its game's folder. */
+    SKIFF_INSTALL_LONE_PLAYLIST,
 } skiff_install_support;
 
 /* Checks rom's file against installer. A NULL argument counts as unsupported (unknown
@@ -86,11 +95,13 @@ skiff_install_support skiff_install_check(const skiff_installer *installer,
 /*
  * The file rom installs from, into *out: 1, or 0 when it has none (and for a NULL argument). A ROM
  * of one file installs from that file. A ROM of several installs from the only one of them with one
- * of installer's sheet_extensions, whose download names it by its id (skiff_job.file_id): *out is
- * then that file with the size and CRC-32 of the whole ROM, which is what RomM converts and what
- * the manifest compares with RomM later. 0 for several files without exactly one sheet (a game of
- * several discs has one each), with a sheet that has no id, or with more files than
- * skiff_romm_rom keeps: the sheet may be among those left out.
+ * of installer's sheet_extensions, else (a game of several discs has a sheet each, or one as CHD
+ * none) from the only one with one of its playlist_extensions. A single sheet wins over a playlist:
+ * RomM releases older than its playlist conversion convert the sheet. The download names that file
+ * by its id (skiff_job.file_id): *out is then the file with the size and CRC-32 of the whole ROM,
+ * which is what RomM converts and what the manifest compares with RomM later. 0 for several files
+ * with neither one sheet nor one playlist, with a chosen file that has no id, or with more files
+ * than skiff_romm_rom keeps: the file to choose may be among those left out.
  */
 int skiff_install_entry_file(const skiff_installer *installer, const skiff_romm_rom *rom,
                              skiff_romm_file *out);

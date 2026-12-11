@@ -57,7 +57,8 @@ fake_route *fake_transport_add_fixture(fake_transport *fake, const char *path,
     if (fseek(file, 0, SEEK_END) == 0) {
         size = ftell(file);
     }
-    char *raw = size > 0 ? malloc((size_t)size) : NULL;
+    char *raw =
+        size > 0 && (size_t)size <= FAKE_TRANSPORT_FIXTURE_MAX ? malloc((size_t)size) : NULL;
     if (raw != NULL && fseek(file, 0, SEEK_SET) == 0 &&
         fread(raw, 1, (size_t)size, file) == (size_t)size) {
         route = fake_transport_add_raw(fake, path, raw, (size_t)size);

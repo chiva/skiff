@@ -236,11 +236,14 @@ static int body_left(const skiff_app_view *view) {
     return SKIFF_APP_BODY_HEIGHT - SKIFF_APP_BLOCK_GAP - skiff_app_lines_height(view);
 }
 
-/* The lines of body text that still fit under the view's lines. */
+/* The lines of body text that still fit under the view's lines. Callers that write a line test
+ * line_count against SKIFF_APP_LINES_MAX themselves too: clang-tidy's analyzer stops inlining a
+ * few calls deep, and from there cannot see that this bound already holds. */
 static size_t lines_room(const skiff_app_view *view) {
     const int left = body_left(view);
     const size_t fit = left > 0 ? (size_t)left / SKIFF_APP_LINE_HEIGHT : 0;
-    const size_t slots = SKIFF_APP_LINES_MAX - view->line_count;
+    const size_t slots =
+        view->line_count < SKIFF_APP_LINES_MAX ? SKIFF_APP_LINES_MAX - view->line_count : 0;
     return fit < slots ? fit : slots;
 }
 
@@ -260,6 +263,9 @@ static int line_fits(const skiff_app_view *view, skiff_app_line_style style) {
 
 static void add_wrapped_within(skiff_app *app, const char *text, float width) {
     skiff_app_view *view = &app->view;
+    if (view->line_count >= SKIFF_APP_LINES_MAX) {
+        return;
+    }
     view->line_count += skiff_app_wrap(text, width, app->env.measure, app->env.ctx,
                                        &view->lines[view->line_count], lines_room(view));
 }
@@ -327,7 +333,7 @@ static void add_url(skiff_app *app, const char *url, float width) {
 /* An empty line between blocks of text. */
 static void add_gap(skiff_app *app) {
     skiff_app_view *view = &app->view;
-    if (view->line_count > 0 && lines_room(view) > 0) {
+    if (view->line_count > 0 && view->line_count < SKIFF_APP_LINES_MAX && lines_room(view) > 0) {
         view->lines[view->line_count++][0] = '\0';
     }
 }
@@ -941,7 +947,8 @@ static void add_description(skiff_app *app) {
     }
     /* The rule's line and at least one of text, in what the lines above (the name a heading) left
      * of the body. */
-    if (description->line_count == 0 || lines_room(view) < 2) {
+    if (description->line_count == 0 || view->line_count >= SKIFF_APP_LINES_MAX ||
+        lines_room(view) < 2) {
         return;
     }
     view->lines[view->line_count++][0] = '\0';

@@ -269,7 +269,8 @@ static void write_file(const char *path, const char *text, size_t length) {
     FILE *file = fopen(path, "wb");
     TEST_ASSERT_NOT_NULL(file);
     TEST_ASSERT_EQUAL_size_t(length, fwrite(text, 1, length, file));
-    TEST_ASSERT_EQUAL_INT(0, fclose(file));
+    const int closed = fclose(file);
+    TEST_ASSERT_EQUAL_INT(0, closed);
 }
 
 static void write_config(const char *text) {
@@ -6374,8 +6375,8 @@ static void test_sync_all_asks_again_about_a_game_once_without_a_save_id(void) {
 #define MANY_INSTALLED (APP_SAVES_LOOKUPS_MAX + 1)
 
 static void test_installed_games_past_the_lookup_budget_are_reached_next_time(void) {
-    unsigned ids[MANY_INSTALLED];
-    uint32_t crcs[MANY_INSTALLED];
+    unsigned ids[MANY_INSTALLED] = {0};
+    uint32_t crcs[MANY_INSTALLED] = {0};
     for (unsigned i = 0; i < MANY_INSTALLED; i++) {
         ids[i] = MANY_INSTALLED_FIRST + i;
         crcs[i] = body_crc;

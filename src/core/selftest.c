@@ -648,8 +648,8 @@ static const char *check_jobs_queue(void) {
     }
     const skiff_job *got = &read[0];
     return got->id == written.id && got->rom_id == written.rom_id && got->size == written.size &&
-                   got->has_crc32 && got->crc32 == written.crc32 && got->state == written.state &&
-                   strcmp(got->title, written.title) == 0 &&
+                   got->has_crc32 == written.has_crc32 && got->crc32 == written.crc32 &&
+                   got->state == written.state && strcmp(got->title, written.title) == 0 &&
                    strcmp(got->file_name, written.file_name) == 0 &&
                    strcmp(got->target, written.target) == 0 && next_id == 2
                ? NULL

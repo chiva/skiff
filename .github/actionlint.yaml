@@ -1,0 +1,5 @@
+# GitHub-hosted labels newer than the pinned actionlint release (v1.7.12 predates the ubuntu-26.04
+# runner image). Remove an entry once an actionlint bump knows the label.
+self-hosted-runner:
+  labels:
+    - ubuntu-26.04

@@ -29,6 +29,9 @@ fi
 echo "clang-tidy: ${#sources[@]} files"
 clang-tidy --quiet -p "$BUILD_DIR" "${sources[@]}"
 
+# constParameterCallback asks for const on callback parameters whose types the function-pointer
+# typedefs (and curl's API) fix, so it is never actionable here.
 echo "cppcheck"
 cppcheck --quiet --error-exitcode=1 --enable=warning,style,performance,portability --inline-suppr \
-  --suppress=missingIncludeSystem --std=c11 -I include "${sources[@]}"
+  --suppress=missingIncludeSystem --suppress=constParameterCallback --std=c11 -I include \
+  "${sources[@]}"

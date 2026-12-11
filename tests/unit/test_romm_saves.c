@@ -599,6 +599,7 @@ static void resize_on_open(void *ctx, const char *call, const char *path) {
     static unsigned char bytes[UNIT_MAX];
     memset(bytes, 'z', sizeof bytes);
     FILE *file = fopen(path, "wb");
+    TEST_ASSERT_NOT_NULL_MESSAGE(file, path);
     fwrite(bytes, 1, hook->size, file);
     fclose(file);
 }

@@ -34,6 +34,9 @@ enum { URL_MAX = 512, PATH_MAX_LENGTH = 256, RESUME_OFFSET = 1000 };
 #define CLOCK_IN_2100 ((mbedtls_time_t)4102444800LL)
 #define TEST_CONNECT_TIMEOUT_S 5L
 #define TEST_STALL_TIMEOUT_S 10L
+/* The seeded file is read whole twice; seed.py defaults to 1 MiB (SKIFF_PAYLOAD_BYTES raises it).
+ */
+#define IT_FILE_MAX_BYTES ((size_t)256 * 1024 * 1024)
 
 typedef struct server_details {
     const char *certs;
@@ -299,6 +302,11 @@ int main(void) {
     server.size = (size_t)strtoull(required_env("SKIFF_IT_SIZE"), NULL, 10);
     cert_path(ca_file, sizeof ca_file, "ca.crt");
     snprintf(authorization, sizeof authorization, "Bearer %s", server.token);
+    if (server.size == 0 || server.size > IT_FILE_MAX_BYTES) {
+        printf("setup failed: SKIFF_IT_SIZE %zu is outside 1..%zu bytes\n", server.size,
+               IT_FILE_MAX_BYTES);
+        return EXIT_FAILURE;
+    }
     body.capacity = server.size;
     full_file.capacity = server.size;
     body.bytes = malloc(server.size);

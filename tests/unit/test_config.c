@@ -108,7 +108,8 @@ static void write_file(const char *file, const char *text) {
     FILE *out = fopen(file, "wb");
     TEST_ASSERT_NOT_NULL(out);
     TEST_ASSERT_EQUAL_size_t(strlen(text), fwrite(text, 1, strlen(text), out));
-    TEST_ASSERT_EQUAL_INT(0, fclose(out));
+    const int closed = fclose(out);
+    TEST_ASSERT_EQUAL_INT(0, closed);
 }
 
 static int file_exists(const char *file) {

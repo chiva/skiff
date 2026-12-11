@@ -210,6 +210,12 @@ static skiff_err posix_list(skiff_storage *storage, const char *path, skiff_stor
     if (folder == NULL) {
         return folder_error(path, errno);
     }
+    const int folder_fd = dirfd(folder);
+    if (folder_fd < 0) {
+        const skiff_err err = from_errno(errno);
+        closedir(folder);
+        return err;
+    }
     skiff_err err = SKIFF_OK;
     skiff_storage_info info;
     struct stat status;
@@ -220,7 +226,7 @@ static skiff_err posix_list(skiff_storage *storage, const char *path, skiff_stor
             err = errno != 0 ? from_errno(errno) : SKIFF_OK;
             break;
         }
-        if (fstatat(dirfd(folder), entry->d_name, &status, 0) != 0) {
+        if (fstatat(folder_fd, entry->d_name, &status, 0) != 0) {
             if (errno == ENOENT) {
                 continue; /* removed since readdir() saw it */
             }

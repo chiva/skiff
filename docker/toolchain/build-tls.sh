@@ -49,7 +49,8 @@ install -D -m 644 "$MBEDTLS_SRC/tf-psa-crypto/LICENSE" "$LICENSES/mbedtls/tf-psa
 # HTTPS only, IPv4 only, no resolver thread (the PSP resolver is synchronous), and every optional
 # dependency off. CA bundle and path are unset because Skiff passes the CA file at runtime.
 # zlib is off for now: RomM's JSON pages are small and decompression costs RAM; revisit with
-# Phase 1 measurements.
+# Phase 1 measurements. curl 8.23 dropped HTTP_ONLY, so every other protocol is disabled by name
+# (the TLS probe fails if one comes back).
 fetch_verified "https://curl.se/download/curl-${CURL_VERSION}.tar.bz2" "$CURL_SHA256" \
   "$WORK/curl.tar.bz2"
 tar -xjf "$WORK/curl.tar.bz2" -C "$WORK"
@@ -66,7 +67,21 @@ cmake -S "$CURL_SRC" -B "$WORK/curl-build" -Wno-dev "$@" \
   -DBUILD_MISC_DOCS=OFF \
   -DENABLE_CURL_MANUAL=OFF \
   -DCURL_USE_PKGCONFIG=OFF \
-  -DHTTP_ONLY=ON \
+  -DCURL_DISABLE_DICT=ON \
+  -DCURL_DISABLE_FILE=ON \
+  -DCURL_DISABLE_FTP=ON \
+  -DCURL_DISABLE_GOPHER=ON \
+  -DCURL_DISABLE_IMAP=ON \
+  -DCURL_DISABLE_IPFS=ON \
+  -DCURL_DISABLE_LDAP=ON \
+  -DCURL_DISABLE_LDAPS=ON \
+  -DCURL_DISABLE_MQTT=ON \
+  -DCURL_DISABLE_POP3=ON \
+  -DCURL_DISABLE_RTSP=ON \
+  -DCURL_DISABLE_SMTP=ON \
+  -DCURL_DISABLE_TELNET=ON \
+  -DCURL_DISABLE_TFTP=ON \
+  -DCURL_USE_LIBSSH=OFF \
   -DCURL_USE_MBEDTLS=ON \
   -DCURL_USE_OPENSSL=OFF \
   -DENABLE_IPV6=OFF \

@@ -9,10 +9,10 @@ replaces it. It describes the `pspdev/pspdev:v20261001` image; revisit it when t
 
 | | pspdev packages | Skiff toolchain image |
 |---|---|---|
-| TLS library | mbedtls 2.28.10 | Mbed TLS 4.1.1 LTS |
+| TLS library | mbedtls 2.28.10 | Mbed TLS 4.1.2 LTS |
 | TLS versions | 1.2 | 1.3 and 1.2 |
 | Upstream support | ended at the end of 2024 | until March 2029 |
-| HTTP client | curl 7.64.1 (2019) | curl 8.22.0, HTTP and HTTPS only |
+| HTTP client | curl 7.64.1 (2019) | curl 8.23.0, HTTP and HTTPS only |
 | TLS entropy | mbedtls's platform source, patched to call the SDK's `getentropy()` | only `mbedtls_platform_get_entropy()`, supplied by Skiff |
 | Library configuration | mbedtls defaults (server, DTLS, renegotiation, ...) | client-only profile |
 | Source integrity | psp-pacman packages | SHA256-pinned archives, signatures verified when bumping |
@@ -55,7 +55,7 @@ app's needs. They are not what Skiff should ship.
 
 `docker/toolchain.Dockerfile` removes pspdev's `curl`, `mbedtls` and `libzip` (the only other
 package depending on pspdev's mbedtls) so no old header or archive can be picked up, and builds
-Mbed TLS 4.1.1 and curl 8.22.0 from archives pinned by SHA256. Neither needs a PSP patch.
+Mbed TLS 4.1.2 and curl 8.23.0 from archives pinned by SHA256. Neither needs a PSP patch.
 
 Mbed TLS 4.1 rather than 3.6: both are LTS, but 3.6's support ends in March 2027, before Skiff's
 first networking release would have had a meaningful life. curl supports Mbed TLS 4.x natively.
@@ -74,7 +74,7 @@ flowchart LR
     kirk["KIRK hardware RNG<br/>via ARK's sctrlKernelRand()"] --> health["health tests<br/>(repetition count,<br/>adaptive proportion)"]
     health --> hook["mbedtls_platform_get_entropy()<br/>Skiff's hook"]
     hook -->|"seeds at psa_crypto_init(),<br/>reseeds periodically"| drbg["PSA random generator"]
-    drbg -->|"psa_generate_random()"| curl["libcurl 8.22"]
+    drbg -->|"psa_generate_random()"| curl["libcurl 8.23"]
     hook -. "no ARK, or health failure" .-> fail["TLS refuses to start<br/>SKIFF_ERR_NET_NEEDS_ARK<br/>or SKIFF_ERR_NET_ENTROPY"]
 ```
 

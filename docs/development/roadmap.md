@@ -13,7 +13,7 @@ docs.
 
 De-risk, on a real PSP-1000, what an emulator cannot test, and settle the open decisions:
 
-- **Toolchain image** ✅: `pspdev/pspdev` plus curl 8.22 and Mbed TLS 4.1 LTS, built from verified
+- **Toolchain image** ✅: `pspdev/pspdev` plus curl 8.23 and Mbed TLS 4.1 LTS, built from verified
   archives (`docker/toolchain.Dockerfile`); TLS entropy routed only through Skiff's hook, checked by
   the TLS probe in CI.
 - **Entropy** ✅: the KIRK hardware generator through ARK's `sctrlKernelRand()`, behind

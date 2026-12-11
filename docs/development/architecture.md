@@ -1012,7 +1012,7 @@ from pspdev's packages is explained in [TLS on the PSP](tls.md).
 
 pspdev's packages are too old to ship: curl 7.64.1 (2019) and mbedtls 2.28, out of support since
 the end of 2024 and TLS 1.2 only. Skiff's toolchain image (`docker/toolchain.Dockerfile`, see
-[Toolchain](toolchain.md#the-skiff-toolchain-image)) removes them and builds curl 8.22 and
+[Toolchain](toolchain.md#the-skiff-toolchain-image)) removes them and builds curl 8.23 and
 Mbed TLS 4.1 LTS (TLS 1.3, supported until March 2029) from checksum-pinned archives. Mbed TLS 3.6
 LTS was the original plan, but its support ends in March 2027, before Skiff's first networking
 release would have had a meaningful life. The image is built from source in every build rather

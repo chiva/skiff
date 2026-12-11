@@ -37,8 +37,8 @@ changes, not pulled from a registry. Why it replaces pspdev's TLS packages: [TLS
 
 | Library | Version | Why |
 |---|---|---|
-| Mbed TLS | 4.1.1 (LTS, supported until March 2029) | TLS 1.3; 3.6 LTS ends March 2027 |
-| curl | 8.22.0 | HTTP/HTTPS only, IPv4, no optional dependencies |
+| Mbed TLS | 4.1.2 (LTS, supported until March 2029) | TLS 1.3; 3.6 LTS ends March 2027 |
+| curl | 8.23.0 | HTTP/HTTPS only, IPv4, no optional dependencies |
 
 pspdev's `curl`, `mbedtls` and `libzip` (the only other package depending on pspdev's mbedtls) are
 removed first so no 2.28 header or archive can be picked up. Neither library needs a PSP patch.

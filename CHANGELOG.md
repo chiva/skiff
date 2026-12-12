@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.1](https://github.com/chiva/skiff/compare/v0.7.0...v0.7.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **probe:** take malloc's alignment from newlib when it defines one ([#137](https://github.com/chiva/skiff/issues/137)) ([dbcc263](https://github.com/chiva/skiff/commit/dbcc2636bc1ec9d36f4cc7784a495c834255f80b))
+
 ## [0.7.0](https://github.com/chiva/skiff/compare/v0.6.0...v0.7.0) (2026-10-14)
 
 

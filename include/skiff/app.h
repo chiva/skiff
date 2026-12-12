@@ -320,6 +320,10 @@ typedef struct skiff_app_env {
      * download worker rejoins on its own); 0 otherwise, or while the network is busy (a join under
      * way). Never joins, never waits. */
     int (*net_online)(void *ctx);
+    /* A request failed with a network error: the connection is not to be trusted, though the
+     * access point may still read as joined (a router that dropped an idle PSP). Until a join
+     * succeeds, net_online() reads 0 and net_start() drops it and joins again from scratch. */
+    void (*net_failed)(void *ctx);
     /* After the network picker connected: the connection it joined, for config.ini. */
     skiff_err (*net_profile)(void *ctx, int *profile);
     /* The name the player gave a Network Settings connection, shown while joining it. */

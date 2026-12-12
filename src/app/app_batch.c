@@ -119,7 +119,7 @@ app_batch_outcome app_batch_take(skiff_app *app, app_batch *batch,
      * list has no download_formats, and a RomM that will not convert it fails its job (221). */
     const int installable =
         rom->has_file && rom->file.size > 0 && rom->file.size <= SKIFF_STORAGE_MAX_FILE_BYTES &&
-        (support == SKIFF_INSTALL_SUPPORTED ||
+        (support == SKIFF_INSTALL_SUPPORTED || support == SKIFF_INSTALL_NEEDS_UNPACKING ||
          (support == SKIFF_INSTALL_NEEDS_CONVERSION && app->server.conversion_enabled));
     if (!installable) {
         batch->refused++;
@@ -149,10 +149,11 @@ app_batch_outcome app_batch_take(skiff_app *app, app_batch *batch,
         return OUTCOME_OVER_RECORDS;
     }
     /* A CHD comes as a CSO, whose size only its download tells: reckoned (the first format the
-     * installer asks for, as the queue run plans it). */
-    batch->game_bytes[batch->count] = skiff_install_expected_bytes(
+     * installer asks for, as the queue run plans it); so is a zipped game, beside its zip. */
+    batch->game_bytes[batch->count] = skiff_install_needed_bytes(
         rom->file.size,
-        skiff_install_format_for(installer, rom->file.file_name, SKIFF_INSTALL_ANY_FORMAT));
+        skiff_install_format_for(installer, rom->file.file_name, SKIFF_INSTALL_ANY_FORMAT),
+        skiff_install_unpacks(installer, rom->file.file_name));
     batch->games[batch->count++] = *rom;
     return OUTCOME_TAKEN;
 }
@@ -348,6 +349,34 @@ static int promised(void *ctx, const char *logical_path) {
     return 0;
 }
 
+/* The folder of every platform the batch's games go to (a game sent from RomM may be of any),
+ * made once each. */
+static skiff_err make_target_dirs(skiff_app *app, const app_batch *batch) {
+    const skiff_installer *made[APP_PLATFORM_COUNT] = {NULL};
+    size_t made_count = 0;
+    for (size_t i = 0; i < batch->count; i++) {
+        const skiff_installer *installer = app_installer_for(app, batch->games[i].platform_id);
+        size_t seen = 0;
+        while (seen < made_count && made[seen] != installer) {
+            seen++;
+        }
+        if (installer == NULL || seen < made_count || made_count == APP_PLATFORM_COUNT) {
+            continue;
+        }
+        char folder[SKIFF_STORAGE_PATH_MAX];
+        skiff_err err =
+            skiff_storage_resolve(&app->config.roots, installer->target_dir, folder, sizeof folder);
+        if (err == SKIFF_OK) {
+            err = skiff_storage_mkdirs(app->config.storage, folder);
+        }
+        if (err != SKIFF_OK) {
+            return err;
+        }
+        made[made_count++] = installer;
+    }
+    return SKIFF_OK;
+}
+
 skiff_err app_batch_queue_run(skiff_app *app, app_batch *batch) {
     /* The queue first: a job that finishes after this is listed as unfinished (its target stays
      * promised), and its record is in the snapshot below. */
@@ -356,12 +385,7 @@ skiff_err app_batch_queue_run(skiff_app *app, app_batch *batch) {
     batch->added = 0;
     batch->plan_failures = 0;
     batch->plan_error = SKIFF_OK;
-    char games[SKIFF_STORAGE_PATH_MAX];
-    skiff_err err =
-        skiff_storage_resolve(&app->config.roots, SKIFF_STORAGE_ROOT_GAMES, games, sizeof games);
-    if (err == SKIFF_OK) {
-        err = skiff_storage_mkdirs(app->config.storage, games);
-    }
+    skiff_err err = make_target_dirs(app, batch);
     /* Planned against a copy: planning checks the Memory Stick for every game, and the screen's
      * thread takes the manifest lock to draw the library. */
     skiff_install_manifest *snapshot = NULL;
@@ -379,7 +403,7 @@ skiff_err app_batch_queue_run(skiff_app *app, app_batch *batch) {
     for (size_t i = 0; i < batch->count; i++) {
         const skiff_romm_rom_summary *rom = &batch->games[i];
         skiff_install_plan *plan = &batch->plans[i];
-        /* The game's own platform's installer (a game sent from RomM may be of either), and the
+        /* The game's own platform's installer (a game sent from RomM may be of any), and the
          * first format it asks for: only the heartbeat said RomM converts. */
         const skiff_installer *installer = app_installer_for(app, rom->platform_id);
         const skiff_romm_format format =
@@ -387,11 +411,17 @@ skiff_err app_batch_queue_run(skiff_app *app, app_batch *batch) {
         const skiff_err planned =
             skiff_install_plan_download(installer, rom, &rom->file, format, &app->config.roots,
                                         snapshot, app->config.storage, promised, &promise, plan);
-        batch->planned[i] = planned == SKIFF_OK;
-        batch->plan_errors[i] = planned;
+        const skiff_err listed =
+            planned == SKIFF_OK
+                ? skiff_install_unpack_extensions(installer, rom->file.file_name,
+                                                  batch->unpack_extensions[i],
+                                                  sizeof batch->unpack_extensions[i])
+                : planned;
+        batch->planned[i] = listed == SKIFF_OK;
+        batch->plan_errors[i] = listed;
         if (!batch->planned[i]) {
             if (batch->plan_failures++ == 0) {
-                batch->plan_error = planned;
+                batch->plan_error = listed;
             }
             continue;
         }
@@ -409,6 +439,7 @@ skiff_err app_batch_queue_run(skiff_app *app, app_batch *batch) {
             .replace_target = plan->replaces_own,
             .own_folder = installer->folder_file_name != NULL,
             .replace_size = plan->own_size,
+            .unpack_extensions = batch->unpack_extensions[i],
         };
     }
     skiff_install_manifest_destroy(snapshot);

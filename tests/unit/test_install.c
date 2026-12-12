@@ -10,6 +10,7 @@
 
 #include "skiff/download.h"
 #include "skiff/install.h"
+#include "skiff/unpack.h"
 
 #include "fake_storage.h"
 #include "storage_posix.h"
@@ -166,7 +167,7 @@ static void test_the_psp_installer_is_found_by_slug(void) {
     TEST_ASSERT_EQUAL_PTR(psp, skiff_install_find_installer("PSP"));
     TEST_ASSERT_EQUAL_STRING(SKIFF_STORAGE_ROOT_GAMES, psp->target_dir);
     TEST_ASSERT_NULL(psp->post_install);
-    TEST_ASSERT_NULL(skiff_install_find_installer("nes"));
+    TEST_ASSERT_NULL(skiff_install_find_installer("ps2"));
     TEST_ASSERT_NULL(skiff_install_find_installer(NULL));
 }
 
@@ -744,6 +745,168 @@ static void test_a_ps1_record_survives_the_manifest_and_reconcile(void) {
     TEST_ASSERT_EQUAL_size_t(1, forgotten);
 }
 
+/* ---- Systems the PSP plays through emulators ---- */
+
+#define NES_ROM "Game (USA).nes"
+#define NES_TARGET "roms:/nes/Game (USA).nes"
+
+/* RomM stores an NES game as a .nes file. */
+static void an_nes_cartridge(void) {
+    installer = skiff_install_find_installer("nes");
+    TEST_ASSERT_NOT_NULL(installer);
+    snprintf(rom.fs_name, sizeof rom.fs_name, NES_ROM);
+    snprintf(file.file_name, sizeof file.file_name, NES_ROM);
+    format = SKIFF_ROMM_FORMAT_STORED;
+}
+
+static void test_each_emulated_system_takes_its_cartridges_into_its_own_folder(void) {
+    static const struct {
+        const char *slug;
+        const char *folder;
+        const char *file_name;
+    } SYSTEMS[] = {
+        {"nes", "roms:/nes", "Game.NES"},   {"snes", "roms:/snes", "Game.sfc"},
+        {"snes", "roms:/snes", "Game.smc"}, {"gb", "roms:/gb", "Game.gb"},
+        {"gbc", "roms:/gbc", "Game.gbc"},   {"gba", "roms:/gba", "Game.gba"},
+
+    };
+    for (size_t i = 0; i < sizeof SYSTEMS / sizeof SYSTEMS[0]; i++) {
+        const skiff_installer *system = skiff_install_find_installer(SYSTEMS[i].slug);
+        TEST_PRINTF("%s: %s into %s", SYSTEMS[i].slug, SYSTEMS[i].file_name, SYSTEMS[i].folder);
+        TEST_ASSERT_NOT_NULL(system);
+        TEST_ASSERT_EQUAL_STRING(SYSTEMS[i].folder, system->target_dir);
+        TEST_ASSERT_NULL(system->folder_file_name);
+        snprintf(file.file_name, sizeof file.file_name, "%s", SYSTEMS[i].file_name);
+        TEST_ASSERT_EQUAL_INT(SKIFF_INSTALL_SUPPORTED, skiff_install_check(system, &rom, &file));
+        TEST_ASSERT_EQUAL_INT(
+            SKIFF_ROMM_FORMAT_STORED,
+            skiff_install_format_for(system, file.file_name, SKIFF_INSTALL_ANY_FORMAT));
+    }
+    TEST_PRINTF("a .zip is unpacked (its largest file is the game RomM hashed); another system's "
+                "cartridge, another archive, a disc image: none of them");
+    an_nes_cartridge();
+    snprintf(file.file_name, sizeof file.file_name, "Game.ZIP");
+    TEST_ASSERT_EQUAL_INT(SKIFF_INSTALL_NEEDS_UNPACKING,
+                          skiff_install_check(installer, &rom, &file));
+    TEST_ASSERT_EQUAL_INT(
+        SKIFF_ROMM_FORMAT_STORED,
+        skiff_install_format_for(installer, file.file_name, SKIFF_INSTALL_ANY_FORMAT));
+    snprintf(file.file_name, sizeof file.file_name, "Game.sfc");
+    TEST_ASSERT_EQUAL_INT(SKIFF_INSTALL_UNKNOWN_EXTENSION,
+                          skiff_install_check(installer, &rom, &file));
+    snprintf(file.file_name, sizeof file.file_name, "Game.7z");
+    TEST_ASSERT_EQUAL_INT(SKIFF_INSTALL_UNKNOWN_EXTENSION,
+                          skiff_install_check(installer, &rom, &file));
+    snprintf(file.file_name, sizeof file.file_name, "Game.chd");
+    TEST_ASSERT_EQUAL_INT(SKIFF_INSTALL_UNKNOWN_EXTENSION,
+                          skiff_install_check(installer, &rom, &file));
+    TEST_PRINTF("a folder of several files is not a cartridge");
+    snprintf(file.file_name, sizeof file.file_name, NES_ROM);
+    rom.multiple_files = 1;
+    TEST_ASSERT_EQUAL_INT(SKIFF_INSTALL_MULTIPLE_FILES,
+                          skiff_install_check(installer, &rom, &file));
+}
+
+static void test_the_installer_table_is_walked_psp_first_to_its_end(void) {
+    TEST_ASSERT_EQUAL_PTR(psp, skiff_install_installer_at(0));
+    TEST_ASSERT_EQUAL_PTR(ps1, skiff_install_installer_at(1));
+    size_t count = 0;
+    while (skiff_install_installer_at(count) != NULL) {
+        TEST_PRINTF("installer %zu: %s into %s", count,
+                    skiff_install_installer_at(count)->romm_platform_slug,
+                    skiff_install_installer_at(count)->target_dir);
+        count++;
+    }
+    TEST_ASSERT_EQUAL_size_t(7, count);
+    TEST_ASSERT_NULL(skiff_install_installer_at((size_t)-1));
+}
+
+static void test_an_nes_game_goes_to_its_safe_name_in_its_systems_folder(void) {
+    an_nes_cartridge();
+    assert_planned(NES_TARGET, 0, 0);
+    TEST_PRINTF("a cartridge copied there by hand is never replaced");
+    put_file(NES_TARGET);
+    assert_planned("roms:/nes/Game (USA) [12].nes", 1, 0);
+}
+
+static void test_a_zipped_cartridge_is_named_for_the_game_it_unpacks_to(void) {
+    an_nes_cartridge();
+    snprintf(rom.fs_name, sizeof rom.fs_name, "Game (USA).zip");
+    snprintf(file.file_name, sizeof file.file_name, "Game (USA).zip");
+    TEST_PRINTF("the zip's name with the system's extension, where any emulator opens it");
+    assert_planned(NES_TARGET, 0, 0);
+    TEST_PRINTF("a game copied there by hand is never replaced, nor one being unpacked");
+    put_file(NES_TARGET SKIFF_UNPACK_SUFFIX);
+    assert_planned("roms:/nes/Game (USA) [12].nes", 1, 0);
+    TEST_PRINTF("the same zip as a CSO for the PSP: not something RomM converts");
+    skiff_install_plan converted;
+    TEST_ASSERT_EQUAL_INT(SKIFF_ERR_INVALID_ARG,
+                          skiff_install_plan_download(installer, &rom, &file, SKIFF_ROMM_FORMAT_CSO,
+                                                      &roots, manifest, &storage.base, NULL, NULL,
+                                                      &converted));
+}
+
+static void test_a_job_knows_what_its_unpacked_game_may_be_called(void) {
+    char list[32];
+    const skiff_installer *snes = skiff_install_find_installer("snes");
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK,
+                          skiff_install_unpack_extensions(snes, "Game.zip", list, sizeof list));
+    TEST_PRINTF("SNES: '%s'", list);
+    TEST_ASSERT_EQUAL_STRING(".sfc .smc", list);
+    TEST_ASSERT_TRUE(skiff_install_unpacks(snes, "Game.zip"));
+    TEST_PRINTF("a cartridge as stored, and a PSP game, unpack nothing");
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK,
+                          skiff_install_unpack_extensions(snes, "Game.sfc", list, sizeof list));
+    TEST_ASSERT_EQUAL_STRING("", list);
+    const skiff_installer *psp_installer = skiff_install_find_installer("psp");
+    TEST_ASSERT_FALSE(skiff_install_unpacks(psp_installer, "Game.zip"));
+    TEST_ASSERT_EQUAL_INT(
+        SKIFF_OK, skiff_install_unpack_extensions(psp_installer, "Game.zip", list, sizeof list));
+    TEST_ASSERT_EQUAL_STRING("", list);
+    TEST_PRINTF("a list that does not fit is refused whole");
+    TEST_ASSERT_EQUAL_INT(SKIFF_ERR_BUFFER_TOO_SMALL,
+                          skiff_install_unpack_extensions(snes, "Game.zip", list, 6));
+    TEST_ASSERT_EQUAL_STRING("", list);
+    TEST_ASSERT_EQUAL_INT(SKIFF_ERR_INVALID_ARG,
+                          skiff_install_unpack_extensions(NULL, "Game.zip", list, sizeof list));
+    TEST_ASSERT_FALSE(skiff_install_unpacks(NULL, "Game.zip"));
+}
+
+static void test_a_zipped_game_is_reckoned_beside_its_zip(void) {
+    TEST_PRINTF(
+        "a 1 MB zip: %llu bytes reckoned while it unpacks",
+        (unsigned long long)skiff_install_needed_bytes(1000000, SKIFF_ROMM_FORMAT_STORED, 1));
+    TEST_ASSERT_EQUAL_UINT64(1000000ULL * SKIFF_INSTALL_UNPACKED_PERCENT / 100U,
+                             skiff_install_needed_bytes(1000000, SKIFF_ROMM_FORMAT_STORED, 1));
+    TEST_ASSERT_EQUAL_UINT64(1000000,
+                             skiff_install_needed_bytes(1000000, SKIFF_ROMM_FORMAT_STORED, 0));
+    TEST_ASSERT_EQUAL_UINT64(skiff_install_expected_bytes(1000000, SKIFF_ROMM_FORMAT_CSO),
+                             skiff_install_needed_bytes(1000000, SKIFF_ROMM_FORMAT_CSO, 0));
+    TEST_PRINTF("never more than FAT32 holds");
+    TEST_ASSERT_EQUAL_UINT64(
+        SKIFF_STORAGE_MAX_FILE_BYTES,
+        skiff_install_needed_bytes(SKIFF_STORAGE_MAX_FILE_BYTES, SKIFF_ROMM_FORMAT_STORED, 1));
+}
+
+static void test_an_nes_record_survives_the_manifest_and_reconcile(void) {
+    skiff_install_record record = record_of(ROM_ID, NES_ROM, NES_TARGET);
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_install_manifest_record(manifest, &record));
+    put_file(NES_TARGET);
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK,
+                          skiff_install_manifest_save(manifest, &storage.base, manifest_path));
+    TEST_ASSERT_EQUAL_INT(SKIFF_INSTALL_LOADED, load());
+    const skiff_install_record *read = skiff_install_manifest_find(manifest, ROM_ID, NES_ROM);
+    TEST_ASSERT_NOT_NULL(read);
+    TEST_ASSERT_EQUAL_STRING(NES_TARGET, read->path);
+    size_t forgotten = 9;
+    TEST_ASSERT_EQUAL_INT(
+        SKIFF_OK, skiff_install_manifest_reconcile(manifest, &storage.base, &roots, &forgotten));
+    TEST_ASSERT_EQUAL_size_t(0, forgotten);
+    TEST_PRINTF("Skiff's own copy keeps its place when RomM's file is downloaded again");
+    an_nes_cartridge();
+    assert_planned(NES_TARGET, 0, 1);
+}
+
 /* ---- Library status ---- */
 
 static void test_the_library_shows_installed_and_changed_games(void) {
@@ -1248,6 +1411,13 @@ int main(void) {
     RUN_TEST(test_a_record_never_sends_a_ps1_game_outside_a_game_folder);
     RUN_TEST(test_a_ps1_file_without_a_name_before_its_extension_is_refused);
     RUN_TEST(test_a_ps1_record_survives_the_manifest_and_reconcile);
+    RUN_TEST(test_each_emulated_system_takes_its_cartridges_into_its_own_folder);
+    RUN_TEST(test_the_installer_table_is_walked_psp_first_to_its_end);
+    RUN_TEST(test_an_nes_game_goes_to_its_safe_name_in_its_systems_folder);
+    RUN_TEST(test_a_zipped_cartridge_is_named_for_the_game_it_unpacks_to);
+    RUN_TEST(test_a_job_knows_what_its_unpacked_game_may_be_called);
+    RUN_TEST(test_a_zipped_game_is_reckoned_beside_its_zip);
+    RUN_TEST(test_an_nes_record_survives_the_manifest_and_reconcile);
     RUN_TEST(test_a_manifest_too_large_or_too_dense_is_damaged);
     RUN_TEST(test_the_manifest_holds_at_most_its_cap);
     RUN_TEST(test_a_full_manifest_of_the_longest_names_still_saves);

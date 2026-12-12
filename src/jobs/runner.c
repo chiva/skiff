@@ -2,6 +2,7 @@
 #include <string.h>
 
 #include "skiff/disc_image.h"
+#include "skiff/unpack.h"
 
 #include "jobs_internal.h"
 
@@ -18,6 +19,10 @@ typedef struct run {
     uint32_t job_id;
     /* The format the job asks RomM for (skiff_job.format), for the check of the finished file. */
     skiff_romm_format format;
+    /* The job, for unpacking its archive (skiff_job.unpack_extensions), and the game that came out
+     * of it. */
+    const skiff_job *job;
+    skiff_unpack_result unpacked;
     /* The suspend count when the attempt started: a different one means the PSP slept. */
     uint32_t suspends_seen;
     int suspended;
@@ -160,6 +165,49 @@ static skiff_err check_converted(void *ctx, skiff_storage *storage, const char *
     return skiff_disc_image_check(storage, part_path, size, r->format);
 }
 
+static int unpack_should_stop(void *ctx) { return asked_to_stop(ctx) != SKIFF_OK; }
+
+/* The finished archive at part_path: its game is unpacked beside it, checked against RomM's CRC-32
+ * (skiff/unpack.h), and takes the .part file's place, so the download puts the game at the target.
+ * The archive is gone once the game is in its place. */
+static skiff_err check_unpacked(void *ctx, skiff_storage *storage, const char *part_path,
+                                uint64_t size) {
+    run *r = ctx;
+    const skiff_job *job = r->job;
+    char list[SKIFF_JOBS_EXTENSIONS_MAX];
+    const char *extensions[SKIFF_JOBS_EXTENSION_COUNT_MAX + 1];
+    char unpacking[SKIFF_DOWNLOAD_PATH_MAX];
+    if (jobs_split_extensions(job->unpack_extensions, list, sizeof list, extensions) == 0 ||
+        snprintf(unpacking, sizeof unpacking, "%s%s", job->target, SKIFF_UNPACK_SUFFIX) >=
+            (int)sizeof unpacking) {
+        return SKIFF_ERR_INVALID_ARG;
+    }
+    stay_awake(r);
+    push_recovery(r, SKIFF_JOBS_UNPACKING, 0);
+    const int64_t started = r->env->now_ms(r->env->ctx);
+    skiff_err err =
+        skiff_unpack_largest(storage, part_path, size, extensions, job->has_crc32, job->crc32,
+                             unpacking, unpack_should_stop, r, &r->unpacked);
+    /* A cancel that came as the last buffer was written still keeps the game out, and the copy
+     * it would replace in place. */
+    if (err == SKIFF_OK && asked_to_stop(r) != SKIFF_OK) {
+        (void)skiff_storage_remove(storage, unpacking);
+        err = SKIFF_ERR_CANCELLED;
+    }
+    if (err == SKIFF_OK) {
+        err = skiff_storage_remove(storage, part_path);
+    }
+    if (err == SKIFF_OK) {
+        err = skiff_storage_rename(storage, unpacking, part_path);
+    }
+    skiff_log_write(r->jobs->log, err == SKIFF_OK ? SKIFF_LOG_INFO : SKIFF_LOG_ERROR, JOBS_LOG_TAG,
+                    "job %u: unpacked %llu bytes from a %llu-byte archive in %lld ms: %s (%d)",
+                    (unsigned)r->job_id, (unsigned long long)r->unpacked.size,
+                    (unsigned long long)size, (long long)(r->env->now_ms(r->env->ctx) - started),
+                    skiff_err_name(err), (int)err);
+    return err;
+}
+
 /* Waits for the Wi-Fi switch, however long it takes. */
 static skiff_err wait_for_switch(run *r) {
     if (r->env->switch_on(r->env->ctx)) {
@@ -247,6 +295,7 @@ static skiff_err attempt(run *r, skiff_transport *transport, const skiff_job *jo
     skiff_http_header authorization;
     const size_t header_count = skiff_romm_auth_header(r->env->romm, &authorization);
     const int converted = job->format != SKIFF_ROMM_FORMAT_STORED;
+    const int unpacks = job->unpack_extensions[0] != '\0';
     const skiff_download_spec spec = {
         .url = url,
         .headers = header_count > 0 ? &authorization : NULL,
@@ -255,11 +304,17 @@ static skiff_err attempt(run *r, skiff_transport *transport, const skiff_job *jo
         .replace_target = job->replace_target,
         .replace_size = job->replace_size,
         /* A converted file's size and CRC-32 are not RomM's file's: the response gives the size,
-         * and the finished file's structure is checked instead. */
-        .expected_size = converted ? 0 : job->size,
-        .has_expected_crc32 = !converted && job->has_crc32,
-        .expected_crc32 = converted ? 0 : job->crc32,
-        .check = converted ? check_converted : NULL,
+         * and the finished file's structure is checked instead. An archive's CRC-32 is the game's
+         * inside it, which the unpacked game is checked against; its size is only the packing's,
+         * which a ROM manager repacking the zip after RomM's scan changes (seen on hardware: a
+         * SNES zip 3,933 bytes smaller than RomM listed, the same game inside), so the response
+         * gives that too. */
+        .expected_size = converted || unpacks ? 0 : job->size,
+        .has_expected_crc32 = !converted && !unpacks && job->has_crc32,
+        .expected_crc32 = converted || unpacks ? 0 : job->crc32,
+        .check = converted ? check_converted
+                 : unpacks ? check_unpacked
+                           : NULL,
         .check_ctx = r,
         .should_stop = should_stop,
         .stop_ctx = r,
@@ -392,6 +447,7 @@ skiff_err skiff_jobs_run_one(skiff_jobs *jobs, const skiff_jobs_env *env, int *r
     r.env = env;
     r.job_id = job.id;
     r.format = job.format;
+    r.job = &job;
     r.last_awake_ms = env->now_ms(env->ctx);
     skiff_log_write(jobs->log, SKIFF_LOG_INFO, JOBS_LOG_TAG, "job %u: start, %llu bytes",
                     (unsigned)job.id, (unsigned long long)job.size);
@@ -423,6 +479,10 @@ skiff_err skiff_jobs_run_one(skiff_jobs *jobs, const skiff_jobs_env *env, int *r
             }
             installed.size = result.size;
             installed.crc32 = result.crc32;
+            if (job.unpack_extensions[0] != '\0') {
+                installed.size = r.unpacked.size;
+                installed.crc32 = r.unpacked.crc32;
+            }
             state = SKIFF_JOB_DONE;
             break;
         }

@@ -142,8 +142,21 @@ PS1 saves are not planned for this phase. The format and the hardware tests behi
 
 ## Phase 6: More systems
 
-Installers for emulated systems through PSP emulators, driven by
-[platform requests](https://github.com/chiva/skiff/issues?q=label%3Aplatform).
+In progress. Systems the PSP plays through homebrew emulators go into `ROMS/<RomM slug>` on the
+Memory Stick, whatever the emulator: Skiff places files and never detects, installs or launches
+emulators, nor handles BIOS files. See [Adding a platform](adding-a-platform.md).
+
+Built: the platforms the app lists come from one table, the d-pad steps through every platform RomM
+has, and NES, SNES, Game Boy, Game Boy Color and Game Boy Advance games (one file, as stored or in
+a `.zip` Skiff unpacks on the PSP, checked against RomM's CRC-32 of its largest file) install from
+the library, Download all and RomM's web UI, with the [guide](../guide/08-retro-games.md). Hardware
+run R1 (2026-12-10) played every system from `ROMS/` and picked the guide's emulators
+([findings](hardware-findings.md#emulated-systems-r1)); GBA plays only slowly from there (no
+emulator both fast and able to reach `ROMS/`), and the 512 installed games Skiff tracks stay.
+Later, driven by
+[platform requests](https://github.com/chiva/skiff/issues?q=label%3Aplatform): more systems,
+RetroArch playlists over the same folders once RetroArch is measured on a PSP-1000, and systems on
+discs (several files, as PS1's cue sheets). Saves of emulated games are not planned.
 
 ## Also planned
 

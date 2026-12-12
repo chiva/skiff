@@ -84,10 +84,16 @@ void jobs_set_progress(skiff_jobs *jobs, const skiff_jobs_event *event);
 /* Commit lock held, state lock not: sets the job's state, error and attempts, saves the queue and,
  * as mode says, publishes the change and tells the UI. Returns the save's result, or
  * SKIFF_ERR_STORAGE_NOT_FOUND when no job has id. */
-/* Deletes a cancelled download's partial files (skiff_download_discard()), and then the folder
- * target is in when it is the job's own and empty (skiff_job.own_folder); a folder that stays is
- * no error. */
+/* Deletes a cancelled download's partial files (skiff_download_discard()) and a game it was
+ * unpacking ("<target>" SKIFF_UNPACK_SUFFIX), and then the folder target is in when it is the job's
+ * own and empty (skiff_job.own_folder); a folder that stays is no error. */
 skiff_err jobs_discard_download(skiff_jobs *jobs, const char *target, int own_folder);
+
+/* Splits list (skiff_job.unpack_extensions) into a copy that fits copy_size and pointers to its
+ * extensions in out (room for SKIFF_JOBS_EXTENSION_COUNT_MAX and a NULL after them): how many there
+ * are, or 0 for a list that is empty, too long, holds more than SKIFF_JOBS_EXTENSION_COUNT_MAX, or
+ * an entry that is not a dot and printable characters. */
+size_t jobs_split_extensions(const char *list, char *copy, size_t copy_size, const char **out);
 
 skiff_err jobs_commit_state(skiff_jobs *jobs, uint32_t id, skiff_job_state state, skiff_err error,
                             uint32_t attempts, jobs_commit_mode mode);

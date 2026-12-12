@@ -59,6 +59,12 @@
 #define SKIFF_JOBS_TITLE_MAX SKIFF_ROMM_NAME_MAX
 #define SKIFF_JOBS_FILE_NAME_MAX SKIFF_ROMM_FILE_NAME_MAX
 #define SKIFF_JOBS_TARGET_MAX SKIFF_DOWNLOAD_PATH_MAX
+/* Room for the extensions a game unpacked from an archive may have (".sfc .smc"), terminated. */
+#define SKIFF_JOBS_EXTENSIONS_MAX 32
+/* How many extensions that list may hold. */
+#define SKIFF_JOBS_EXTENSION_COUNT_MAX 8
+/* What separates them. */
+#define SKIFF_JOBS_EXTENSION_SEPARATOR ' '
 
 /* The retry policy (see above). */
 #define SKIFF_JOBS_IDLE_ATTEMPTS_MAX 6
@@ -118,6 +124,14 @@ typedef struct skiff_job {
      * for the download, so a cancel removes it again with the partial files, unless something else
      * is in it by then. 0 for a file in a folder games share. */
     int own_folder;
+    /* The file is an archive (a cartridge's .zip): it is downloaded whole, as stored, and the game
+     * is unpacked from it into target (skiff/unpack.h) before the job is done. These are the
+     * extensions the game may have, dot included and separated by SKIFF_JOBS_EXTENSION_SEPARATOR
+     * (".sfc .smc"); size and crc32 stay those of RomM's file, crc32 being the game's (RomM's
+     * CRC-32 of a zip is its largest file's). The archive's size comes from the response, as a
+     * converted file's does: a zip repacked since RomM's scan holds the same game. Empty for a file
+     * installed as it arrives; only ever with SKIFF_ROMM_FORMAT_STORED. */
+    char unpack_extensions[SKIFF_JOBS_EXTENSIONS_MAX];
 } skiff_job;
 
 /* What skiff_jobs_add() and skiff_jobs_add_many() take: a job before it has an id and a state. */
@@ -138,12 +152,15 @@ typedef struct skiff_job_request {
     uint64_t replace_size;
     /* See skiff_job.own_folder. */
     int own_folder;
+    /* See skiff_job.unpack_extensions; NULL or empty for none. */
+    const char *unpack_extensions;
 } skiff_job_request;
 
 typedef void (*skiff_jobs_lock_fn)(void *ctx);
 
 /* The file a finished job put at its target, as it arrived: RomM's file, or for a job with a format
- * the file RomM converted, whose size and CRC-32 are not those of RomM's file (the job's). */
+ * the file RomM converted, or for one with unpack_extensions the game unpacked from RomM's archive,
+ * whose size and CRC-32 are not those of RomM's file (the job's). */
 typedef struct skiff_jobs_installed {
     uint64_t size;
     uint32_t crc32;
@@ -201,6 +218,9 @@ typedef enum skiff_jobs_recovery {
     SKIFF_JOBS_RETRYING,
     /* RomM is converting the file; the runner asks again in retry_in_ms. */
     SKIFF_JOBS_CONVERTING,
+    /* The whole archive is in: the game is being unpacked from it (skiff/unpack.h), which takes a
+     * moment with the bar full. */
+    SKIFF_JOBS_UNPACKING,
 } skiff_jobs_recovery;
 
 typedef struct skiff_jobs_event {

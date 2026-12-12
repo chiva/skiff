@@ -295,7 +295,13 @@ dialogs and the network, and reaches it through `skiff_app_env`.
   yet: S1.7 saw 302, then 402 from a CA file curl could not read), and a save transfer the player
   started runs once more after the join, once the access point has given an address again (after a
   suspend it can still read as joined: a connection joined before the last suspend is never taken
-  as standing). A restore whose settle failed right after the wake (the Memory Stick not back yet)
+  as standing). A router can also drop an idle PSP with no suspend, the access point still reading
+  as joined (hardware run of December 2026: about 3 minutes idle): a request that fails with a
+  network error tells the platform (`env.net_failed`), whose next join drops the connection and
+  joins afresh, and the network picker drops it before it opens (it refused with `0x80110405`
+  over the stale one). A library page, a game's details or the collections lost that way are
+  asked again once after joining afresh (`app_rejoin_and_retry()`), before any error is shown;
+  the next one that succeeds allows it again. A restore whose settle failed right after the wake (the Memory Stick not back yet)
   is settled again, `APP_SAVES_SETTLE_ATTEMPTS` times `APP_SAVES_SETTLE_RETRY_MS` apart, before any
   other save call; only then does save sync stop, with Retry on the Saves screen. Quitting
   stops the worker (5 s); only when it stopped are the app, the network (after a disconnect that
@@ -500,7 +506,10 @@ ordered by name: an unidentified ROM is about 2.6 KB of JSON and one with metada
 that, so a page stays well under the cap (cJSON's tree and its strings stay within the budget above)
 and fills a screen in one request. They also turn off `with_char_index`, `with_filter_values` and
 `with_rom_id_index`: RomM includes those by default, and they grow with the whole library, not the
-page. A page that is not the one asked for (another offset, more ROMs than the limit or than the
+page. They turn off `with_provider_metadata` too (RomM 5.5+, ignored before): each ROM's raw
+metadata from every provider, which Skiff never reads. RetroAchievements' achievement lists alone
+made a page of 25 PS1 or NES games 650 to 815 KB on RomM 5.5.2, against about 100 KB without
+(December 2026). A page that is not the one asked for (another offset, more ROMs than the limit or than the
 total leaves, a ROM of another platform) is refused, as are a ROM's details returned under another
 id or listing a file of another ROM. List items carry the ROM's name, file name, size and CRC-32;
 `files[]` comes with `GET /api/roms/{id}`, and with a list only when it asks `with_files` (about 0.5
@@ -849,19 +858,41 @@ typedef struct skiff_installer {
     const char *const *convert_extensions;      /* {".chd", NULL}: RomM converts them */
     const skiff_romm_format *convert_formats;   /* CSO, ZSO, ISO, then STORED: by preference */
     const char *const *sheet_extensions;        /* NULL, or {".cue", NULL}: stands for several files */
+    const char *const *archive_extensions;      /* NULL, or {".zip", NULL}: unpacked on arrival */
     const char *target_dir;             /* "games:", which is <device>/ISO */
     const char *folder_file_name;       /* NULL, or "EBOOT.PBP": a folder per game */
     skiff_err (*post_install)(const char *installed_path); /* optional */
 } skiff_installer;
 ```
 
-Two installers are registered (`src/install/install.c`). PSP: `psp` → `.iso`, `.cso`, `.zso` (any
-case) → `games:`, which is `<device>/ISO`. PS1: `psx` → `.pbp` as stored, or `.chd` converted by
+Seven installers are registered (`src/install/install.c`). PSP: `psp` → `.iso`, `.cso`, `.zso` (any
+case) → `games:`, which is `<device>/ISO`. Emulated systems: `nes`, `snes`, `gb`, `gbc` and `gba`,
+each a cartridge's one file (its own extensions) as stored → `roms:/<slug>`, which is
+`<device>/ROMS/<slug>`, where the player points the emulator of their choice; the CRC-32 RomM lists
+checks the download as for any stored file. A cartridge in a `.zip` (`archive_extensions`) is
+downloaded whole and unpacked into the same folder under the zip's name with the system's first
+extension: RomM 5.4+ takes a single zip's CRC-32 from its largest file (`hash_largest_member()`), so
+that file is the game, and the check moves from the download to the unpacked game
+(`skiff/unpack.h`, the download's `check` hook, `skiff_job.unpack_extensions`). The unpacker reads
+the end record and central directory first and refuses the zip whole at the first problem (several
+disks, ZIP64, encryption, a method other than stored or deflate, headers that disagree or overlap,
+more than 64 entries, a largest file of another kind or over 64 MiB, error 224), then streams the
+game through two 256 KB buffers into `<target>.unpack`, checks its CRC-32 against the zip's and
+RomM's, and swaps it in for the `.part` file, which the download then renames as usual. A cancel or
+a quit is asked about before every buffer and once more before the swap, so a cancelled update
+never replaces Skiff's own copy (the zip's progress goes with it). A game left half unpacked by a
+power cut is removed before the space check, its room counting as free. Space for the game is
+checked before it is written; the manifest records the zip as the source and the game
+as what is on the Memory Stick, as for a converted file. PS1: `psx` → `.pbp` as stored, or `.chd` converted by
 RomM into PBP → `ps1games:`, which is `<device>/PSP/GAME`, each game in a folder named after its
 file with the file as `EBOOT.PBP` (`folder_file_name`), where the PSP's own PS1 emulator runs it
-under custom firmware. The library lists one platform at a time, PSP first; when RomM has both,
-the d-pad's left and right switch (`app_list_platform()`), and a game sent from RomM's web UI is
-installed by its own platform's installer whichever is listed (`app_installer_for()`). Save sync
+under custom firmware. The library lists one platform at a time, in the app's table order (`APP_PLATFORMS`: PSP, PS1,
+NES, SNES, GB, GBC, GBA); when RomM has more than one, the d-pad's left and right step to the
+nearest one RomM has on that side (`app_platform_beside()`, `app_list_platform()`); the title has
+a `<` or `>` on each side that has one, since the footer has no room for a sixth hint and the
+Latin firmware font has no arrow glyphs. A game sent from RomM's web UI is
+installed by its own platform's installer whichever is listed (`app_installer_for()`). Download
+all makes the folder of every platform its games go to. Save sync
 stays with PSP games. A folder Skiff did not make is never written into: a game folder that exists is
 taken, even an empty one, and a cancelled download removes the folder it made
 (`skiff_job.own_folder`). A converted EBOOT is checked before it takes its name
@@ -881,7 +912,7 @@ request names one of them: `skiff_install_entry_file()` picks the folder's only 
 like, and the job carries the sheet's RomM id (`skiff_job.file_id`), which the runner sends as
 `&file_ids=` after the format (`skiff_romm_member_url()`). RomM lists no `download_formats` for
 such a ROM, so the details screen goes by the heartbeat there too. Download all reads lists,
-which carry a file only for a ROM of one, and leaves these games out. PS1 and emulated systems are new
+which carry a file only for a ROM of one, and leaves these games out. PS1 and the emulated systems are
 table entries; see [Adding a platform](adding-a-platform.md). A ROM that is any other folder of several
 files, a file with another extension, or a name RomM gives in a way Skiff cannot use
 (`skiff_romm_name_status`) is listed but not installable, with the reason the UI shows.

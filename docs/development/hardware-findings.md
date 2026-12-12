@@ -476,6 +476,49 @@ lands up to one interval and a claim after it is made. 5 s was rejected: twice t
 for 2.5 s less wait on average, and the slow claims would come every few minutes. On the PSP,
 10 s was confirmed as fine.
 
+### Emulated systems (R1)
+
+[The app on a PSP](testing.md#the-app-on-a-psp), 2026-12-10 (row R1), the same PSP-1000 with ARK-5:
+the maintainer's RomM 5.5.2 over HTTPS on the LAN, whose NES, SNES, GB, GBC and GBA games are all
+zipped (no-intro sets); debug EBOOTs of `feat/retro-systems` from 7e5f96b on. Design:
+[Adding a platform](adding-a-platform.md),
+[Architecture](architecture.md#installers-the-platform-plugin-seam).
+
+| System | Game | Zip → game | Unpacking | Played in |
+|---|---|---|---|---|
+| NES | Adventure Island 3 (USA) | 139 KB → 256 KB | 355 ms | RetroArch |
+| SNES | Alien 3 (USA) (Rev 1) | 599 KB → 1 MB | 672 ms | RetroArch |
+| SNES | The Adventures of Batman & Robin (USA) | 1.4 MB → 2 MB | 1,636 ms | (not played) |
+| GB | Balloon Kid (USA, Europe) | 73 KB → 128 KB | 195 ms | Homer's RIN |
+| GBC | Asterix & Obelix (Europe) | 291 KB → 1 MB | 635 ms | Homer's RIN |
+| GBA | Alien Hominid (Europe) | 2.4 MB → 8 MB | 3,904 ms | RetroArch's mGBA core: plays, but slowly |
+
+Unpacking runs at about 2 MB/s of game on the debug (`-O0`) EBOOT: the largest GBA game (32 MB)
+would take about 15 s, under the "Unpacking the game" line on the Downloads screen (5e14b87). Each
+game landed in `ROMS/<slug>` under its zip's name with the system's extension, with no `.zip`,
+`.part` or `.unpack` left, and each emulator opened it from there. Found on the way, and fixed:
+
+- RomM 5.5 sends every provider's raw metadata in a list by default: RetroAchievements' achievement
+  lists made a 25-game page of PS1, NES or SNES games 645–815 KB, over the 512 KB cap (204); asked
+  without it (`with_provider_metadata=false`), pages are 66–110 KB (f5f5c7e).
+- A router dropped the idle PSP after about 3 minutes with no suspend, the access point still
+  reading as joined: requests timed out (103) and Retry did nothing, and the network picker refused
+  to open (`0x80410405`). A request lost that way now joins afresh and is asked again once
+  (bef8bb2, 05ff590).
+- RomM listed a SNES zip 3,933 bytes larger than it served: repacked after RomM's scan, the same
+  game inside. A zip's size now comes from the response, its game's CRC-32 being the check
+  (7e5f96b).
+- GBA has no good emulator for `ROMS/gba` on a PSP-1000. Standalone gpSP's file browser cannot
+  leave `ms0:/PSP`, so it cannot open `ROMS/`; RetroArch's mGBA core opens it but runs both games
+  tried slowly; RetroArch's gpSP core crashed and powered the PSP off. Skiff installs GBA games
+  correctly; playing them well needs standalone gpSP to reach them (a per-system folder, if a
+  player asks for one).
+- The 512 installed games the manifest keeps stay (maintainer, 2026-12-10): a download past it is
+  refused with its error and Download all counts what did not fit, real libraries on a PSP stay well
+  under it, and 2048 records would cost about 1.2 MB of heap, doubled during Download all, plus
+  their parse tree. If it is ever reached, records of variable length fit several times more in the
+  same memory.
+
 ## Open questions
 
 - ~~**Stalls while browsing.**~~ Answered: the 2.6 s frame was the first free-space query (now at
@@ -487,7 +530,16 @@ for 2.5 s less wait on average, and the slow claims would come every few minutes
   first press after waking (I1).
 - **Rejoin failures.** About a third of rejoins failed (0x80410106, 0x80410D16), after a suspend
   or the Wi-Fi switch; reloading the modules straight away would save the 2–7 s a failed rejoin
-  costs. Watch the app's logs.
+  costs. Watch the app's logs. On 2026-12-10 (R1) most joins at the maintainer's access point
+  failed once or twice with 0x80410106 before one took.
+- **Network calls that never return.** Twice during R1 (2026-12-10) something in the network layer
+  blocked with no timeout while that access point refused joins: a download that logged nothing for
+  two minutes and ignored three cancels (the same job then took 3 s after a relaunch), and a join
+  of the app's that neither finished nor timed out in two minutes while the screen kept drawing,
+  with a browse request still running at quit. Which call blocks (the name lookup, a TCP connect,
+  the TLS handshake, `sceNetApctl*`) is not known: the first run was at `info`; the second has
+  only the join's start at `debug`. Next: log each phase of a request and each join poll's state
+  at `debug`, and reproduce near the access point's edge.
 - **Slow first request.** The 3.3 s first request after joining was seen once and not reproduced;
   watch for it in the app's logs. With 0.2.0 against a real RomM over public HTTPS (2026-10-09),
   the first request after a launch failed only after 4.5 minutes (`SKIFF_ERR_NET_TIMEOUT`), with

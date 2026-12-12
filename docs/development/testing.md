@@ -125,7 +125,8 @@ the PSP's network checks:
   `SKIF-00002`, no game in it): RomM reads its save ID (`save_target` `SKIF00002`, layout
   `folder-prefix`), which save sync and its tests use. `romm-record` leaves it out
   (`SKIFF_SAVE_DISC=0`), so the recorded lists keep their two ROMs. A last scan adds a game of
-  another platform, `Skiff Foreign Game.gba` (2 KiB of synthetic bytes in a `gba` platform), unless
+  another platform, `Skiff Foreign Game.iso` (2 KiB of synthetic bytes in a `ps2` platform, which
+  the PSP can never play), unless
   `SKIFF_FOREIGN_ROM=0`: RomM lets a player send any platform's game to the PSP (Install on
   device), so the install tests send it and Skiff refuses it (219). Scanned after the PSP ROMs
   above, it leaves their ids as they were; `romm-record` keeps it (`SKIFF_FOREIGN_ROM=1`), and
@@ -636,7 +637,7 @@ reserved characters in its name (no cover: a RomM edit would rename it). The adm
 the large file, the first 30 numbered ROMs and the three odd names, plus a second favourites
 collection with the next two numbered ROMs (RomM lists the union: 36 favourites, two pages). Its
 "Skiff Shelf" collection holds both seeded files, the first 30 numbered ROMs and the three odd
-names (35 games, two pages). The foreign ROM (`Skiff Foreign Game.gba`) is in RomM's `gba`
+names (35 games, two pages). The foreign ROM (`Skiff Foreign Game.iso`) is in RomM's `ps2`
 platform, which the app never lists; I1 (below) sends it to the PSP.
 
 The library also gets the **launch check** (`tests/hardware/launch_check.c`), so a game Skiff
@@ -878,7 +879,7 @@ only lit the screen).
 `config.ini`, so **first back up Skiff's folder** (`PSP/GAME/Skiff/`) to a dated folder on your
 computer, outside the repository (`cp -RX` on macOS). Prepare as above with
 `SKIFF_PAYLOAD_BYTES=67108864 SKIFF_LIBRARY_ROMS=60 scripts/dev.sh psp romm-lan` (the 64 MiB
-payload is I1.5's download; the seed adds the foreign ROM, `Skiff Foreign Game.gba`, by default)
+payload is I1.5's download; the seed adds the foreign ROM, `Skiff Foreign Game.iso`, by default)
 and `scripts/memstick.sh install`, which writes `[log] level = debug`. Pair with every permission
 ticked, the device permissions included: Settings → Games from RomM says On. Download one numbered
 ROM before I1.4, which sends it again as an installed game. Send from RomM's web UI in a phone or
@@ -927,6 +928,27 @@ launch-disc romm-lan` and `scripts/memstick.sh install`.
 | C1.8 | Read back | `jobs:` lines (`RomM is converting it to cso`, `RomM converted it to cso`), no error screens; `scripts/memstick.sh results` |
 
 Afterwards restore Skiff's folder from the backup, and delete the three `.cso` files from `ISO/`.
+
+**Emulated systems (R1).** NES, SNES, Game Boy, Game Boy Color and Game Boy Advance games into
+`ROMS/<slug>` ([Adding a platform](adding-a-platform.md)), played in a PSP emulator. The test
+server holds no playable cartridges (fixtures are synthetic): use a RomM whose `nes`, `snes`, `gb`,
+`gbc` and `gba` platforms hold one homebrew or own game each, some of them zipped, plus one
+`.7z` and one game of several files. Install one candidate emulator per system on the Memory Stick
+first; the run picks the guide's recommendation. **First back up Skiff's folder** as for I1.
+
+| # | Step | Pass criteria |
+|---|---|---|
+| R1.1 | Open the library; press right until the last system | the title steps through each system RomM has (`< Library (NES) >` …, an arrow only toward a side with another), skipping those it lacks; left walks back to `Library (PSP) >` |
+| R1.2 | Download one game per system from its details, zipped where RomM keeps it so | each lands as `ROMS/<slug>/<file>` (a zip's game under the zip's name with the system's extension); the row says Installed; the log's `queue ROM` line names `roms:/<slug>/…`, and a zip's job logs `unpacked <n> bytes from a <m>-byte archive in <t> ms` (note the time for the largest game); no `.zip` or `.unpack` is left |
+| R1.3 | Open the game of several files, and one in a `.7z` | greyed out; their details say why (a folder of several files; the kind of file) |
+| R1.4 | Send a GBA game from RomM's web UI (Install on device) while the library lists PSP | RomM shows it done; it lands in `ROMS/gba/` |
+| R1.5 | Cancel a download of each kind halfway | no `.part` file left; `ROMS/<slug>/` stays |
+| R1.6 | In each emulator, browse to `ROMS/<slug>` and start the game | it plays at full speed on a PSP-1000 |
+| R1.7 | Delete one cartridge on a computer, launch Skiff | its row is no longer Installed |
+| R1.8 | Read back | no error screens; `scripts/memstick.sh results` |
+
+Record the emulator chosen per system in [Hardware findings](hardware-findings.md) and the
+[guide](../guide/08-retro-games.md).
 
 ## UI prototype
 

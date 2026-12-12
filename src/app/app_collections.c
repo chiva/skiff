@@ -83,9 +83,13 @@ void app_collections_done(skiff_app *app) {
     }
     if (err != SKIFF_OK) {
         app_network_failed(app, err);
+        if (app_rejoin_and_retry(app, err, REQUEST_COLLECTIONS)) {
+            return;
+        }
         app->collections_error = err;
         return;
     }
+    app->network_retried = 0;
     app->collections = call->collections;
     for (size_t i = 0; i < app->collections.count; i++) {
         app_fit(app, app_collection_name(app, &app->collections.items[i]), SKIFF_APP_LABEL_WIDTH,

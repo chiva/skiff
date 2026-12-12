@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <zlib.h>
 
 #include "skiff/app.h"
@@ -32,7 +33,7 @@
 #define PATH_TOKEN "/api/auth/device/token"
 #define LIST_QUERY                                                                                 \
     "&order_by=name&order_dir=asc&with_char_index=false&with_filter_values=false"                  \
-    "&with_rom_id_index=false"
+    "&with_rom_id_index=false&with_provider_metadata=false"
 #define JSON_OK "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n"
 /* Makes a pairing address longer than the largest QR code holds. */
 #define LONG_PAD                                                                                   \
@@ -89,6 +90,8 @@ typedef struct fake_env {
     /* What env.net_online() says (something else joined the Wi-Fi), and how often it was asked. */
     int online;
     int online_asks;
+    /* How often env.net_failed() was told a request failed over the connection. */
+    int net_failures;
 } fake_env;
 
 static char dir[TEMP_DIR_PATH_MAX];
@@ -151,6 +154,8 @@ static int env_net_online(void *ctx) {
     e->online_asks++;
     return e->online;
 }
+
+static void env_net_failed(void *ctx) { ((fake_env *)ctx)->net_failures++; }
 
 static skiff_err env_net_profile(void *ctx, int *profile) {
     (void)ctx;
@@ -244,6 +249,7 @@ static skiff_app_env make_env(void) {
         .net_start = env_net_start,
         .net_poll = env_net_poll,
         .net_online = env_net_online,
+        .net_failed = env_net_failed,
         .net_profile = env_net_profile,
         .net_profile_name = env_profile_name,
         .tls_start = env_tls,
@@ -1612,6 +1618,7 @@ static void test_download_all_in_a_collection_names_it(void) {
 /* ---- Download all favourites ---- */
 
 static void write_full_queue(void);
+static size_t requests_to(const char *path);
 
 static int queue_file_opens;
 
@@ -1958,6 +1965,16 @@ static void assert_job_target(const skiff_job *job, uint64_t rom_id, const char 
     TEST_PRINTF("job for %llu: %s", (unsigned long long)job->rom_id, job->target);
     TEST_ASSERT_EQUAL_UINT64(rom_id, job->rom_id);
     TEST_ASSERT_EQUAL_STRING(target, job->target);
+}
+
+/* Whether a folder exists at relative, under the test's device. */
+static int exists_under_device(const char *relative) {
+    char path[TEMP_DIR_PATH_MAX];
+    TEST_ASSERT_TRUE(temp_dir_path(dir, relative, path, sizeof path));
+    struct stat info;
+    const int found = stat(path, &info) == 0 && S_ISDIR(info.st_mode);
+    TEST_PRINTF("%s: %s", path, found ? "a folder" : "missing");
+    return found;
 }
 
 static void test_a_batch_of_its_own_sorts_and_queues_apart_from_download_all(void) {
@@ -2351,6 +2368,18 @@ static void test_the_downloads_screen_follows_the_worker(void) {
     app_queue_event(app, &event);
     frame(0);
     TEST_ASSERT_TRUE(shows(english(SKIFF_TEXT_QUEUE_WAITING_WIFI)));
+    TEST_PRINTF("the whole zip is in: the full bar says the game is being unpacked");
+    event.kind = SKIFF_JOBS_EVENT_PROGRESS;
+    event.done = event.total;
+    app_queue_event(app, &event);
+    event.kind = SKIFF_JOBS_EVENT_RECOVERY;
+    event.step = SKIFF_JOBS_UNPACKING;
+    event.retry_in_ms = 0;
+    app_queue_event(app, &event);
+    frame(0);
+    print_view();
+    TEST_ASSERT_EQUAL_UINT(100, view()->percent);
+    TEST_ASSERT_TRUE(shows("Unpacking the game from its .zip..."));
 }
 
 static void test_the_downloads_screen_shows_romm_converting_before_any_bytes(void) {
@@ -3147,19 +3176,19 @@ static void test_a_lost_network_is_joined_again_before_retrying(void) {
     lost->fail_before_response = SKIFF_ERR_NET_CONNECTION_LOST;
     lost->max_uses = 1;
     serve_page(25, 5, 30);
-    frame(SKIFF_UI_ACTION_PAGE_DOWN);
-    frame(SKIFF_UI_ACTION_PAGE_DOWN);
-    frame(SKIFF_UI_ACTION_PAGE_DOWN);
-    run_until(SKIFF_APP_SCREEN_MESSAGE);
-    TEST_ASSERT_TRUE(shows("[111]"));
     const int joins = env_state.net_starts;
     const int opens = env_state.opens;
-    frame(SKIFF_UI_ACTION_CONFIRM);
+    const int told = env_state.net_failures;
+    TEST_PRINTF("the page is lost once: joined afresh and asked again, no error shown");
+    frame(SKIFF_UI_ACTION_PAGE_DOWN);
+    frame(SKIFF_UI_ACTION_PAGE_DOWN);
+    frame(SKIFF_UI_ACTION_PAGE_DOWN);
     run_until(SKIFF_APP_SCREEN_LIBRARY);
-    TEST_PRINTF("joins %d -> %d, transports %d -> %d", joins, env_state.net_starts, opens,
-                env_state.opens);
+    TEST_PRINTF("joins %d -> %d, transports %d -> %d, platform told %d -> %d", joins,
+                env_state.net_starts, opens, env_state.opens, told, env_state.net_failures);
     TEST_ASSERT_EQUAL_INT(joins + 1, env_state.net_starts);
     TEST_ASSERT_GREATER_THAN_INT(opens, env_state.opens);
+    TEST_ASSERT_GREATER_THAN_INT(told, env_state.net_failures);
     TEST_ASSERT_TRUE(shows("Game 30"));
     TEST_PRINTF("the worker's client never used the browse transport the failure replaced");
     TEST_ASSERT_TRUE(env_state.spec.romm->transport != app->transport);
@@ -3167,6 +3196,35 @@ static void test_a_lost_network_is_joined_again_before_retrying(void) {
     TEST_ASSERT_EQUAL_INT(SKIFF_ERR_NOT_IMPLEMENTED,
                           env_state.spec.romm->transport->ops->perform(
                               env_state.spec.romm->transport, NULL, &response));
+}
+
+static void test_a_page_lost_again_after_joining_afresh_is_shown_with_retry(void) {
+    open_paired_library(30);
+    char path[256];
+    snprintf(path, sizeof path, "/api/roms?platform_ids=1&limit=%d&offset=25" LIST_QUERY,
+             SKIFF_ROMM_PAGE_SIZE);
+    fake_route *lost = serve_raw(path, JSON_OK "{}");
+    lost->fail_before_response = SKIFF_ERR_NET_TIMEOUT;
+    lost->max_uses = 2;
+    serve_page(25, 5, 30);
+    const int joins = env_state.net_starts;
+    frame(SKIFF_UI_ACTION_PAGE_DOWN);
+    frame(SKIFF_UI_ACTION_PAGE_DOWN);
+    frame(SKIFF_UI_ACTION_PAGE_DOWN);
+    run_until(SKIFF_APP_SCREEN_MESSAGE);
+    TEST_PRINTF("one join of its own, then the second timeout is shown (joins %d -> %d)", joins,
+                env_state.net_starts);
+    TEST_ASSERT_EQUAL_INT(joins + 1, env_state.net_starts);
+    TEST_ASSERT_EQUAL_size_t(2, requests_to(path));
+    TEST_ASSERT_TRUE(shows("[103]"));
+    TEST_ASSERT_TRUE(hints(SKIFF_UI_ACTION_CONFIRM, english(SKIFF_TEXT_RETRY)));
+    TEST_PRINTF("Retry joins again and lists the page");
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    run_until(SKIFF_APP_SCREEN_LIBRARY);
+    TEST_ASSERT_EQUAL_INT(joins + 2, env_state.net_starts);
+    TEST_ASSERT_TRUE(shows("Game 30"));
+    TEST_PRINTF("a later loss is again joined afresh on its own: the page that came back reset it");
+    TEST_ASSERT_FALSE(app->network_retried);
 }
 
 static void test_cancelling_pair_again_returns_to_the_library(void) {
@@ -3228,8 +3286,7 @@ static void test_a_lost_connection_joins_again_then_opens_the_same_rom(void) {
     lost->max_uses = 1;
     serve_rom(1);
     const int joins = env_state.net_starts;
-    open_details_failing();
-    TEST_ASSERT_TRUE(shows("[111]"));
+    TEST_PRINTF("the details are lost once: joined afresh and asked again, no error shown");
     frame(SKIFF_UI_ACTION_CONFIRM);
     run_until(SKIFF_APP_SCREEN_DETAILS);
     TEST_ASSERT_EQUAL_INT(joins + 1, env_state.net_starts);
@@ -3367,7 +3424,8 @@ static void test_another_network_restarts_the_worker_on_it(void) {
              SKIFF_ROMM_PAGE_SIZE);
     fake_route *lost = serve_raw(path, JSON_OK "{}");
     lost->fail_before_response = SKIFF_ERR_NET_DNS;
-    lost->max_uses = 1;
+    /* Also after the join of its own, so the error is shown. */
+    lost->max_uses = 2;
     serve_page(25, 5, 30);
     frame(SKIFF_UI_ACTION_PAGE_DOWN);
     frame(SKIFF_UI_ACTION_PAGE_DOWN);
@@ -4121,6 +4179,9 @@ static void test_bad_arguments_and_locks(void) {
     TEST_ASSERT_EQUAL_INT(SKIFF_ERR_INVALID_ARG, skiff_app_create(&config, &env, &other));
     env = make_env();
     env.net_online = NULL;
+    TEST_ASSERT_EQUAL_INT(SKIFF_ERR_INVALID_ARG, skiff_app_create(&config, &env, &other));
+    env = make_env();
+    env.net_failed = NULL;
     TEST_ASSERT_EQUAL_INT(SKIFF_ERR_INVALID_ARG, skiff_app_create(&config, &env, &other));
     env = make_env();
     int mutexes[4];
@@ -4961,6 +5022,10 @@ static void test_a_check_that_times_out_says_so_and_retries(void) {
     open_saves_screen();
     TEST_ASSERT_TRUE(shows("[103]"));
     TEST_ASSERT_TRUE(hints(SKIFF_UI_ACTION_CONFIRM, english(SKIFF_TEXT_RETRY)));
+    TEST_PRINTF("the platform was told, so its next join drops the connection the access point "
+                "may still read as joined (told %d time(s))",
+                env_state.net_failures);
+    TEST_ASSERT_GREATER_THAN_INT(0, env_state.net_failures);
     TEST_PRINTF("Retry: the Wi-Fi is joined again first, then the check, back on the Saves screen");
     const int joins = env_state.net_starts;
     frame(SKIFF_UI_ACTION_CONFIRM);
@@ -7103,13 +7168,14 @@ static void test_the_dpad_switches_the_library_between_psp_and_ps1_games(void) {
     serve_empty_claim();
     serve_ps1_page();
     open_sends_library_with_ps1();
-    TEST_PRINTF("RomM has both platforms: the title says which is listed, PSP first");
-    TEST_ASSERT_EQUAL_STRING("Library (PSP)", view()->title);
+    TEST_PRINTF("RomM has both platforms: the title says which is listed, PSP first, with an arrow "
+                "toward the other");
+    TEST_ASSERT_EQUAL_STRING("Library (PSP) >", view()->title);
     TEST_ASSERT_TRUE(shows("Game 1"));
     TEST_PRINTF("left of PSP there is nothing");
     frame(SKIFF_UI_ACTION_LEFT);
     run_until(SKIFF_APP_SCREEN_LIBRARY);
-    TEST_ASSERT_EQUAL_STRING("Library (PSP)", view()->title);
+    TEST_ASSERT_EQUAL_STRING("Library (PSP) >", view()->title);
     TEST_ASSERT_EQUAL_size_t(0, requests_to(PS1_PAGE_PATH));
 
     TEST_PRINTF("right: the PS1 games, from their first page");
@@ -7118,7 +7184,7 @@ static void test_the_dpad_switches_the_library_between_psp_and_ps1_games(void) {
     run_until(SKIFF_APP_SCREEN_LIBRARY);
     wait_ms(200);
     finish_call();
-    TEST_ASSERT_EQUAL_STRING("Library (PS1)", view()->title);
+    TEST_ASSERT_EQUAL_STRING("< Library (PS1)", view()->title);
     TEST_ASSERT_TRUE(shows("Disc 71"));
     TEST_ASSERT_FALSE(shows("Game 1"));
     TEST_ASSERT_EQUAL_size_t(0, view()->list.selected);
@@ -7133,9 +7199,132 @@ static void test_the_dpad_switches_the_library_between_psp_and_ps1_games(void) {
     run_until(SKIFF_APP_SCREEN_LIBRARY);
     wait_ms(200);
     finish_call();
-    TEST_ASSERT_EQUAL_STRING("Library (PSP)", view()->title);
+    TEST_ASSERT_EQUAL_STRING("Library (PSP) >", view()->title);
     TEST_ASSERT_TRUE(shows("Game 1"));
     TEST_ASSERT_FALSE(shows("Disc 71"));
+}
+
+/* A RomM with NES and GBA platforms beside the PSP one, and no PS1. */
+#define NES_PLATFORM 9U
+#define GBA_PLATFORM 11U
+static void open_sends_library_with_cartridges(void) {
+    write_sends_config(SENDS_SCOPES, "");
+    serve_raw("/api/heartbeat",
+              JSON_OK "{\"SYSTEM\":{\"VERSION\":\"" SAVES_ROMM "\"},\"DEVICE_INSTALL\":{"
+                      "\"ENABLED\":true}}");
+    serve_raw("/api/platforms",
+              JSON_OK "[{\"id\":1,\"slug\":\"psp\",\"display_name\":\"PlayStation Portable\","
+                      "\"rom_count\":3},{\"id\":9,\"slug\":\"nes\",\"display_name\":"
+                      "\"Nintendo Entertainment System\",\"rom_count\":1},{\"id\":11,\"slug\":"
+                      "\"gba\",\"display_name\":\"Game Boy Advance\",\"rom_count\":1}]");
+    serve_page(0, 3, 3);
+    create_app();
+    run_until(SKIFF_APP_SCREEN_LIBRARY);
+}
+
+/* RomM's one game of platform, a cartridge named name. */
+static void serve_cartridge_page(unsigned platform, unsigned id, const char *name,
+                                 const char *fs_name) {
+    char path[256];
+    snprintf(path, sizeof path, "/api/roms?platform_ids=%u&limit=25&offset=0" LIST_QUERY, platform);
+    char raw[1024];
+    snprintf(raw, sizeof raw,
+             JSON_OK "{\"items\":[{\"id\":%u,\"platform_id\":%u,\"name\":\"%s\",\"fs_name\":"
+                     "\"%s\",\"fs_size_bytes\":%u,\"crc_hash\":\"%08x\"}],"
+                     "\"total\":1,\"limit\":25,\"offset\":0}",
+             id, platform, name, fs_name, BODY_BYTES, (unsigned)body_crc);
+    serve_raw(path, raw);
+}
+
+static void test_the_dpad_steps_over_platforms_romm_does_not_have(void) {
+    serve_register(1);
+    serve_empty_claim();
+    serve_cartridge_page(NES_PLATFORM, 91, "Cart 91", "Cart 91 (USA).nes");
+    serve_cartridge_page(GBA_PLATFORM, 111, "Cart 111", "Cart 111 (USA).gba");
+    open_sends_library_with_cartridges();
+    TEST_ASSERT_EQUAL_STRING("Library (PSP) >", view()->title);
+    TEST_PRINTF("right: past the PS1, which RomM lacks, to the NES; arrows on both sides there");
+    frame(SKIFF_UI_ACTION_RIGHT);
+    run_until(SKIFF_APP_SCREEN_LIBRARY);
+    wait_ms(200);
+    finish_call();
+    TEST_ASSERT_EQUAL_STRING("< Library (NES) >", view()->title);
+    TEST_ASSERT_TRUE(shows("Cart 91"));
+    TEST_PRINTF("right again: the GBA, then nothing further");
+    frame(SKIFF_UI_ACTION_RIGHT);
+    run_until(SKIFF_APP_SCREEN_LIBRARY);
+    wait_ms(200);
+    finish_call();
+    TEST_ASSERT_EQUAL_STRING("< Library (GBA)", view()->title);
+    TEST_ASSERT_TRUE(shows("Cart 111"));
+    frame(SKIFF_UI_ACTION_RIGHT);
+    TEST_ASSERT_EQUAL_STRING("< Library (GBA)", view()->title);
+    TEST_PRINTF("left twice: the NES, then the PSP");
+    frame(SKIFF_UI_ACTION_LEFT);
+    run_until(SKIFF_APP_SCREEN_LIBRARY);
+    wait_ms(200);
+    finish_call();
+    TEST_ASSERT_EQUAL_STRING("< Library (NES) >", view()->title);
+    frame(SKIFF_UI_ACTION_LEFT);
+    run_until(SKIFF_APP_SCREEN_LIBRARY);
+    wait_ms(200);
+    finish_call();
+    TEST_ASSERT_EQUAL_STRING("Library (PSP) >", view()->title);
+    TEST_ASSERT_TRUE(shows("Game 1"));
+}
+
+static void test_cartridges_sent_from_romm_go_to_their_systems_folder(void) {
+    serve_register(1);
+    const unsigned roms[] = {92, 112, 93};
+    serve_claim(roms, NULL, 3)->max_uses = 1;
+    serve_empty_claim();
+    TEST_PRINTF("92 an NES cartridge; 112 a GBA one; 93 a zipped NES game, unpacked on arrival");
+    serve_sent_rom(92, NES_PLATFORM, "Sent 92 (USA).nes", BODY_BYTES, 1);
+    serve_sent_rom(112, GBA_PLATFORM, "Sent 112 (USA).gba", BODY_BYTES, 1);
+    serve_sent_rom(93, NES_PLATFORM, "Sent 93.zip", BODY_BYTES, 1);
+    serve_report(1, "done");
+    serve_report(2, "done");
+    serve_report(3, "done");
+    open_sends_library_with_cartridges();
+    assert_reported(1, "done", NULL);
+    assert_reported(2, "done", NULL);
+    assert_reported(3, "done", NULL);
+
+    skiff_job jobs[SKIFF_JOBS_MAX];
+    TEST_ASSERT_EQUAL_size_t(3, list_jobs(jobs));
+    TEST_PRINTF("each into ROMS/<system>, with no folder of its own");
+    assert_job_target(&jobs[0], 92, "ROMS/nes/Sent 92 (USA).nes");
+    TEST_ASSERT_EQUAL_INT(SKIFF_ROMM_FORMAT_STORED, jobs[0].format);
+    TEST_ASSERT_EQUAL_INT(0, jobs[0].own_folder);
+    TEST_ASSERT_EQUAL_STRING("", jobs[0].unpack_extensions);
+    assert_job_target(&jobs[1], 112, "ROMS/gba/Sent 112 (USA).gba");
+    TEST_ASSERT_EQUAL_INT(0, jobs[1].own_folder);
+    TEST_PRINTF("the zip downloads as stored, to be unpacked into the game's .nes name");
+    assert_job_target(&jobs[2], 93, "ROMS/nes/Sent 93.nes");
+    TEST_ASSERT_EQUAL_INT(SKIFF_ROMM_FORMAT_STORED, jobs[2].format);
+    TEST_ASSERT_EQUAL_STRING(".nes", jobs[2].unpack_extensions);
+    TEST_PRINTF("the systems' folders are made before the downloads start");
+    TEST_ASSERT_TRUE(exists_under_device("ROMS/nes"));
+    TEST_ASSERT_TRUE(exists_under_device("ROMS/gba"));
+    TEST_ASSERT_EQUAL_STRING("From RomM: 3 added to Downloads", view()->status);
+}
+
+static void test_every_platform_the_app_lists_has_an_installer_psp_first(void) {
+    TEST_ASSERT_EQUAL_STRING(SKIFF_APP_PLATFORM_SLUG, app_platform_slug(APP_PLATFORM_FIRST));
+    for (int i = 0; i < APP_PLATFORM_COUNT; i++) {
+        const char *slug = app_platform_slug(i);
+        TEST_PRINTF("platform %d: %s, labelled %s", i, slug, app_platform_label(i));
+        TEST_ASSERT_NOT_NULL(slug);
+        TEST_ASSERT_NOT_NULL_MESSAGE(skiff_install_find_installer(slug), slug);
+        TEST_ASSERT_EQUAL_INT(i, app_platform_index(slug));
+        TEST_ASSERT_TRUE(app_platform_label(i)[0] != '\0');
+    }
+    TEST_PRINTF("out of range: no slug, no label, no index");
+    TEST_ASSERT_NULL(app_platform_slug(-1));
+    TEST_ASSERT_NULL(app_platform_slug(APP_PLATFORM_COUNT));
+    TEST_ASSERT_EQUAL_STRING("", app_platform_label(APP_PLATFORM_COUNT));
+    TEST_ASSERT_EQUAL_INT(-1, app_platform_index("windows"));
+    TEST_ASSERT_EQUAL_INT(-1, app_platform_index(NULL));
 }
 
 static void test_a_ps1_disc_stored_as_a_cue_sheet_with_tracks_downloads_by_its_sheet(void) {
@@ -7965,6 +8154,7 @@ int main(void) {
     RUN_TEST(test_a_request_that_cannot_start_shows_why);
     RUN_TEST(test_leaving_a_pairing_drops_its_poll_and_wipes_its_codes);
     RUN_TEST(test_a_lost_network_is_joined_again_before_retrying);
+    RUN_TEST(test_a_page_lost_again_after_joining_afresh_is_shown_with_retry);
     RUN_TEST(test_cancelling_pair_again_returns_to_the_library);
     RUN_TEST(test_a_server_change_that_cannot_be_saved_keeps_the_old_server);
     RUN_TEST(test_a_failed_details_request_is_retried_for_the_same_rom);
@@ -8053,6 +8243,9 @@ int main(void) {
     RUN_TEST(test_a_ps1_disc_sent_as_a_cue_sheet_with_tracks_is_queued_by_its_sheet);
     RUN_TEST(test_a_ps1_disc_stored_as_a_cue_sheet_with_tracks_downloads_by_its_sheet);
     RUN_TEST(test_the_dpad_switches_the_library_between_psp_and_ps1_games);
+    RUN_TEST(test_every_platform_the_app_lists_has_an_installer_psp_first);
+    RUN_TEST(test_the_dpad_steps_over_platforms_romm_does_not_have);
+    RUN_TEST(test_cartridges_sent_from_romm_go_to_their_systems_folder);
     RUN_TEST(test_a_romm_with_psp_games_alone_offers_no_switch);
     RUN_TEST(test_a_romm_with_ps1_games_alone_lists_them);
     RUN_TEST(test_claims_repeat_every_interval_and_empty_ones_leave_no_trace);

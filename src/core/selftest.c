@@ -6,6 +6,7 @@
 #include <string.h>
 #include <strings.h>
 #include <time.h>
+#include <zlib.h>
 
 #include "skiff/app.h"
 #include "skiff/config.h"
@@ -25,7 +26,9 @@
 #include "skiff/saves_restore.h"
 #include "skiff/storage_paths.h"
 #include "skiff/ui.h"
+#include "skiff/unpack.h"
 #include "skiff/version.h"
+#include "skiff/zip_format.h"
 
 typedef const char *(*selftest_check_fn)(void);
 
@@ -234,6 +237,10 @@ static const unsigned char SELFTEST_SFO[] = {
     0x00, 0x00, 0x00, 0x00, 0x06, 0x00, 0x04, 0x04, 0x04, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00,
     0x08, 0x00, 0x00, 0x00, 'T',  'I',  'T',  'L',  'E',  0x00, 'L',  'E',  'V',  'E',  'L',  0x00,
     'S',  'k',  'i',  'f',  'f',  0x00, 0x00, 0x00, 0x04, 0x03, 0x02, 0x01};
+
+/* A device and app folder the installer table's folders are resolved against. */
+#define SKIFF_SELFTEST_TABLE_DEVICE "ms0:"
+#define SKIFF_SELFTEST_TABLE_APP "ms0:/PSP/GAME/Skiff"
 
 /* The storage the current run was given, for the checks that touch the device. */
 static const skiff_selftest_env *run_env;
@@ -559,6 +566,43 @@ static const char *check_safe_names(void) {
                           SKIFF_SELFTEST_WIDE_EXTENSION) == 0
                ? NULL
                : "a long name was not cut between characters";
+}
+
+/* Every installer's folder resolves on this device and maps back to the same logical path, its
+ * slug finds it, and its extensions are lowercase with their dot: a row added for a new system is
+ * usable where Skiff runs. */
+static const char *check_install_table(void) {
+    skiff_storage_roots roots;
+    if (skiff_storage_roots_init(SKIFF_SELFTEST_TABLE_DEVICE, SKIFF_SELFTEST_TABLE_APP, &roots) !=
+        SKIFF_OK) {
+        return "the storage roots did not build";
+    }
+    const skiff_installer *installer = NULL;
+    for (size_t i = 0; (installer = skiff_install_installer_at(i)) != NULL; i++) {
+        if (skiff_install_find_installer(installer->romm_platform_slug) != installer) {
+            return "an installer's slug finds another one";
+        }
+        char folder[SKIFF_STORAGE_PATH_MAX];
+        char logical[SKIFF_STORAGE_PATH_MAX];
+        if (skiff_storage_resolve(&roots, installer->target_dir, folder, sizeof folder) !=
+                SKIFF_OK ||
+            skiff_storage_logical_path(&roots, folder, logical, sizeof logical) != SKIFF_OK ||
+            strcmp(logical, installer->target_dir) != 0) {
+            return "an installer's folder does not resolve";
+        }
+        for (const char *const *extension = installer->extensions; *extension != NULL;
+             extension++) {
+            if ((*extension)[0] != '.' || (*extension)[1] == '\0') {
+                return "an installer's extension has no dot";
+            }
+            for (const char *c = *extension; *c != '\0'; c++) {
+                if (*c >= 'A' && *c <= 'Z') {
+                    return "an installer's extension is not lowercase";
+                }
+            }
+        }
+    }
+    return skiff_install_installer_at(0) != NULL ? NULL : "there are no installers";
 }
 
 /* The player's text comes from UTF-8 tables and is filled with snprintf'd numbers on newlib. */
@@ -975,6 +1019,140 @@ static const char *check_disc_image(void) {
     return failure;
 }
 
+/* The unpack check's cartridge: 8 KiB that deflate, in a zip of one entry. */
+enum {
+    SELFTEST_CARTRIDGE_BYTES = 8192,
+    SELFTEST_CARTRIDGE_PATTERN = 251,
+    SELFTEST_ZIP_ROOM = 4096,
+    SELFTEST_ZIP_BYTES = SELFTEST_CARTRIDGE_BYTES + SELFTEST_ZIP_ROOM,
+    SELFTEST_DEFLATE_MEMORY_LEVEL = 8,
+};
+#define SELFTEST_CARTRIDGE_NAME "Selftest Cartridge.nes"
+#define SELFTEST_BYTE_MASK 0xFFU
+static const char *const SELFTEST_CARTRIDGE_EXTENSIONS[] = {".nes", NULL};
+
+static void put_le16(unsigned char *at, unsigned value) {
+    at[0] = (unsigned char)(value & SELFTEST_BYTE_MASK);
+    at[1] = (unsigned char)((value >> SKIFF_ZIP_BITS_PER_BYTE) & SELFTEST_BYTE_MASK);
+}
+
+static void put_le32(unsigned char *at, uint32_t value) {
+    for (unsigned i = 0; i < sizeof value; i++) {
+        at[i] = (unsigned char)((value >> (i * SKIFF_ZIP_BITS_PER_BYTE)) & SELFTEST_BYTE_MASK);
+    }
+}
+
+/* A zip of game (size bytes) deflated as SELFTEST_CARTRIDGE_NAME into zip; its size, or 0 when
+ * deflate failed or it does not fit. */
+static size_t make_cartridge_zip(const unsigned char *game, size_t size, uint32_t crc,
+                                 unsigned char *zip, size_t zip_size) {
+    const size_t name_length = sizeof SELFTEST_CARTRIDGE_NAME - 1;
+    const size_t data_at = ZIP_LOCAL_BYTES + name_length;
+    z_stream stream;
+    memset(&stream, 0, sizeof stream);
+    if (deflateInit2(&stream, Z_DEFAULT_COMPRESSION, Z_DEFLATED, -MAX_WBITS,
+                     SELFTEST_DEFLATE_MEMORY_LEVEL, Z_DEFAULT_STRATEGY) != Z_OK) {
+        return 0;
+    }
+    stream.next_in = (unsigned char *)game;
+    stream.avail_in = (uInt)size;
+    stream.next_out = zip + data_at;
+    stream.avail_out = (uInt)(zip_size - data_at - ZIP_CENTRAL_BYTES - name_length - ZIP_END_BYTES);
+    const int status = deflate(&stream, Z_FINISH);
+    const size_t packed = stream.total_out;
+    deflateEnd(&stream);
+    if (status != Z_STREAM_END) {
+        return 0;
+    }
+    unsigned char *local = zip;
+    memset(local, 0, ZIP_LOCAL_BYTES);
+    put_le32(local, ZIP_LOCAL_SIGNATURE);
+    put_le16(local + ZIP_LOCAL_VERSION, ZIP_VERSION_20);
+    put_le16(local + ZIP_LOCAL_METHOD, ZIP_METHOD_DEFLATE);
+    put_le32(local + ZIP_LOCAL_CRC, crc);
+    put_le32(local + ZIP_LOCAL_COMPRESSED, (uint32_t)packed);
+    put_le32(local + ZIP_LOCAL_SIZE, (uint32_t)size);
+    put_le16(local + ZIP_LOCAL_NAME_LENGTH, (unsigned)name_length);
+    memcpy(local + ZIP_LOCAL_BYTES, SELFTEST_CARTRIDGE_NAME, name_length);
+    const size_t directory_at = data_at + packed;
+    unsigned char *central = zip + directory_at;
+    memset(central, 0, ZIP_CENTRAL_BYTES);
+    put_le32(central, ZIP_CENTRAL_SIGNATURE);
+    put_le16(central + ZIP_CENTRAL_MADE_BY, ZIP_VERSION_20);
+    put_le16(central + ZIP_CENTRAL_VERSION, ZIP_VERSION_20);
+    put_le16(central + ZIP_CENTRAL_METHOD, ZIP_METHOD_DEFLATE);
+    put_le32(central + ZIP_CENTRAL_CRC, crc);
+    put_le32(central + ZIP_CENTRAL_COMPRESSED, (uint32_t)packed);
+    put_le32(central + ZIP_CENTRAL_SIZE, (uint32_t)size);
+    put_le16(central + ZIP_CENTRAL_NAME_LENGTH, (unsigned)name_length);
+    memcpy(central + ZIP_CENTRAL_BYTES, SELFTEST_CARTRIDGE_NAME, name_length);
+    const size_t end_at = directory_at + ZIP_CENTRAL_BYTES + name_length;
+    unsigned char *end = zip + end_at;
+    memset(end, 0, ZIP_END_BYTES);
+    put_le32(end, ZIP_END_SIGNATURE);
+    put_le16(end + ZIP_END_DISK_ENTRIES, 1);
+    put_le16(end + ZIP_END_ENTRIES, 1);
+    put_le32(end + ZIP_END_DIRECTORY_SIZE, (uint32_t)(end_at - directory_at));
+    put_le32(end + ZIP_END_DIRECTORY_OFFSET, (uint32_t)directory_at);
+    return end_at + ZIP_END_BYTES;
+}
+
+/* A cartridge comes out of its zip on this device's storage as a download's would, through the
+ * same inflate; RomM listing another game is refused. */
+static const char *check_unpack(void) {
+    if (run_env == NULL || run_env->storage == NULL || run_env->roots == NULL) {
+        return "no storage to check";
+    }
+    static unsigned char game[SELFTEST_CARTRIDGE_BYTES];
+    static unsigned char zip[SELFTEST_ZIP_BYTES];
+    for (size_t i = 0; i < sizeof game; i++) {
+        game[i] = (unsigned char)(i % SELFTEST_CARTRIDGE_PATTERN);
+    }
+    const uint32_t crc = (uint32_t)crc32(0L, game, (uInt)sizeof game);
+    const size_t zip_size = make_cartridge_zip(game, sizeof game, crc, zip, sizeof zip);
+    if (zip_size == 0) {
+        return "could not deflate the scratch cartridge";
+    }
+    char zip_path[SKIFF_STORAGE_PATH_MAX];
+    char out_path[SKIFF_STORAGE_PATH_MAX];
+    skiff_err err =
+        skiff_storage_resolve(run_env->roots, SKIFF_SELFTEST_ZIP_FILE, zip_path, sizeof zip_path);
+    if (err == SKIFF_OK) {
+        err = skiff_storage_resolve(run_env->roots, SKIFF_SELFTEST_UNPACKED_FILE, out_path,
+                                    sizeof out_path);
+    }
+    if (err == SKIFF_OK) {
+        err = skiff_storage_replace_whole(run_env->storage, zip_path, zip, zip_size);
+    }
+    if (err != SKIFF_OK) {
+        return storage_failure("could not write the scratch zip", err);
+    }
+    const char *failure = NULL;
+    skiff_unpack_result result;
+    err = skiff_unpack_largest(run_env->storage, zip_path, zip_size, SELFTEST_CARTRIDGE_EXTENSIONS,
+                               1, crc, out_path, NULL, NULL, &result);
+    uint64_t on_device = 0;
+    if (err != SKIFF_OK) {
+        failure = storage_failure("the scratch cartridge did not unpack", err);
+    } else if (result.size != sizeof game || result.crc32 != crc ||
+               skiff_storage_size(run_env->storage, out_path, &on_device) != SKIFF_OK ||
+               on_device != sizeof game) {
+        failure = "the unpacked cartridge is not the one packed";
+    } else if (skiff_unpack_largest(run_env->storage, zip_path, zip_size,
+                                    SELFTEST_CARTRIDGE_EXTENSIONS, 1, crc ^ 1U, out_path, NULL,
+                                    NULL, &result) != SKIFF_ERR_ROMM_CHECKSUM ||
+               skiff_storage_size(run_env->storage, out_path, &on_device) !=
+                   SKIFF_ERR_STORAGE_NOT_FOUND) {
+        failure = "a cartridge RomM does not list was kept";
+    }
+    (void)skiff_storage_remove(run_env->storage, out_path);
+    err = skiff_storage_remove(run_env->storage, zip_path);
+    if (err != SKIFF_OK && failure == NULL) {
+        failure = storage_failure("the scratch zip was not removed", err);
+    }
+    return failure;
+}
+
 /* The saves-unit check's files and folders, relative to SKIFF_SELFTEST_SAVES_FOLDER: created in
  * this order and removed in the reverse one. NULL text is the 4 KiB DATA.BIN. */
 typedef struct selftest_save_path {
@@ -1369,8 +1547,10 @@ static const selftest_check CHECKS[] = {
     {"app-wrap", check_app_wrap},
     {"jobs-queue", check_jobs_queue},
     {"install-manifest", check_install_manifest},
+    {"install-table", check_install_table},
     {"storage-list", check_storage_list},
     {"disc-image", check_disc_image},
+    {"unpack", check_unpack},
     {"saves-unit", check_saves_unit},
     {"saves-restore", check_saves_restore},
 };

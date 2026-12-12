@@ -48,6 +48,10 @@ typedef struct skiff_installer {
      * of several files: a disc's cue sheet, which RomM converts with the tracks beside it
      * (skiff_install_entry_file()). Any other ROM of several files is not installable. */
     const char *const *sheet_extensions;
+    /* Extensions of archives Skiff downloads whole and unpacks the game from, NULL-terminated (NULL
+     * for none): the archive's largest file, which must have one of extensions, is the game
+     * (skiff/unpack.h). A cartridge zipped in RomM's library: ".zip" for the emulated systems. */
+    const char *const *archive_extensions;
     /* A logical root path (skiff/storage_paths.h), e.g. "games:" (<device>/ISO). */
     const char *target_dir;
     /* NULL when a file goes straight into target_dir under its own name ("games:/Game.iso").
@@ -60,6 +64,9 @@ typedef struct skiff_installer {
 
 /* The installer for a RomM platform slug, ignoring case; NULL when Skiff has none. */
 const skiff_installer *skiff_install_find_installer(const char *romm_platform_slug);
+
+/* The installer at index in Skiff's table (PSP first); NULL past the last. */
+const skiff_installer *skiff_install_installer_at(size_t index);
 
 /* Whether a ROM file can be installed, and why not: a reason the UI can show. */
 typedef enum skiff_install_support {
@@ -75,6 +82,9 @@ typedef enum skiff_install_support {
      * convert_extensions. Whether RomM converts it is the caller's to find out
      * (skiff_install_format_for()). */
     SKIFF_INSTALL_NEEDS_CONVERSION,
+    /* Installable once unpacked: one of the installer's archive_extensions, downloaded as stored
+     * and unpacked when it arrives (skiff_job.unpack). */
+    SKIFF_INSTALL_NEEDS_UNPACKING,
 } skiff_install_support;
 
 /* Checks rom's file against installer. A NULL argument counts as unsupported (unknown
@@ -114,10 +124,31 @@ skiff_romm_format skiff_install_format_for(const skiff_installer *installer, con
  * fitting a batch of downloads to the free space before they start. */
 #define SKIFF_INSTALL_CONVERTED_PERCENT 125U
 
+/* How much an archive is reckoned to take while its game is unpacked, as a share of the archive:
+ * the archive and the game side by side, the game a few times the archive (cartridges compress to
+ * a third or less). The real size is checked from the archive's directory before the game is
+ * written (skiff/unpack.h). */
+#define SKIFF_INSTALL_UNPACKED_PERCENT 400U
+
 /* The bytes a download of a stored_size file in format will take: stored_size for
  * SKIFF_ROMM_FORMAT_STORED, else SKIFF_INSTALL_CONVERTED_PERCENT of it, at most
  * SKIFF_STORAGE_MAX_FILE_BYTES (a file FAT32 can hold). */
 uint64_t skiff_install_expected_bytes(uint64_t stored_size, skiff_romm_format format);
+
+/* The bytes a file takes while it is installed: skiff_install_expected_bytes(), or for an archive
+ * Skiff unpacks (unpacks nonzero), SKIFF_INSTALL_UNPACKED_PERCENT of stored_size, at most
+ * SKIFF_STORAGE_MAX_FILE_BYTES. For fitting downloads to the free space before they start. */
+uint64_t skiff_install_needed_bytes(uint64_t stored_size, skiff_romm_format format, int unpacks);
+
+/* Whether installer unpacks file_name: one of its archive_extensions. 0 for a NULL argument. */
+int skiff_install_unpacks(const skiff_installer *installer, const char *file_name);
+
+/* The extensions the game unpacked from file_name may have, for its job (skiff_job's
+ * unpack_extensions): installer's extensions separated by blanks (".sfc .smc") when it unpacks
+ * file_name, otherwise empty. SKIFF_ERR_BUFFER_TOO_SMALL when they do not fit out_size with the
+ * terminator (out empty), SKIFF_ERR_INVALID_ARG for a NULL argument or a zero out_size. */
+skiff_err skiff_install_unpack_extensions(const skiff_installer *installer, const char *file_name,
+                                          char *out, size_t out_size);
 
 /* ---- The manifest: what Skiff installed ---- */
 
@@ -318,7 +349,9 @@ typedef struct skiff_install_plan {
 /*
  * Picks where rom's file is downloaded to under installer, as format (SKIFF_ROMM_FORMAT_STORED for
  * the file as RomM stores it; for a file RomM converts, the format's extension replaces the file's:
- * "Game.chd" goes to "games:/Game.cso"; under an installer with a folder_file_name, to
+ * "Game.chd" goes to "games:/Game.cso"; for an archive the installer unpacks, its first extension
+ * replaces the archive's: "Game.zip" goes to "roms:/nes/Game.nes"; under an installer with a
+ * folder_file_name, to
  * "ps1games:/Game/EBOOT.PBP" whatever the format), applying the overwrite policy above:
  * Skiff's own recorded copy keeps its path (replaces_own; a file there of another size than
  * recorded was replaced outside Skiff and counts as taken); otherwise the safe name
@@ -329,11 +362,11 @@ typedef struct skiff_install_plan {
  * only while its extension is the format's. Errors:
  * SKIFF_ERR_STORAGE_NAME_TAKEN when both names are taken; SKIFF_ERR_BUFFER_TOO_SMALL when the
  * download would need a new record and the manifest is full; SKIFF_ERR_INVALID_ARG for a NULL
- * argument, a file skiff_install_check() does not support (SKIFF_INSTALL_SUPPORTED with
- * SKIFF_ROMM_FORMAT_STORED, SKIFF_INSTALL_NEEDS_CONVERSION with one of the installer's
- * convert_formats), a rom id over SKIFF_INSTALL_ROM_ID_MAX, or a name that cleans to nothing; the
- * storage's error when it cannot tell whether a name is free; skiff_storage_resolve()'s error. out
- * is zeroed on any error.
+ * argument, a file skiff_install_check() does not support (SKIFF_INSTALL_SUPPORTED or
+ * SKIFF_INSTALL_NEEDS_UNPACKING with SKIFF_ROMM_FORMAT_STORED, SKIFF_INSTALL_NEEDS_CONVERSION with
+ * one of the installer's convert_formats), a rom id over SKIFF_INSTALL_ROM_ID_MAX, or a name that
+ * cleans to nothing; the storage's error when it cannot tell whether a name is free;
+ * skiff_storage_resolve()'s error. out is zeroed on any error.
  */
 skiff_err skiff_install_plan_download(const skiff_installer *installer,
                                       const skiff_romm_rom_summary *rom,

@@ -31,8 +31,9 @@ uint64_t app_queue_unfinished_bytes(const skiff_app *app) {
     uint64_t bytes = 0;
     for (size_t i = 0; i < app->queue.count; i++) {
         if (app_job_unfinished(&app->queue.jobs[i])) {
-            bytes +=
-                skiff_install_expected_bytes(app->queue.jobs[i].size, app->queue.jobs[i].format);
+            const skiff_job *job = &app->queue.jobs[i];
+            bytes += skiff_install_needed_bytes(job->size, job->format,
+                                                job->unpack_extensions[0] != '\0');
         }
     }
     return bytes;

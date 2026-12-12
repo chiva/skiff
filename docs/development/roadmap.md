@@ -135,9 +135,12 @@ Built: the `pbp` download format and the check of a converted EBOOT, the PS1 ins
 per game in `PSP/GAME`, never one Skiff did not make), PS1 games sent from RomM's web UI
 (**Install on device**), PS1 games in the library (the d-pad's left and right switch between PSP
 and PS1 when RomM has both), games stored as a `.cue` with its tracks (from their details or sent
-from RomM; **Download all** leaves them out), and the [guide](../guide/07-ps1-games.md). Still to
-do: a hardware run against a RomM that converts. Multi-disc games and
-PS1 saves are not planned for this phase. The format and the hardware tests behind it are in
+from RomM; **Download all** leaves them out), games of several discs from a folder with their
+`.m3u` playlist (one EBOOT for every disc; needs RomM's playlist conversion, rommapp/romm#5966, and
+the multi-disc table in RomM's `bios/psx/psp.keys`), and the [guide](../guide/07-ps1-games.md).
+Single-disc downloads have run on a PSP against a RomM that converts. Still to do: a hardware run
+of a multi-disc download through Skiff (keyless multi-disc EBOOTs have booted and switched discs on
+a PSP). PS1 saves are not planned for this phase. The format and the hardware tests behind it are in
 [PS1 games on PSP](pops.md).
 
 ## Phase 6: More systems

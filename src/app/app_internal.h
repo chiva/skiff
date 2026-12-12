@@ -281,6 +281,12 @@ typedef struct app_sends {
     int gone;
 } app_sends;
 
+/* The platforms whose games the app installs, in the order the library offers them (left to
+ * right on the d-pad): PSP, which it lists first, then PS1. */
+enum { APP_PLATFORM_LIBRARY, APP_PLATFORM_PS1, APP_PLATFORM_COUNT };
+/* Their RomM slugs, which also name their installers (skiff/install.h). */
+extern const char *const APP_PLATFORM_SLUGS[APP_PLATFORM_COUNT];
+
 typedef struct app_call {
     skiff_romm_client *romm;
     /* In: the platform, list and page to list (with each ROM's files), the ROM to fetch. */
@@ -292,7 +298,7 @@ typedef struct app_call {
     uint64_t rom_id;
     /* Out: what the request returned. */
     skiff_romm_server server;
-    skiff_romm_platform platform;
+    skiff_romm_platform platforms[APP_PLATFORM_COUNT];
     skiff_romm_rom_page page;
     skiff_romm_rom rom;
     skiff_romm_collection_list collections;
@@ -433,7 +439,11 @@ struct skiff_app {
     /* Save sync (app_saves.c), on the heap. */
     app_saves *saves;
 
-    /* The library. */
+    /* RomM's platforms the app installs games of, by APP_PLATFORM_*; an id of 0 for one RomM
+     * does not have. */
+    skiff_romm_platform platforms[APP_PLATFORM_COUNT];
+    /* The library, and the platform it lists (platforms[listed_platform], with its installer in
+     * installer). */
     skiff_romm_platform platform;
     uint64_t total;
     uint64_t page_clock;
@@ -499,6 +509,8 @@ struct skiff_app {
     /* The screen the keyboard edits the server address for. */
     skiff_app_screen keyboard_from;
     int has_platform;
+    /* Which of platforms the library lists (APP_PLATFORM_*). */
+    int listed_platform;
     app_source source;
     /* The collections list is in, and a collection of it is open. */
     int collections_known;
@@ -581,6 +593,19 @@ void app_drop_client(skiff_app *app);
 /* What a finished call of theirs returned (in app->call), applied on the screen's thread. */
 void app_heartbeat_done(skiff_app *app);
 void app_platform_done(skiff_app *app);
+/* The installer for a game of RomM's platform platform_id: one of the platforms the app installs
+ * games of that RomM has; NULL for any other. */
+const skiff_installer *app_installer_for(const skiff_app *app, uint64_t platform_id);
+/* Makes platforms[index] the one the library lists: platform, has_platform and installer follow.
+ * The games listed are the caller's to forget. */
+void app_list_platform(skiff_app *app, int index);
+/* RomM has both platforms, so the library offers the switch and its titles name the platform. */
+int app_platforms_both(const skiff_app *app);
+/* The short name of platforms[index] ("PSP", "PS1"), the same in every language. */
+const char *app_platform_label(int index);
+/* text as it reads for a game of RomM's platform platform_id: a text that names PSP games gives
+ * its PS1 wording for a PS1 game; any other text, or platform, gives text. */
+skiff_text_id app_platform_text(const skiff_app *app, uint64_t platform_id, skiff_text_id text);
 void app_pairing_started(skiff_app *app);
 void app_pairing_polled(skiff_app *app);
 

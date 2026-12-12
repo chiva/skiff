@@ -113,7 +113,8 @@ app_batch_outcome app_batch_take(skiff_app *app, app_batch *batch,
         }
     }
     /* An empty file is refused by the queue, and would take the whole batch down with it. */
-    const skiff_install_support support = skiff_install_check(app->installer, rom, &rom->file);
+    const skiff_installer *installer = app_installer_for(app, rom->platform_id);
+    const skiff_install_support support = skiff_install_check(installer, rom, &rom->file);
     /* A game stored as CHD comes converted when the heartbeat says RomM converts downloads: a
      * list has no download_formats, and a RomM that will not convert it fails its job (221). */
     const int installable =
@@ -151,7 +152,7 @@ app_batch_outcome app_batch_take(skiff_app *app, app_batch *batch,
      * installer asks for, as the queue run plans it). */
     batch->game_bytes[batch->count] = skiff_install_expected_bytes(
         rom->file.size,
-        skiff_install_format_for(app->installer, rom->file.file_name, SKIFF_INSTALL_ANY_FORMAT));
+        skiff_install_format_for(installer, rom->file.file_name, SKIFF_INSTALL_ANY_FORMAT));
     batch->games[batch->count++] = *rom;
     return OUTCOME_TAKEN;
 }
@@ -378,11 +379,13 @@ skiff_err app_batch_queue_run(skiff_app *app, app_batch *batch) {
     for (size_t i = 0; i < batch->count; i++) {
         const skiff_romm_rom_summary *rom = &batch->games[i];
         skiff_install_plan *plan = &batch->plans[i];
-        /* The first format the installer asks for: only the heartbeat said RomM converts. */
+        /* The game's own platform's installer (a game sent from RomM may be of either), and the
+         * first format it asks for: only the heartbeat said RomM converts. */
+        const skiff_installer *installer = app_installer_for(app, rom->platform_id);
         const skiff_romm_format format =
-            skiff_install_format_for(app->installer, rom->file.file_name, SKIFF_INSTALL_ANY_FORMAT);
+            skiff_install_format_for(installer, rom->file.file_name, SKIFF_INSTALL_ANY_FORMAT);
         const skiff_err planned =
-            skiff_install_plan_download(app->installer, rom, &rom->file, format, &app->config.roots,
+            skiff_install_plan_download(installer, rom, &rom->file, format, &app->config.roots,
                                         snapshot, app->config.storage, promised, &promise, plan);
         batch->planned[i] = planned == SKIFF_OK;
         batch->plan_errors[i] = planned;
@@ -397,11 +400,14 @@ skiff_err app_batch_queue_run(skiff_app *app, app_batch *batch) {
             .title = app_rom_name(rom),
             .file_name = rom->file.file_name,
             .format = format,
+            /* A sent PS1 disc's cue sheet, one of its ROM's several (app_sends.c). */
+            .file_id = rom->multiple_files ? rom->file.id : 0,
             .target = plan->path,
             .size = rom->file.size,
             .has_crc32 = rom->file.has_crc32,
             .crc32 = rom->file.crc32,
             .replace_target = plan->replaces_own,
+            .own_folder = installer->folder_file_name != NULL,
             .replace_size = plan->own_size,
         };
     }

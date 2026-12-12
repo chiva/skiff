@@ -38,8 +38,10 @@
 /* The CA bundle in the Skiff folder that the release ships (Mozilla's roots, as curl publishes
  * them): the server certificates trusted when config.ini sets no ca_file. A ca_file replaces it. */
 #define SKIFF_APP_DEFAULT_CA_FILE "cacert.pem"
-/* The platform the app browses and the installer it downloads with. */
+/* The platform the library lists, and the other one whose games the app installs when RomM sends
+ * them (PS1 games, which run on the PSP's own PS1 emulator), by their RomM slugs. */
 #define SKIFF_APP_PLATFORM_SLUG "psp"
+#define SKIFF_APP_PS1_PLATFORM_SLUG "psx"
 
 /* The body, the area between header and footer, in pixels on the PSP: its height, a line or list
  * row, the gap above the first block and between blocks (lines, progress bar, list), and the

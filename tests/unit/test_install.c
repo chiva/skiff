@@ -30,6 +30,9 @@ static fake_storage storage;
 static skiff_storage_roots roots;
 static skiff_install_manifest *manifest;
 static const skiff_installer *psp;
+static const skiff_installer *ps1;
+/* The installer plan_with() plans under: psp unless a test says ps1. */
+static const skiff_installer *installer;
 static skiff_romm_rom_summary rom;
 static skiff_romm_file file;
 static skiff_install_plan plan;
@@ -49,6 +52,9 @@ void setUp(void) {
     TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_install_manifest_create(&manifest));
     psp = skiff_install_find_installer("psp");
     TEST_ASSERT_NOT_NULL(psp);
+    ps1 = skiff_install_find_installer("psx");
+    TEST_ASSERT_NOT_NULL(ps1);
+    installer = psp;
     memset(&rom, 0, sizeof rom);
     rom.id = ROM_ID;
     rom.size = GAME_SIZE;
@@ -74,6 +80,9 @@ void tearDown(void) {
 static void put_file_of(const char *logical, size_t size) {
     char path[SKIFF_STORAGE_PATH_MAX];
     TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_storage_resolve(&roots, logical, path, sizeof path));
+    char folder[SKIFF_STORAGE_PATH_MAX];
+    snprintf(folder, sizeof folder, "%.*s", (int)(strrchr(path, '/') - path), path);
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_storage_mkdirs(posix, folder));
     unsigned char *data = calloc(1, size);
     TEST_ASSERT_NOT_NULL(data);
     TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_storage_replace_whole(posix, path, data, size));
@@ -110,8 +119,8 @@ static int queued_game_iso(void *ctx, const char *logical) {
 }
 
 static skiff_err plan_with(skiff_install_taken_fn taken) {
-    const skiff_err err = skiff_install_plan_download(psp, &rom, &file, format, &roots, manifest,
-                                                      &storage.base, taken, NULL, &plan);
+    const skiff_err err = skiff_install_plan_download(installer, &rom, &file, format, &roots,
+                                                      manifest, &storage.base, taken, NULL, &plan);
     TEST_PRINTF("plan %s as %s -> %s: %s (renamed %d, replaces own %d)", file.file_name,
                 format == SKIFF_ROMM_FORMAT_STORED ? "stored" : skiff_romm_format_name(format),
                 skiff_err_name(err), plan.logical_path, plan.renamed, plan.replaces_own);
@@ -464,6 +473,275 @@ static void test_skiffs_converted_copy_is_replaced_in_its_format_only(void) {
     TEST_PRINTF("asked for as ZSO, the CSO is not a copy of that: it stays");
     format = SKIFF_ROMM_FORMAT_ZSO;
     assert_planned("games:/Game.zso", 0, 0);
+}
+
+/* ---- PS1 games: a folder each in PSP/GAME ---- */
+
+#define PS1_DISC "Game (USA).chd"
+#define PS1_EBOOT "ps1games:/Game (USA)/EBOOT.PBP"
+#define PS1_EBOOT_WITH_ID "ps1games:/Game (USA) [12]/EBOOT.PBP"
+
+/* RomM stores the PS1 game as a CHD, which Skiff asks for as an EBOOT. */
+static void a_ps1_disc(void) {
+    installer = ps1;
+    snprintf(rom.fs_name, sizeof rom.fs_name, PS1_DISC);
+    snprintf(file.file_name, sizeof file.file_name, PS1_DISC);
+    format = SKIFF_ROMM_FORMAT_PBP;
+}
+
+static void make_folder(const char *logical) {
+    char path[SKIFF_STORAGE_PATH_MAX];
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_storage_resolve(&roots, logical, path, sizeof path));
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_storage_mkdirs(posix, path));
+    TEST_PRINTF("folder on the Memory Stick: %s", logical);
+}
+
+static void test_the_ps1_installer_takes_eboots_and_chd_discs(void) {
+    TEST_ASSERT_EQUAL_PTR(ps1, skiff_install_find_installer("PSX"));
+    TEST_ASSERT_EQUAL_STRING(SKIFF_STORAGE_ROOT_PS1_GAMES, ps1->target_dir);
+    TEST_ASSERT_EQUAL_STRING("EBOOT.PBP", ps1->folder_file_name);
+    TEST_ASSERT_NULL(psp->folder_file_name);
+    a_ps1_disc();
+    TEST_ASSERT_EQUAL_INT(SKIFF_INSTALL_NEEDS_CONVERSION, skiff_install_check(ps1, &rom, &file));
+    snprintf(file.file_name, sizeof file.file_name, "Game (USA).PBP");
+    TEST_ASSERT_EQUAL_INT(SKIFF_INSTALL_SUPPORTED, skiff_install_check(ps1, &rom, &file));
+    TEST_PRINTF("a cue sheet converts too (RomM finds its tracks beside it); a track alone is "
+                "nothing, and an .iso has lost its raw sectors");
+    snprintf(file.file_name, sizeof file.file_name, "Game (USA).cue");
+    TEST_ASSERT_EQUAL_INT(SKIFF_INSTALL_NEEDS_CONVERSION, skiff_install_check(ps1, &rom, &file));
+    TEST_ASSERT_EQUAL_INT(
+        SKIFF_ROMM_FORMAT_PBP,
+        skiff_install_format_for(ps1, "Game (USA).CUE", SKIFF_INSTALL_ANY_FORMAT));
+    snprintf(file.file_name, sizeof file.file_name, "Game (USA).bin");
+    TEST_ASSERT_EQUAL_INT(SKIFF_INSTALL_UNKNOWN_EXTENSION, skiff_install_check(ps1, &rom, &file));
+    snprintf(file.file_name, sizeof file.file_name, "Game (USA).iso");
+    TEST_ASSERT_EQUAL_INT(SKIFF_INSTALL_UNKNOWN_EXTENSION, skiff_install_check(ps1, &rom, &file));
+
+    TEST_ASSERT_EQUAL_INT(SKIFF_ROMM_FORMAT_PBP,
+                          skiff_install_format_for(ps1, PS1_DISC, SKIFF_INSTALL_ANY_FORMAT));
+    TEST_ASSERT_EQUAL_INT(SKIFF_ROMM_FORMAT_PBP,
+                          skiff_install_format_for(ps1, PS1_DISC, OFFERS(SKIFF_ROMM_FORMAT_PBP)));
+    TEST_PRINTF("a RomM that offers no EBOOT for the disc, and a PSP game stored as CHD");
+    TEST_ASSERT_EQUAL_INT(SKIFF_ROMM_FORMAT_STORED,
+                          skiff_install_format_for(ps1, PS1_DISC, OFFERS(SKIFF_ROMM_FORMAT_CSO)));
+    TEST_ASSERT_EQUAL_INT(SKIFF_ROMM_FORMAT_STORED,
+                          skiff_install_format_for(psp, "Game.chd", OFFERS(SKIFF_ROMM_FORMAT_PBP)));
+    TEST_ASSERT_EQUAL_INT(
+        SKIFF_ROMM_FORMAT_STORED,
+        skiff_install_format_for(ps1, "Game (USA).pbp", SKIFF_INSTALL_ANY_FORMAT));
+}
+
+/* ---- A PS1 disc stored as a cue sheet with its tracks: a ROM of several files ---- */
+
+#define CUE_SHEET "Game (USA).cue"
+#define CUE_SHEET_ID 48U
+#define CUE_ROM_BYTES 700000U
+#define CUE_ROM_CRC32 0x1234abcdU
+
+static void add_file(skiff_romm_rom *several, uint64_t id, const char *name, uint64_t size) {
+    skiff_romm_file *added = &several->files[several->stored_count++];
+    several->file_count = several->stored_count;
+    added->id = id;
+    snprintf(added->file_name, sizeof added->file_name, "%s", name);
+    added->size = size;
+    added->has_crc32 = 1;
+    added->crc32 = (uint32_t)id;
+    TEST_PRINTF("file %llu: %s, %llu bytes", (unsigned long long)id, name,
+                (unsigned long long)size);
+}
+
+/* RomM's folder of a data track, an audio track and their sheet (which sorts last). */
+static void a_cue_rom(skiff_romm_rom *several) {
+    memset(several, 0, sizeof *several);
+    several->summary = rom;
+    several->summary.multiple_files = 1;
+    several->summary.size = CUE_ROM_BYTES;
+    several->summary.has_crc32 = 1;
+    several->summary.crc32 = CUE_ROM_CRC32;
+    add_file(several, 46, "Game (USA) (Track 1).bin", 600000);
+    add_file(several, 47, "Game (USA) (Track 2).bin", 99900);
+    add_file(several, CUE_SHEET_ID, CUE_SHEET, 100);
+}
+
+static void test_a_cue_sheet_stands_for_a_ps1_disc_of_several_files(void) {
+    static skiff_romm_rom several;
+    a_cue_rom(&several);
+    skiff_romm_file entry;
+    TEST_ASSERT_TRUE(skiff_install_entry_file(ps1, &several, &entry));
+    TEST_PRINTF("entry: %s, id %llu, %llu bytes", entry.file_name, (unsigned long long)entry.id,
+                (unsigned long long)entry.size);
+    TEST_ASSERT_EQUAL_STRING(CUE_SHEET, entry.file_name);
+    TEST_ASSERT_EQUAL_UINT64(CUE_SHEET_ID, entry.id);
+    TEST_PRINTF("with the whole ROM's size and CRC-32: that is what RomM converts");
+    TEST_ASSERT_EQUAL_UINT64(CUE_ROM_BYTES, entry.size);
+    TEST_ASSERT_TRUE(entry.has_crc32);
+    TEST_ASSERT_EQUAL_HEX32(CUE_ROM_CRC32, entry.crc32);
+    TEST_ASSERT_EQUAL_INT(SKIFF_INSTALL_NEEDS_CONVERSION,
+                          skiff_install_check(ps1, &several.summary, &entry));
+
+    TEST_PRINTF("it gets the folder its name gives, like any PS1 game");
+    installer = ps1;
+    rom = several.summary;
+    file = entry;
+    format = SKIFF_ROMM_FORMAT_PBP;
+    assert_planned(PS1_EBOOT, 0, 0);
+
+    TEST_PRINTF("a track is not a sheet, and the PSP installer has none");
+    TEST_ASSERT_EQUAL_INT(SKIFF_INSTALL_MULTIPLE_FILES,
+                          skiff_install_check(ps1, &several.summary, &several.files[0]));
+    TEST_ASSERT_FALSE(skiff_install_entry_file(psp, &several, &entry));
+    TEST_ASSERT_EQUAL_INT(SKIFF_INSTALL_MULTIPLE_FILES,
+                          skiff_install_check(psp, &several.summary, &several.files[2]));
+}
+
+static void test_several_files_without_one_usable_sheet_have_no_entry_file(void) {
+    static skiff_romm_rom several;
+    skiff_romm_file entry;
+    TEST_PRINTF("a game of two discs has a sheet each");
+    a_cue_rom(&several);
+    add_file(&several, 49, "Game (USA) (Disc 2).cue", 100);
+    TEST_ASSERT_FALSE(skiff_install_entry_file(ps1, &several, &entry));
+    TEST_PRINTF("no sheet at all: a CHD with a patch beside it");
+    memset(&several, 0, sizeof several);
+    add_file(&several, 50, "Game (USA).chd", 600000);
+    add_file(&several, 51, "Game (USA).sbi", 100);
+    TEST_ASSERT_FALSE(skiff_install_entry_file(ps1, &several, &entry));
+    TEST_PRINTF("a sheet whose id RomM did not give cannot be asked for");
+    a_cue_rom(&several);
+    several.files[2].id = 0;
+    TEST_ASSERT_FALSE(skiff_install_entry_file(ps1, &several, &entry));
+    TEST_PRINTF("more files than are kept: the sheet may be among those left out");
+    a_cue_rom(&several);
+    several.file_count = SKIFF_ROMM_FILES_MAX + 1;
+    TEST_ASSERT_FALSE(skiff_install_entry_file(ps1, &several, &entry));
+    TEST_PRINTF("no files, and NULL arguments");
+    memset(&several, 0, sizeof several);
+    TEST_ASSERT_FALSE(skiff_install_entry_file(ps1, &several, &entry));
+    a_cue_rom(&several);
+    TEST_ASSERT_FALSE(skiff_install_entry_file(NULL, &several, &entry));
+    TEST_ASSERT_FALSE(skiff_install_entry_file(ps1, NULL, &entry));
+    TEST_ASSERT_FALSE(skiff_install_entry_file(ps1, &several, NULL));
+    TEST_PRINTF("a ROM of one file installs from it as it is, sheet or not");
+    memset(&several, 0, sizeof several);
+    add_file(&several, 52, PS1_DISC, 600000);
+    TEST_ASSERT_TRUE(skiff_install_entry_file(ps1, &several, &entry));
+    TEST_ASSERT_EQUAL_STRING(PS1_DISC, entry.file_name);
+    TEST_ASSERT_EQUAL_UINT64(600000, entry.size);
+}
+
+static void test_a_ps1_game_goes_into_a_folder_of_its_own(void) {
+    a_ps1_disc();
+    assert_planned(PS1_EBOOT, 0, 0);
+    TEST_PRINTF("an EBOOT RomM stores goes to the same place, as stored");
+    snprintf(file.file_name, sizeof file.file_name, "Game (USA).pbp");
+    format = SKIFF_ROMM_FORMAT_STORED;
+    assert_planned(PS1_EBOOT, 0, 0);
+    TEST_PRINTF("a dot in the name is part of the folder's name, not an extension");
+    snprintf(file.file_name, sizeof file.file_name, "Game Vol. 2.chd");
+    format = SKIFF_ROMM_FORMAT_PBP;
+    assert_planned("ps1games:/Game Vol. 2/EBOOT.PBP", 0, 0);
+    make_folder("ps1games:/Game Vol. 2");
+    assert_planned("ps1games:/Game Vol. 2 [12]/EBOOT.PBP", 1, 0);
+}
+
+static void test_a_ps1_game_never_goes_into_a_folder_that_exists(void) {
+    a_ps1_disc();
+    TEST_PRINTF("even an empty one: Skiff did not make it");
+    make_folder("ps1games:/Game (USA)");
+    assert_planned(PS1_EBOOT_WITH_ID, 1, 0);
+    make_folder("ps1games:/Game (USA) [12]");
+    TEST_ASSERT_EQUAL_INT(SKIFF_ERR_STORAGE_NAME_TAKEN, plan_download());
+    TEST_ASSERT_EQUAL_STRING("", plan.logical_path);
+}
+
+static int queued_ps1_eboot(void *ctx, const char *logical) {
+    (void)ctx;
+    return strcmp(logical, PS1_EBOOT) == 0;
+}
+
+static void test_a_ps1_folder_promised_to_a_download_is_taken(void) {
+    a_ps1_disc();
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, plan_with(queued_ps1_eboot));
+    TEST_ASSERT_EQUAL_STRING(PS1_EBOOT_WITH_ID, plan.logical_path);
+    TEST_PRINTF("and one holding another download's partial files");
+    put_file_of(PS1_EBOOT SKIFF_DOWNLOAD_PART_SUFFIX, 3);
+    assert_planned(PS1_EBOOT_WITH_ID, 1, 0);
+}
+
+static void test_skiffs_own_ps1_eboot_is_replaced_in_its_folder(void) {
+    a_ps1_disc();
+    skiff_install_record record = record_of(ROM_ID, PS1_DISC, PS1_EBOOT);
+    record.size = 5;
+    record.has_source = 1;
+    record.source_size = GAME_SIZE;
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_install_manifest_record(manifest, &record));
+    put_file_of(PS1_EBOOT, 5);
+    assert_planned(PS1_EBOOT, 0, 1);
+    TEST_ASSERT_EQUAL_UINT64(5, plan.own_size);
+    TEST_PRINTF("replaced outside Skiff since: no longer Skiff's, and its folder neither");
+    put_file_of(PS1_EBOOT, 6);
+    assert_planned(PS1_EBOOT_WITH_ID, 1, 0);
+    TEST_PRINTF("another game's record there: taken");
+    TEST_ASSERT_EQUAL_INT(1, skiff_install_manifest_forget(manifest, ROM_ID, PS1_DISC));
+    add_record(OTHER_ROM_ID, "Other.chd", PS1_EBOOT);
+    assert_planned(PS1_EBOOT_WITH_ID, 1, 0);
+}
+
+static void test_a_record_never_sends_a_ps1_game_outside_a_game_folder(void) {
+    a_ps1_disc();
+    TEST_PRINTF("Skiff's own EBOOT, a file straight in PSP/GAME, a file deeper, another name");
+    static const char *const ELSEWHERE[] = {
+        "ps1games:/Skiff/EBOOT.PBP",
+        "ps1games:/EBOOT.PBP",
+        "ps1games:/Game (USA)/Disc/EBOOT.PBP",
+        "ps1games:/Game (USA)/PARAM.SFO",
+        "games:/Game (USA).pbp",
+    };
+    for (size_t i = 0; i < sizeof ELSEWHERE / sizeof ELSEWHERE[0]; i++) {
+        skiff_install_manifest_forget(manifest, ROM_ID, PS1_DISC);
+        add_record(ROM_ID, PS1_DISC, ELSEWHERE[i]);
+        put_file(ELSEWHERE[i]);
+        TEST_ASSERT_EQUAL_STRING(skiff_err_name(SKIFF_OK), skiff_err_name(plan_download()));
+        TEST_PRINTF("%s -> %s", ELSEWHERE[i], plan.logical_path);
+        TEST_ASSERT_NOT_EQUAL(0, strcmp(ELSEWHERE[i], plan.logical_path));
+        TEST_ASSERT_EQUAL_INT(0, plan.replaces_own);
+    }
+}
+
+static void test_a_ps1_file_without_a_name_before_its_extension_is_refused(void) {
+    a_ps1_disc();
+    snprintf(file.file_name, sizeof file.file_name, "Game (USA).pbp");
+    TEST_PRINTF("an EBOOT as a format: Skiff downloads it as RomM stores it");
+    TEST_ASSERT_EQUAL_INT(SKIFF_ERR_INVALID_ARG, plan_download());
+    TEST_PRINTF("a disc as stored: the PSP cannot run a CHD");
+    snprintf(file.file_name, sizeof file.file_name, PS1_DISC);
+    format = SKIFF_ROMM_FORMAT_STORED;
+    TEST_ASSERT_EQUAL_INT(SKIFF_ERR_INVALID_ARG, plan_download());
+}
+
+static void test_a_ps1_record_survives_the_manifest_and_reconcile(void) {
+    skiff_install_record record = record_of(ROM_ID, PS1_DISC, PS1_EBOOT);
+    record.has_source = 1;
+    record.source_size = 7;
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_install_manifest_record(manifest, &record));
+    put_file(PS1_EBOOT);
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK,
+                          skiff_install_manifest_save(manifest, &storage.base, manifest_path));
+    TEST_ASSERT_EQUAL_INT(SKIFF_INSTALL_LOADED, load());
+    const skiff_install_record *read = skiff_install_manifest_find(manifest, ROM_ID, PS1_DISC);
+    TEST_ASSERT_NOT_NULL(read);
+    TEST_ASSERT_EQUAL_STRING(PS1_EBOOT, read->path);
+    size_t forgotten = 9;
+    TEST_ASSERT_EQUAL_INT(
+        SKIFF_OK, skiff_install_manifest_reconcile(manifest, &storage.base, &roots, &forgotten));
+    TEST_ASSERT_EQUAL_size_t(0, forgotten);
+    TEST_PRINTF("its EBOOT deleted from the XMB: the record goes");
+    char path[SKIFF_STORAGE_PATH_MAX];
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_storage_resolve(&roots, PS1_EBOOT, path, sizeof path));
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_storage_remove(posix, path));
+    TEST_ASSERT_EQUAL_INT(
+        SKIFF_OK, skiff_install_manifest_reconcile(manifest, &storage.base, &roots, &forgotten));
+    TEST_ASSERT_EQUAL_size_t(1, forgotten);
 }
 
 /* ---- Library status ---- */
@@ -960,6 +1238,16 @@ int main(void) {
     RUN_TEST(test_a_damaged_manifest_loads_empty_and_is_replaced_on_save);
     RUN_TEST(test_a_damaged_manifest_is_kept_aside_not_overwritten);
     RUN_TEST(test_a_damaged_manifest_that_cannot_be_moved_is_not_overwritten);
+    RUN_TEST(test_the_ps1_installer_takes_eboots_and_chd_discs);
+    RUN_TEST(test_a_cue_sheet_stands_for_a_ps1_disc_of_several_files);
+    RUN_TEST(test_several_files_without_one_usable_sheet_have_no_entry_file);
+    RUN_TEST(test_a_ps1_game_goes_into_a_folder_of_its_own);
+    RUN_TEST(test_a_ps1_game_never_goes_into_a_folder_that_exists);
+    RUN_TEST(test_a_ps1_folder_promised_to_a_download_is_taken);
+    RUN_TEST(test_skiffs_own_ps1_eboot_is_replaced_in_its_folder);
+    RUN_TEST(test_a_record_never_sends_a_ps1_game_outside_a_game_folder);
+    RUN_TEST(test_a_ps1_file_without_a_name_before_its_extension_is_refused);
+    RUN_TEST(test_a_ps1_record_survives_the_manifest_and_reconcile);
     RUN_TEST(test_a_manifest_too_large_or_too_dense_is_damaged);
     RUN_TEST(test_the_manifest_holds_at_most_its_cap);
     RUN_TEST(test_a_full_manifest_of_the_longest_names_still_saves);

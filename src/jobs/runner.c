@@ -235,8 +235,12 @@ static skiff_err attempt(run *r, skiff_transport *transport, const skiff_job *jo
     memset(&file, 0, sizeof file);
     memcpy(file.file_name, job->file_name, strlen(job->file_name) + 1);
     file.name_status = SKIFF_ROMM_NAME_OK;
+    file.id = job->file_id;
     char url[SKIFF_ROMM_CONTENT_URL_MAX];
-    err = skiff_romm_content_url(r->env->romm, job->rom_id, &file, job->format, url, sizeof url);
+    err = job->file_id != 0 ? skiff_romm_member_url(r->env->romm, job->rom_id, &file, job->format,
+                                                    url, sizeof url)
+                            : skiff_romm_content_url(r->env->romm, job->rom_id, &file, job->format,
+                                                     url, sizeof url);
     if (err != SKIFF_OK) {
         return err;
     }
@@ -348,7 +352,7 @@ static void conclude(run *r, const skiff_job *taken, skiff_job_state state, skif
      * queue. Files that cannot be deleted fail the job with the Memory Stick's error; a retry
      * resumes from them. */
     if (state == SKIFF_JOB_CANCELLED && saved == SKIFF_OK) {
-        const skiff_err err = skiff_download_discard(jobs->storage, taken->target);
+        const skiff_err err = jobs_discard_download(jobs, taken->target, taken->own_folder);
         if (err != SKIFF_OK) {
             state = SKIFF_JOB_FAILED;
             error = err;

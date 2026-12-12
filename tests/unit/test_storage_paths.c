@@ -32,12 +32,14 @@ static void test_roots_follow_the_memory_stick(void) {
     TEST_ASSERT_EQUAL_STRING("ms0:/PSP/GAME/Skiff", roots.app);
     TEST_ASSERT_EQUAL_STRING("ms0:/ISO", roots.games);
     TEST_ASSERT_EQUAL_STRING("ms0:/PSP/SAVEDATA", roots.saves);
+    TEST_ASSERT_EQUAL_STRING("ms0:/PSP/GAME", roots.ps1_games);
 }
 
 static void test_roots_follow_a_psp_go_internal_storage(void) {
     TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_storage_roots_from_program(PSP_GO_EBOOT, &roots));
     TEST_ASSERT_EQUAL_STRING("ef0:/ISO", roots.games);
     TEST_ASSERT_EQUAL_STRING("ef0:/PSP/GAME/Skiff", roots.app);
+    TEST_ASSERT_EQUAL_STRING("ef0:/PSP/GAME", roots.ps1_games);
 }
 
 static void test_an_eboot_at_the_top_of_the_device_has_the_device_as_app(void) {
@@ -107,6 +109,7 @@ static void test_logical_paths_resolve_on_their_root(void) {
     TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_storage_roots_from_program(MEMORY_STICK_EBOOT, &roots));
     assert_resolves("games:/Skiff Test.iso", "ms0:/ISO/Skiff Test.iso");
     assert_resolves("games:", "ms0:/ISO");
+    assert_resolves("ps1games:/Skiff Test/EBOOT.PBP", "ms0:/PSP/GAME/Skiff Test/EBOOT.PBP");
     assert_resolves("saves:/ULUS10064DATA00/DATA.BIN",
                     "ms0:/PSP/SAVEDATA/ULUS10064DATA00/DATA.BIN");
     assert_resolves("app:/skiff.log", "ms0:/PSP/GAME/Skiff/skiff.log");
@@ -181,6 +184,10 @@ static void test_real_paths_go_back_to_their_root(void) {
     assert_logical("ms0:/ISO", "games:");
     assert_logical("ms0:/PSP/SAVEDATA/ULUS10064DATA00/DATA.BIN", "saves:/ULUS10064DATA00/DATA.BIN");
     assert_logical("ms0:/PSP/GAME/Skiff/installed.json", "app:/installed.json");
+    TEST_PRINTF("app: is inside ps1games: and wins there; a game's folder beside it does not");
+    assert_logical("ms0:/PSP/GAME/Skiff", "app:");
+    assert_logical("ms0:/PSP/GAME/Skiff Test/EBOOT.PBP", "ps1games:/Skiff Test/EBOOT.PBP");
+    assert_logical("ms0:/PSP/GAME", "ps1games:");
     assert_logical("ms0:/ISO/Pok\xC3\xA9mon [12].iso", "games:/Pok\xC3\xA9mon [12].iso");
 }
 

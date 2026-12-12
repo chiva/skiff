@@ -176,7 +176,7 @@ in the PSP's language, for a game Skiff did not add, and Skiff's header then say
 added, 1 not added (see RomM)":
 
 - a game of another platform: RomM offers Install on device for games of any platform, but Skiff
-  only installs PSP games (error 219);
+  only installs PSP and PS1 games (error 219);
 - a game Skiff cannot install: a folder of several files, not an `.iso`, `.cso` or `.zso` file, or
   a `.chd` file when RomM does not convert downloads;
 - a game Skiff installed that RomM has changed since: open it in Skiff to replace your copy;

@@ -95,11 +95,10 @@ enum {
     STORAGE_BLOCKS = 3,
     STORAGE_PATCH_OFFSET = 100000,
     /* speed: the Memory Stick tests' write size (the engine's before it moved to 1 MiB), the
-     * alignment the Memory Stick's DMA works in, what newlib's malloc() guarantees, and how many
-     * parts of the file writes are timed in. */
+     * alignment the Memory Stick's DMA works in, and how many parts of the file writes are timed
+     * in. */
     SPEED_BLOCK_BYTES = 128 * 1024,
     MS_ALIGNMENT = 64,
-    MALLOC_ALIGNMENT = 8,
     SPEED_PARTS = 4,
     /* The paced Memory Stick test writes this much, one block per SPEED_PACE_US. */
     SPEED_PACED_BYTES = 16 * 1024 * 1024,
@@ -111,6 +110,15 @@ enum {
     WRITER_PRIORITY = 0x18,
     WRITER_STACK_BYTES = 0x4000,
 };
+
+/* What newlib's malloc() guarantees, and so where an ordinary buffer can start short of the
+ * Memory Stick's DMA alignment. newlib 4.6 defines it (16 on MIPS, in <sys/config.h>); older
+ * pspdev releases leave it to malloc's default of 8. */
+#ifndef MALLOC_ALIGNMENT
+#define MALLOC_ALIGNMENT 8
+#endif
+_Static_assert(MALLOC_ALIGNMENT % MS_ALIGNMENT != 0,
+               "the ms-unaligned tests need a malloc alignment short of the DMA alignment");
 
 #define US_PER_S (1000LL * 1000)
 #define WIFI_JOIN_TIMEOUT_US (30LL * 1000 * 1000)

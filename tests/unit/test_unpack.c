@@ -180,7 +180,8 @@ static void write_zip(size_t size) {
     FILE *file = fopen(zip_path, "wb");
     TEST_ASSERT_NOT_NULL(file);
     TEST_ASSERT_EQUAL_size_t(size, fwrite(zip, 1, size, file));
-    TEST_ASSERT_EQUAL_INT(0, fclose(file));
+    const int closed = fclose(file);
+    TEST_ASSERT_EQUAL_INT(0, closed);
 }
 
 /* Asked before every buffer: stops once it has been asked stop_after times (0 for never). */
@@ -455,7 +456,8 @@ static void test_a_game_left_half_unpacked_is_removed_before_the_space_check(voi
     FILE *stale = fopen(out_path, "wb");
     TEST_ASSERT_NOT_NULL(stale);
     TEST_ASSERT_EQUAL_size_t(GAME_BYTES, fwrite(game, 1, GAME_BYTES, stale));
-    TEST_ASSERT_EQUAL_INT(0, fclose(stale));
+    const int stale_closed = fclose(stale);
+    TEST_ASSERT_EQUAL_INT(0, stale_closed);
     storage.on_call = watch_out_removal;
     skiff_unpack_result result;
     TEST_ASSERT_EQUAL_INT(SKIFF_OK, unpack_zip(size, 1, game_crc(SMALL_GAME_BYTES), &result));
@@ -468,7 +470,8 @@ static void test_a_game_left_half_unpacked_is_removed_before_the_space_check(voi
     storage.remove_error = SKIFF_ERR_STORAGE_IO;
     stale = fopen(out_path, "wb");
     TEST_ASSERT_NOT_NULL(stale);
-    TEST_ASSERT_EQUAL_INT(0, fclose(stale));
+    const int empty_closed = fclose(stale);
+    TEST_ASSERT_EQUAL_INT(0, empty_closed);
     TEST_ASSERT_EQUAL_INT(SKIFF_ERR_STORAGE_IO,
                           unpack_zip(size, 1, game_crc(SMALL_GAME_BYTES), &result));
 }

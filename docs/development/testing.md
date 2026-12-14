@@ -350,9 +350,10 @@ every power-on. Run it several times, power-cycling the PSP in between; a single
 compare against.
 `scripts/memstick.sh results` prints both files.
 
-Without ARK there is nothing to measure, so the probe checks instead that Skiff's hook refuses, TLS
-fails closed, and the reason reported is `SKIFF_ERR_NET_NEEDS_ARK` (`SKIFF KIRK PROBE NO ARK OK`).
-PPSSPP has no ARK, so that is what CI runs (`scripts/dev.sh kirk-probe`).
+Without ARK's `sctrlKernelRand()` there is nothing to measure, so the probe checks instead that
+Skiff's hook refuses, TLS fails closed, and the reason reported is `SKIFF_ERR_NET_NEEDS_ARK`
+(`SKIFF KIRK PROBE NO ARK OK`). PPSSPP 2.0 emulates ARK-4's SystemCtrl but not `sctrlKernelRand()`,
+as other custom firmware may, so that is what CI runs (`scripts/dev.sh kirk-probe`).
 
 ## Network probe
 

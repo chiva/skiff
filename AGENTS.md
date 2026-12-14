@@ -35,11 +35,12 @@ All builds and checks run in containers. Docker is the only prerequisite.
 | Release zip | `scripts/dev.sh package` → `dist/` |
 | Icon PNGs from `assets/brand/` SVGs | `scripts/dev.sh icons` → `assets/{psp,github}/` (commit them) |
 | Hardware tier without PSPLINK | `scripts/memstick.sh install\|results\|uninstall <mount>` (host only, no Docker) |
+| Verify and pin a TLS library bump (on Renovate's branch) | `scripts/bump-tls.sh [curl] [mbedtls]` (host only; commits, never pushes) |
 
 `scripts/dev.sh` accepts several commands: `scripts/dev.sh test asan lint psp selftest tls-probe kirk-probe`.
 CI runs these same commands, so the compiler matrix lives only in `HOST_COMPILERS` in `dev.sh`.
 PSP builds use the `skiff-toolchain` image (`docker/toolchain.Dockerfile`): pspdev, pinned as
-`tag@digest`, plus Mbed TLS 4.1 and curl 8.24 pinned by SHA256, and Nayuki's QR Code generator
+`tag@digest`, plus Mbed TLS 4.1 LTS and curl pinned by SHA256, and Nayuki's QR Code generator
 (pairing address, `docker/qrcodegen/build-qrcodegen.sh`), also built into the host image. Covers
 use pspdev's libpng 1.6.53; the host image builds the same release, pinned by SHA256. The host
 image builds the same TLS stack from the same script (`docker/toolchain/build-tls.sh`), so versions

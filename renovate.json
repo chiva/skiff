@@ -12,7 +12,7 @@
   ],
   "customManagers": [
     {
-      "description": "Mbed TLS, built by docker/toolchain/build-tls.sh for the toolchain and host images. The PR fails the sha256sum check until a maintainer verifies the new archive and updates MBEDTLS_SHA256 (docs/development/toolchain.md).",
+      "description": "Mbed TLS, built by docker/toolchain/build-tls.sh for the toolchain and host images. The PR fails the sha256sum check until a maintainer runs scripts/bump-tls.sh on its branch (docs/development/toolchain.md).",
       "customType": "regex",
       "managerFilePatterns": [
         "/^docker/toolchain/build-tls\\.sh$/"
@@ -25,7 +25,7 @@
       "extractVersionTemplate": "^mbedtls-(?<version>[\\d.]+)$"
     },
     {
-      "description": "curl, built by docker/toolchain/build-tls.sh for the toolchain and host images. curl's own tags (curl-8_22_0) are not semver, so the official curlimages/curl image tags stand in as the release feed. The PR fails the sha256sum check until a maintainer verifies the signed archive and updates CURL_SHA256.",
+      "description": "curl, built by docker/toolchain/build-tls.sh for the toolchain and host images. curl's own tags (curl-8_22_0) are not semver, so the official curlimages/curl image tags stand in as the release feed. The PR fails the sha256sum check until a maintainer runs scripts/bump-tls.sh on its branch, which verifies the signed archive and pins CURL_SHA256.",
       "customType": "regex",
       "managerFilePatterns": [
         "/^docker/toolchain/build-tls\\.sh$/"
@@ -83,7 +83,7 @@
       "automerge": false
     },
     {
-      "description": "TLS library bumps get their own PR and need a manual checksum update after verifying the archive, so CI stays red until a maintainer does it.",
+      "description": "TLS library bumps get their own PR and stay red until a maintainer runs scripts/bump-tls.sh on its branch. That commit stops Renovate rebasing the branch, so bring it up to date with gh pr update-branch.",
       "matchPackageNames": [
         "Mbed-TLS/mbedtls",
         "curlimages/curl"

@@ -37,8 +37,10 @@ changes, not pulled from a registry. Why it replaces pspdev's TLS packages: [TLS
 
 | Library | Version | Why |
 |---|---|---|
-| Mbed TLS | 4.1.2 (LTS, supported until March 2029) | TLS 1.3; 3.6 LTS ends March 2027 |
-| curl | 8.24.0 | HTTP/HTTPS only, IPv4, no optional dependencies |
+| Mbed TLS | 4.1 LTS (supported until March 2029) | TLS 1.3; 3.6 LTS ends March 2027 |
+| curl | latest release | HTTP/HTTPS only, IPv4, no optional dependencies |
+
+The exact versions and their checksums live only in `docker/toolchain/build-tls.sh`.
 
 pspdev's `curl`, `mbedtls` and `libzip` (the only other package depending on pspdev's mbedtls) are
 removed first so no 2.28 header or archive can be picked up. Neither library needs a PSP patch.
@@ -87,15 +89,26 @@ which made every certificate look issued in the future.
 
 **Bumping a version.** Renovate opens a "TLS libraries" PR that fails the image's `sha256sum -c`
 on purpose (each archive gets three attempts, so the log shows the archive's URL and "SHA256 mismatch"
-three times). Verify the new archive, then update its `*_SHA256` value in
-`docker/toolchain/build-tls.sh`:
+three times). On the PR's branch, run `scripts/bump-tls.sh` (host only; needs curl, git, gpg and
+gpgv). It verifies each library whose version changed, pins the new `*_SHA256` in
+`docker/toolchain/build-tls.sh` and commits that file, with what it checked in the commit body. It
+never pushes. Push the branch yourself. Renovate stops rebasing a branch once someone else has
+committed to it, so if GitHub shows it behind `main`, run `gh pr update-branch <number>` (the PR is
+squash-merged, so the merge commit does not reach `main`). Review the library's changelog before
+merging: the checks below prove where the archive came from, not what changed in it.
 
-- Mbed TLS: compare with the SHA256 in the release notes
-  (`gh release view mbedtls-<version> --repo Mbed-TLS/mbedtls`).
-- curl: check the signature with Daniel Stenberg's key, fingerprint
-  `27EDEAF22F3ABCEB50DB9A125CC908FDB71E12C2`
-  (`gpgv --keyring <dearmored key> curl-<version>.tar.bz2.asc curl-<version>.tar.bz2`), then
-  `sha256sum` the archive.
+- curl: the archive's detached signature must verify, by the key whose fingerprint is
+  `CURL_SIGNER_FINGERPRINT` in `build-tls.sh` (Daniel Stenberg's). The key file is downloaded from
+  his site; only the pinned fingerprint is trusted.
+- Mbed TLS: it publishes no signatures (no `.asc`, unsigned tags, no attestations). The archive,
+  the release's `sha256sum.txt` and the SHA256 in its release notes must agree. All three come
+  from the same GitHub release, so this catches a corrupt or mismatched upload, not a compromised
+  release: Mbed TLS is trusted on first use, and the pin only keeps an archive from changing after
+  that.
+
+`tests/tooling/bump-tls-test.sh` checks the script offline (pre-commit runs it whenever the script
+or `build-tls.sh` changes), including that it refuses an archive signed by another key, a tampered
+archive and release notes that disagree.
 
 Mbed TLS stays on the 4.1 LTS line (Renovate's `allowedVersions`); moving to the next LTS is a
 deliberate change.

@@ -38,11 +38,23 @@ readonly MBEDTLS_RELEASE_API="${SKIFF_BUMP_MBEDTLS_RELEASE_API:-https://api.gith
 
 WORK="$(mktemp -d)"
 readonly WORK
-trap 'rm -rf "$WORK"' EXIT
+readonly BUILD_TLS_BACKUP="$WORK/build-tls.sh.orig"
 
 # Set by verify_curl and verify_mbedtls.
 VERIFIED_SHA256=""
 VERIFIED_DETAIL=""
+# True from the first pin until the commit lands: any exit in between puts build-tls.sh back, so a
+# failed run never leaves an uncommitted pin that the next run refuses to work over.
+RESTORE_BUILD_TLS=false
+
+on_exit() {
+  if [[ "$RESTORE_BUILD_TLS" == true ]]; then
+    cp -p "$BUILD_TLS_BACKUP" "$BUILD_TLS"
+    echo "$BUILD_TLS_RELATIVE restored; nothing was committed" >&2
+  fi
+  rm -rf "$WORK"
+}
+trap on_exit EXIT
 
 die() {
   echo "error: $*" >&2
@@ -141,7 +153,8 @@ verify_mbedtls() {
 }
 
 main() {
-  local libraries=() pinned=() details=() library prefix name version current subject tool
+  local libraries=() prefixes=() checksums=() pinned=() details=()
+  local library prefix name version current subject tool index
   if (($# == 0)); then
     libraries=("${ALL_LIBRARIES[@]}")
   fi
@@ -163,6 +176,7 @@ main() {
   git -C "$REPO_ROOT" diff --quiet HEAD -- "$BUILD_TLS_RELATIVE" ||
     die "$BUILD_TLS_RELATIVE has uncommitted changes; commit or discard them first"
 
+  # Verify every library before touching build-tls.sh.
   for library in "${libraries[@]}"; do
     case "$library" in
     curl) prefix=CURL name=curl ;;
@@ -175,8 +189,9 @@ main() {
       echo "$name $version: already pinned"
       continue
     fi
-    pin_sha256 "$prefix" "$VERIFIED_SHA256"
-    echo "$name $version: pinned $VERIFIED_SHA256"
+    echo "$name $version: verified $VERIFIED_SHA256"
+    prefixes+=("$prefix")
+    checksums+=("$VERIFIED_SHA256")
     pinned+=("$name $version")
     details+=("$VERIFIED_DETAIL")
   done
@@ -184,6 +199,11 @@ main() {
   if ((${#pinned[@]} == 0)); then
     return
   fi
+  cp -p "$BUILD_TLS" "$BUILD_TLS_BACKUP"
+  RESTORE_BUILD_TLS=true
+  for index in "${!prefixes[@]}"; do
+    pin_sha256 "${prefixes[$index]}" "${checksums[$index]}"
+  done
   if ((${#pinned[@]} == 1)); then
     subject="build(docker): pin ${pinned[0]} archive checksum"
   else
@@ -191,6 +211,7 @@ main() {
   fi
   git -C "$REPO_ROOT" commit --quiet -m "$subject" -m "$(printf '%s\n' "${details[@]}")" \
     -- "$BUILD_TLS_RELATIVE"
+  RESTORE_BUILD_TLS=false
   echo "Committed \"$subject\". Push the branch; if GitHub shows it behind main, run" \
     "gh pr update-branch <number>."
 }

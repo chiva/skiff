@@ -249,6 +249,36 @@ test_no_argument_pins_both_in_one_commit() {
     expect "body lines" "$(git -C "$repo" log -1 --format=%b | grep -c .)" 2
 }
 
+test_a_failure_after_a_verified_library_leaves_nothing_to_clean_up() {
+  publish_curl "$SIGNER"
+  publish_mbedtls actual "$STALE_SHA256"
+  local repo status=0 retry=0
+  repo="$(new_repo partial)"
+  bump "$repo" || status=$?
+  expect_refused "$repo" "$status" "the release notes say $STALE_SHA256" &&
+    expect "working tree clean" "$(git -C "$repo" status --porcelain)" "" || return 1
+  publish_mbedtls actual actual
+  bump "$repo" || retry=$?
+  expect "retry exit status" "$retry" 0 &&
+    expect "commits after retry" "$(commits "$repo")" 2
+}
+
+test_a_failed_commit_restores_build_tls() {
+  publish_curl "$SIGNER"
+  local repo status=0 retry=0
+  repo="$(new_repo commit-fails)"
+  mkdir -p "$repo/.git/no-hooks"
+  printf '#!/bin/sh\necho "hook refuses" >&2\nexit 1\n' >"$repo/.git/no-hooks/pre-commit"
+  chmod 755 "$repo/.git/no-hooks/pre-commit"
+  bump "$repo" curl || status=$?
+  expect_refused "$repo" "$status" "restored; nothing was committed" &&
+    expect "working tree clean" "$(git -C "$repo" status --porcelain)" "" || return 1
+  rm "$repo/.git/no-hooks/pre-commit"
+  bump "$repo" curl || retry=$?
+  expect "retry exit status" "$retry" 0 &&
+    expect "commits after retry" "$(commits "$repo")" 2
+}
+
 test_unknown_library_is_a_usage_error() {
   local repo status=0
   repo="$(new_repo usage)"

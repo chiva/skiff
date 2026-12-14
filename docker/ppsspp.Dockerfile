@@ -20,7 +20,7 @@ RUN f=/etc/apt/sources.list.d/debian.sources \
  && echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99snapshot
 
 FROM base AS build
-ARG PPSSPP_COMMIT=fa50bb1976065c4f8b1b47af227d367fe9771555 # v1.20.4
+ARG PPSSPP_COMMIT=30ac244e064748164c2ea4a135a597761aa1ab63 # v2.0
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       build-essential ca-certificates cmake git libgl1-mesa-dev libglu1-mesa-dev libsdl2-dev \

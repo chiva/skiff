@@ -173,8 +173,11 @@ main() {
     command -v "$tool" >/dev/null 2>&1 || die "$tool is required"
   done
   [[ -f "$BUILD_TLS" ]] || die "$BUILD_TLS_RELATIVE not found"
-  git -C "$REPO_ROOT" diff --quiet HEAD -- "$BUILD_TLS_RELATIVE" ||
+  # Staged and working-tree edits both count: the path-specific commit below would replace either.
+  if ! git -C "$REPO_ROOT" diff --quiet HEAD -- "$BUILD_TLS_RELATIVE" ||
+    ! git -C "$REPO_ROOT" diff --cached --quiet -- "$BUILD_TLS_RELATIVE"; then
     die "$BUILD_TLS_RELATIVE has uncommitted changes; commit or discard them first"
+  fi
 
   # Verify every library before touching build-tls.sh.
   for library in "${libraries[@]}"; do

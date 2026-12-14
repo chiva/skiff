@@ -279,6 +279,21 @@ test_a_failed_commit_restores_build_tls() {
     expect "commits after retry" "$(commits "$repo")" 2
 }
 
+test_staged_build_tls_changes_are_refused_and_kept() {
+  publish_curl "$SIGNER"
+  local repo status=0
+  repo="$(new_repo staged)"
+  echo "# staged edit" >>"$repo/$BUILD_TLS_RELATIVE"
+  git -C "$repo" add "$BUILD_TLS_RELATIVE"
+  git -C "$repo" checkout -- "$BUILD_TLS_RELATIVE"
+  bump "$repo" curl || status=$?
+  expect "exit status" "$status" 1 &&
+    expect "commits" "$(commits "$repo")" 1 &&
+    expect "error" "$(grep -c -F "has uncommitted changes" "$repo.err")" 1 &&
+    expect "staged edit kept" \
+      "$(git -C "$repo" show ":$BUILD_TLS_RELATIVE" | grep -c -F "# staged edit")" 1
+}
+
 test_unknown_library_is_a_usage_error() {
   local repo status=0
   repo="$(new_repo usage)"

@@ -116,8 +116,10 @@ existing ones.
   date-related: read `sceRtcGetCurrentTick` (UTC) instead.
 - ARK custom firmware functions are imported through hand-written stubs in
   `src/platform/psp/ark_sysctrl.S` (pspsdk ships none). A NID is the first four bytes of SHA-1 of the
-  function name, read little-endian; an import from a library that is not loaded returns
-  `0x8002013A`, so check `sctrlHENGetVersion()` before trusting other ARK calls.
+  function name, read little-endian; an unlinked import returns `0x8002013A`, whether its library
+  is missing or only that function is. `sctrlHENGetVersion()` shows that some SystemCtrlForUser is
+  loaded (PPSSPP 2.0 emulates ARK-4's), not that ARK-only functions such as `sctrlKernelRand()` are:
+  `kirk_entropy.c` checks that one is linked before trusting it.
 - `scripts/dev.sh` works from git worktrees (it mounts the main repository's `.git` read-only in the
   containers). Parallel sessions should each work in their own worktree, never switch branches in
   a shared checkout.

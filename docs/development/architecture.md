@@ -1113,7 +1113,9 @@ tests, which turn TLS off for the session if the generator repeats a word, alter
 There is no fallback. Without ARK, or after a health failure, the hook refuses and TLS
 initialisation fails. `skiff_psp_entropy_status()` tells the two apart, so the player sees what to
 do: `SKIFF_ERR_NET_NEEDS_ARK` (install ARK) or `SKIFF_ERR_NET_ENTROPY` (generator failure, report a
-bug). The KIRK probe checks the no-ARK path in CI, where PPSSPP has no ARK. Skiff does not fall back
+bug). ARK counts as present only when `sctrlKernelRand()` is linked: `sctrlHENGetVersion()` alone
+also answers on custom firmware without it, and on PPSSPP 2.0, which emulates ARK-4's SystemCtrl
+but not `sctrlKernelRand()`. The KIRK probe checks that no-ARK path in CI. Skiff does not fall back
 to the toolchain's default source, which derives its output from the clock
 ([TLS](tls.md#what-pspdev-provides)). The refusal covers plain HTTP too: since curl 7.57,
 `curl_global_init()` always initialises TLS, so without entropy no connection of any kind can be

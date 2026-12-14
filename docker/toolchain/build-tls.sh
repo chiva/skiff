@@ -14,7 +14,7 @@ set -eu
 MBEDTLS_VERSION=4.1.2
 MBEDTLS_SHA256=392215e5e4846df04e2f4c4516079303bd73edde837d8f3e68fb4d4d7ddf0126
 CURL_VERSION=8.24.0
-CURL_SHA256=95b22eb32bf6d1fa6e3e9463bdb61cece3efc56d86576a9b3cbd428246a6d854
+CURL_SHA256=ceb3210eb2fb7b7fe7f461fb128da4eb7e71214717d7418ecfd01149041e7822
 
 readonly PREFIX="${1:?usage: build-tls.sh <prefix> [extra cmake arguments...]}"
 shift

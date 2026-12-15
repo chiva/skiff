@@ -73,18 +73,18 @@ when the output contains `SKIFF <NAME> OK`. It runs `skiff_selftest` (`SELFTEST`
 [UI prototype](#ui-prototype)), `skiff_bench` (`BENCH NO ARK`, see [Benchmark](#benchmark)) and
 `skiff_resume_probe` (`RESUME PROBE NO ARK`, see [Resume probe](#resume-probe)) and `skiff_jobs_probe`
 (`JOBS PROBE NO ARK`, see [Jobs probe](#jobs-probe)), and `skiff_app_smoke` (`APP SMOKE`, see
-[App smoke test](#app-smoke-test)). PPSSPPHeadless only shows a
-program's stdout inside its full log (`-l`, lines starting `I stdout: `), so the script extracts
-those lines and prints the end of the log when the marker is missing. The first local run builds the
+[App smoke test](#app-smoke-test)). PPSSPPHeadless writes the
+program's stdout to its own stdout and its full log (`-l`) to stderr; the script checks the former
+for the marker and prints the end of the log when the marker is missing. The first local run builds the
 PPSSPP image, which takes several minutes; later runs reuse it.
 
 PPSSPP does not emulate the PSP's Wi-Fi hardware or real Memory Stick timing, so networking and
 storage behaviour must also be checked on hardware. Its timings mean nothing either: frame and load
 times count only from a PSP.
 
-`docker/ppsspp.Dockerfile` patches one line of PPSSPP: on Linux it refuses every program read of
-`flash0:` (where the firmware fonts live). The build fails if the patch stops applying, so a PPSSPP
-bump shows whether it is still needed.
+PPSSPP 2.0 serves `flash0:` (where the firmware fonts live) from a NAND directory that is empty
+unless a firmware is installed, so the script passes `--nand` pointing at PPSSPP's bundled assets
+(`SKIFF_PPSSPP_NAND`, set by `docker/ppsspp.Dockerfile`).
 
 ## Release zip
 

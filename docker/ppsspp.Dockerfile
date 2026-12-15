@@ -20,35 +20,33 @@ RUN f=/etc/apt/sources.list.d/debian.sources \
  && echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99snapshot
 
 FROM base AS build
-ARG PPSSPP_COMMIT=fa50bb1976065c4f8b1b47af227d367fe9771555 # v1.20.4
+ARG PPSSPP_COMMIT=30ac244e064748164c2ea4a135a597761aa1ab63 # v2.0
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      build-essential ca-certificates cmake git libgl1-mesa-dev libglu1-mesa-dev libsdl2-dev \
-      ninja-build python3 \
+      build-essential ca-certificates cmake git libgl1-mesa-dev libglu1-mesa-dev ninja-build python3 \
  && rm -rf /var/lib/apt/lists/*
 
 # Shallow fetch of the pinned commit only; the full history is about a gigabyte.
 RUN git init -q /ppsspp \
  && git -C /ppsspp fetch -q --depth 1 https://github.com/hrydgard/ppsspp.git "$PPSSPP_COMMIT" \
  && git -C /ppsspp checkout -q FETCH_HEAD \
- && git -C /ppsspp -c submodule.ffmpeg.update=none submodule update --init --recursive --depth 1
-# On Linux, PPSSPP serves flash0: from a VFS that accepts only plain reads, but sceIoOpen always adds
-# PPSSPP's internal "quiet" flag, so every read of flash0: from a program fails (seen with the
-# firmware fonts the UI prototype loads; still unfixed upstream as of v1.20.4). Mask the flag. The
-# last grep fails the build if the patch no longer applies, so a PPSSPP bump re-checks it.
-RUN f=/ppsspp/Core/FileSystems/DirectoryFileSystem.cpp \
- && sed -i '/^int VFSFileSystem::OpenFile/,/^}/ s/if (access != FILEACCESS_READ) {/if ((access \& ~FILEACCESS_PPSSPP_QUIET) != FILEACCESS_READ) {/' "$f" \
- && grep -qF 'if ((access & ~FILEACCESS_PPSSPP_QUIET) != FILEACCESS_READ) {' "$f"
-# The ffmpeg submodule (prebuilt media libraries for every platform) is gigabytes and only serves
-# video and audio playback, which the self-test never uses; skip it and build without FFmpeg.
+ && git -C /ppsspp submodule update --init --recursive --depth 1
+# FFmpeg (built from ext/ffmpeg) only serves video and audio playback, which no check EBOOT uses.
+# PPSSPP 2.0 requires SDL3 and SDL3_ttf for its desktop frontend, even for the headless target.
+# HEADLESS_CROSS builds PPSSPPHeadless alone with no SDL, which upstream supports for any
+# headless-only build: --graphics=software, all run_eboot.sh uses, needs no graphics context.
 RUN cmake -S /ppsspp -B /ppsspp/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DHEADLESS=ON \
-      -DUNITTEST=OFF -DUSING_QT_UI=OFF -DUSE_FFMPEG=OFF -DUSE_DISCORD=OFF \
+      -DHEADLESS_CROSS=ON -DUNITTEST=OFF -DUSING_QT_UI=OFF -DUSE_FFMPEG=OFF -DUSE_DISCORD=OFF \
  && cmake --build /ppsspp/build --target PPSSPPHeadless
 
 FROM base
 RUN apt-get update \
- && apt-get install -y --no-install-recommends libgl1 libglu1-mesa libsdl2-2.0-0 \
+ && apt-get install -y --no-install-recommends libgl1 libglu1-mesa \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=build /ppsspp/build/PPSSPPHeadless /usr/local/bin/PPSSPPHeadless
 COPY --from=build /ppsspp/assets /usr/local/share/ppsspp/assets
+# PPSSPP 2.0 serves flash0: from a NAND directory, empty unless a firmware is installed, rather than
+# from its bundled assets. tests/emulator/run_eboot.sh passes this as --nand, so flash0: holds the
+# bundled firmware fonts the UI loads.
+ENV SKIFF_PPSSPP_NAND=/usr/local/share/ppsspp/assets
 WORKDIR /src

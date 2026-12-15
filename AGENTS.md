@@ -81,7 +81,10 @@ existing ones.
 - `create_pbp_file` defaults to `MEMSIZE=2` (limited memory); `cmake/SkiffPsp.cmake` passes
   `MEMSIZE 1` so 64 MB models get their full RAM.
 - PPSSPPHeadless (2.0) writes a program's stdout to its own stdout and its log (`-l`) to stderr;
-  1.x printed the program's output only inside the log, prefixed `I stdout: `.
+  1.x printed the program's output only inside the log, prefixed `I stdout: `. It backs the emulated
+  PSP's memory with a file in `/dev/shm`, more than Docker's default 64 MB: run its image with
+  `--shm-size` (`PPSSPP_SHM_SIZE` in `scripts/dev.sh`, the emulator job's env in CI), or it dies at
+  random with a Bus error (`run_eboot.sh` refuses to start instead).
 - Check EBOOTs report through `src/platform/psp/report.h` (stdout, screen, and `result.txt` next to
   the EBOOT, found from `argv[0]`); a new check EBOOT should use it too.
 - Every package linked into the app's EBOOT goes in `scripts/psp-packages.txt` so its licence ships

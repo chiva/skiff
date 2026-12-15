@@ -8,6 +8,9 @@ readonly REPO_ROOT
 readonly TOOLCHAIN_IMAGE="skiff-toolchain"
 readonly HOST_IMAGE="skiff-host"
 readonly PPSSPP_IMAGE="skiff-ppsspp"
+# PPSSPP backs the emulated PSP's memory with a file in /dev/shm, more than Docker's default 64 MB
+# for a 64 MB model (tests/emulator/run_eboot.sh checks the size). CI passes the same value.
+readonly PPSSPP_SHM_SIZE="256m"
 # The UI prototype draws a full screen for 10 emulated seconds in the software renderer, which can
 # outlast the emulator's default 30 s on a slow host (tests/emulator/run_eboot.sh). CI passes the same
 # value in its UI prototype step.
@@ -145,7 +148,8 @@ run_toolchain() {
 run_emulator() {
   local eboot="$1" name="$2"
   ensure_ppsspp_image
-  docker run --rm "${SOURCE_MOUNTS[@]}" -w /src "$PPSSPP_IMAGE" tests/emulator/run_eboot.sh "$eboot" \
+  docker run --rm --shm-size="$PPSSPP_SHM_SIZE" "${SOURCE_MOUNTS[@]}" -w /src "$PPSSPP_IMAGE" \
+    tests/emulator/run_eboot.sh "$eboot" \
     "$name" "${@:3}"
 }
 

@@ -28,6 +28,11 @@ readonly MAX_ATTEMPTS=3
 readonly LOG_TAIL_LINES=40
 # Set by docker/ppsspp.Dockerfile: the directory above the flash0/ that holds the firmware fonts.
 readonly NAND_ROOT="${SKIFF_PPSSPP_NAND:?run this in the skiff-ppsspp image (docker/ppsspp.Dockerfile)}"
+# PPSSPP backs the emulated PSP's memory (64 MB of RAM for our EBOOTs, plus VRAM and the Media
+# Engine's) with a sparse file in /dev/shm. Docker's default 64 MB tmpfs cannot hold it: PPSSPP
+# then dies with a Bus error at a random point, whenever it first touches a page past the limit.
+readonly SHM_DIR=/dev/shm
+readonly MIN_SHM_KB=$((128 * 1024))
 
 WORK="$(mktemp -d)"
 readonly WORK
@@ -41,6 +46,12 @@ if [[ ! "$TIMEOUT_SECONDS" =~ ^[1-9][0-9]*$ ]]; then
 fi
 if [[ ! -f "$EBOOT" ]]; then
   echo "error: $EBOOT not found; build it first with scripts/dev.sh psp" >&2
+  exit 1
+fi
+shm_kb="$(df -Pk "$SHM_DIR" | awk 'NR == 2 { print $2 }')"
+if ((shm_kb < MIN_SHM_KB)); then
+  echo "error: $SHM_DIR holds $((shm_kb / 1024)) MB, PPSSPP needs at least $((MIN_SHM_KB / 1024)) MB;" \
+    "start the container with docker run --shm-size (PPSSPP_SHM_SIZE in scripts/dev.sh)" >&2
   exit 1
 fi
 

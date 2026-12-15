@@ -18,7 +18,13 @@
 
 #include "ark_sysctrl.h"
 
-enum { BITS_PER_BYTE = 8 };
+enum {
+    BITS_PER_BYTE = 8,
+    /* Reads that must all return SKIFF_PSP_IMPORT_NOT_LINKED before sctrlKernelRand() counts as
+     * unlinked. A real KIRK word matches that constant once in 2^32 reads; both reads do once in
+     * 2^64, and even then TLS only refuses with the wrong reason. */
+    KERNEL_RAND_LINK_READS = 2,
+};
 
 typedef enum ark_state { ARK_UNCHECKED, ARK_PRESENT, ARK_MISSING } ark_state;
 
@@ -31,11 +37,25 @@ static skiff_err read_kirk(void *ctx, uint32_t *word) {
 static ark_state ark = ARK_UNCHECKED;
 static skiff_entropy_source kirk_source = {.read = read_kirk};
 
-/* Without ARK every ARK import returns SKIFF_PSP_IMPORT_NOT_LINKED. The health test would reject
- * that constant at the second word; checking once up front refuses before reading any. */
+/* sctrlHENGetVersion() only shows that some custom firmware's SystemCtrlForUser is loaded. ARK-4
+ * and ARK-5 export sctrlKernelRand() too; firmware that exports the library without it (PPSSPP 2.0
+ * emulates ARK-4's SystemCtrl that way) leaves the import unlinked, and every call returns
+ * SKIFF_PSP_IMPORT_NOT_LINKED. The words read here are discarded. */
+static int kernel_rand_linked(void) {
+    for (int read = 0; read < KERNEL_RAND_LINK_READS; ++read) {
+        if (sctrlKernelRand() != (unsigned int)SKIFF_PSP_IMPORT_NOT_LINKED) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* Without sctrlKernelRand() the health test would reject the constant at the second word; checking
+ * once up front refuses before reading any, with SKIFF_ERR_NET_NEEDS_ARK as the reason. */
 static int ark_present(void) {
     if (ark == ARK_UNCHECKED) {
-        ark = sctrlHENGetVersion() == SKIFF_PSP_IMPORT_NOT_LINKED ? ARK_MISSING : ARK_PRESENT;
+        const int system_ctrl = sctrlHENGetVersion() != SKIFF_PSP_IMPORT_NOT_LINKED;
+        ark = system_ctrl && kernel_rand_linked() ? ARK_PRESENT : ARK_MISSING;
     }
     return ark == ARK_PRESENT;
 }

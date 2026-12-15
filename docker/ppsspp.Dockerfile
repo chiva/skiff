@@ -35,13 +35,13 @@ RUN git init -q /ppsspp \
 # PPSSPP 2.0 requires SDL3 and SDL3_ttf for its desktop frontend, even for the headless target.
 # HEADLESS_CROSS builds PPSSPPHeadless alone with no SDL, which upstream supports for any
 # headless-only build: --graphics=software, all run_eboot.sh uses, needs no graphics context.
-RUN cmake -S /ppsspp -B /ppsspp/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DHEADLESS=ON \
+RUN cmake -S /ppsspp -B /ppsspp/build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DHEADLESS=ON \
       -DHEADLESS_CROSS=ON -DUNITTEST=OFF -DUSING_QT_UI=OFF -DUSE_FFMPEG=OFF -DUSE_DISCORD=OFF \
  && cmake --build /ppsspp/build --target PPSSPPHeadless
 
 FROM base
 RUN apt-get update \
- && apt-get install -y --no-install-recommends libgl1 libglu1-mesa \
+ && apt-get install -y --no-install-recommends libgl1 libglu1-mesa gdb \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=build /ppsspp/build/PPSSPPHeadless /usr/local/bin/PPSSPPHeadless
 COPY --from=build /ppsspp/assets /usr/local/share/ppsspp/assets

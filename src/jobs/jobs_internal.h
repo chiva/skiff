@@ -84,6 +84,11 @@ void jobs_set_progress(skiff_jobs *jobs, const skiff_jobs_event *event);
 /* Commit lock held, state lock not: sets the job's state, error and attempts, saves the queue and,
  * as mode says, publishes the change and tells the UI. Returns the save's result, or
  * SKIFF_ERR_STORAGE_NOT_FOUND when no job has id. */
+/* Deletes a cancelled download's partial files (skiff_download_discard()), and then the folder
+ * target is in when it is the job's own and empty (skiff_job.own_folder); a folder that stays is
+ * no error. */
+skiff_err jobs_discard_download(skiff_jobs *jobs, const char *target, int own_folder);
+
 skiff_err jobs_commit_state(skiff_jobs *jobs, uint32_t id, skiff_job_state state, skiff_err error,
                             uint32_t attempts, jobs_commit_mode mode);
 

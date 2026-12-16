@@ -54,7 +54,7 @@
       "The save from RomM does not match RomM's checksum; sync it again")                          \
     X(SKIFF_ERR_ROMM_SENDS_FORBIDDEN, 218,                                                         \
       "RomM did not let this PSP receive games: pair again and allow it")                          \
-    X(SKIFF_ERR_ROMM_SEND_NOT_PSP, 219, "That game is not a PSP game")                             \
+    X(SKIFF_ERR_ROMM_SEND_NOT_PSP, 219, "Skiff can't install games of that platform")              \
     X(SKIFF_ERR_ROMM_CONVERTING, 220, "RomM is still converting the game")                         \
     X(SKIFF_ERR_ROMM_CONVERSION_UNAVAILABLE, 221, "RomM cannot convert this game for the PSP")     \
     X(SKIFF_ERR_ROMM_CONVERSION_TIMEOUT, 222, "RomM took too long to convert the game")            \

@@ -10,6 +10,8 @@
  *   app:    the EBOOT's folder (PSP/GAME/Skiff): config.ini, skiff.log, certificates
  *   games:  <device>/ISO, where PSP games go
  *   saves:  <device>/PSP/SAVEDATA, where the firmware keeps saves
+ *   ps1games:  <device>/PSP/GAME, where a PS1 game goes, in a folder of its own. app: is inside
+ *           it, and wins for a path under both (skiff_storage_logical_path())
  *
  * Names that come from RomM pass through skiff_storage_safe_name() before they become part of a
  * path (AGENTS.md: paths built from RomM data are sanitised before touching the Memory Stick).
@@ -23,8 +25,10 @@
 #define SKIFF_STORAGE_ROOT_APP "app:"
 #define SKIFF_STORAGE_ROOT_GAMES "games:"
 #define SKIFF_STORAGE_ROOT_SAVES "saves:"
+#define SKIFF_STORAGE_ROOT_PS1_GAMES "ps1games:"
 #define SKIFF_STORAGE_GAMES_FOLDER "/ISO"
 #define SKIFF_STORAGE_SAVES_FOLDER "/PSP/SAVEDATA"
+#define SKIFF_STORAGE_PS1_GAMES_FOLDER "/PSP/GAME"
 
 /* A safe name's buffer is SKIFF_STORAGE_NAME_MAX (skiff/storage.h), shared with folder listings. */
 /* A name from RomM longer than this (in bytes) is refused rather than sanitised: no file system
@@ -38,6 +42,7 @@ typedef struct skiff_storage_roots {
     char app[SKIFF_STORAGE_PATH_MAX];
     char games[SKIFF_STORAGE_PATH_MAX];
     char saves[SKIFF_STORAGE_PATH_MAX];
+    char ps1_games[SKIFF_STORAGE_PATH_MAX];
 } skiff_storage_roots;
 
 /*

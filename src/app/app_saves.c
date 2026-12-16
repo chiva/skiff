@@ -338,12 +338,18 @@ static void start_check(skiff_app *app) {
     call->list = saves->work;
     call->force_hash = saves->want_force;
     call->lookup_cursor = saves->lookup_cursor;
-    call->has_platform = app->has_platform;
-    call->platform_id = app->platform.id;
+    /* Saves are PSP games' alone, whichever platform the library lists: a PS1 game's memory
+     * cards are not synced, so neither its platform nor its installed copies are looked at. */
+    call->platform_id = app->platforms[APP_PLATFORM_LIBRARY].id;
+    call->has_platform = call->platform_id != 0;
     app_lock_manifest(app);
     call->installed_count = 0;
     for (size_t i = 0; i < app->manifest->count && i < SKIFF_INSTALL_RECORDS_MAX; i++) {
-        call->installed[call->installed_count++] = app->manifest->records[i].rom_id;
+        const skiff_install_record *record = &app->manifest->records[i];
+        if (strncmp(record->path, SKIFF_STORAGE_ROOT_GAMES "/", sizeof SKIFF_STORAGE_ROOT_GAMES) ==
+            0) {
+            call->installed[call->installed_count++] = record->rom_id;
+        }
     }
     app_unlock_manifest(app);
     saves->want_check = 0;

@@ -70,7 +70,7 @@
       "La partida de RomM no coincide con su suma de comprobación; vuelve a sincronizarla")        \
     X(SKIFF_ERR_ROMM_SENDS_FORBIDDEN,                                                              \
       "RomM no deja que esta PSP reciba juegos: vincúlala de nuevo y permítelo")                   \
-    X(SKIFF_ERR_ROMM_SEND_NOT_PSP, "Ese juego no es de PSP")                                       \
+    X(SKIFF_ERR_ROMM_SEND_NOT_PSP, "Skiff no puede instalar juegos de esa plataforma")             \
     X(SKIFF_ERR_ROMM_CONVERTING, "RomM aún está convirtiendo el juego")                            \
     X(SKIFF_ERR_ROMM_CONVERSION_UNAVAILABLE, "RomM no puede convertir este juego para la PSP")     \
     X(SKIFF_ERR_ROMM_CONVERSION_TIMEOUT, "RomM ha tardado demasiado en convertir el juego")        \

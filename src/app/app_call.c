@@ -41,7 +41,8 @@ static void run(void *arg) {
         call->err = skiff_romm_heartbeat(call->romm, &call->server);
         break;
     case CALL_PLATFORM:
-        call->err = skiff_romm_find_platform(call->romm, SKIFF_APP_PLATFORM_SLUG, &call->platform);
+        call->err = skiff_romm_find_platforms(call->romm, APP_PLATFORM_SLUGS, APP_PLATFORM_COUNT,
+                                              call->platforms);
         break;
     case CALL_PAGE:
     case CALL_BATCH_PAGE: {

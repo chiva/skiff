@@ -99,8 +99,8 @@ static int call_for_listed_games(const skiff_app *app) {
     skiff_romm_list_filter filter = SKIFF_ROMM_LIST_ALL;
     uint64_t collection_id = 0;
     app_current_list(app, &filter, &collection_id);
-    return app_games_listed(app) && app->call.filter == filter &&
-           app->call.collection_id == collection_id;
+    return app_games_listed(app) && app->call.platform_id == app->platform.id &&
+           app->call.filter == filter && app->call.collection_id == collection_id;
 }
 
 /* The page is on its way: a call for it runs, and its result will be kept. */
@@ -330,9 +330,16 @@ void app_request_run(skiff_app *app) {
 
 /* ---- What a ROM shows ---- */
 
-/* The file a PSP game downloads: its only one. NULL when RomM lists none or several. */
-static const skiff_romm_file *only_file(const skiff_romm_rom *rom) {
-    return rom->file_count == 1 && rom->stored_count == 1 ? &rom->files[0] : NULL;
+/* The file the details' game downloads, into *out: its only one, or the cue sheet that stands for
+ * a PS1 disc's several (skiff_install_entry_file()). 0 when it has none. */
+static int entry_file(const skiff_app *app, skiff_romm_file *out) {
+    return skiff_install_entry_file(app->installer, &app->rom, out);
+}
+
+/* What names file in its download: its id when it is one of the details' ROM's several, 0 for the
+ * ROM's only file (skiff_job.file_id). */
+static uint64_t member_id(const skiff_app *app, const skiff_romm_file *file) {
+    return app->rom.file_count > 1 ? file->id : 0;
 }
 
 /* A list item stands for its one file by its fs_name. */
@@ -350,9 +357,14 @@ static skiff_install_support support_of(const skiff_app *app, const skiff_romm_r
 
 int app_rom_downloadable(const skiff_app *app, const skiff_romm_rom_summary *rom) {
     const skiff_install_support support = support_of(app, rom, NULL);
-    /* A list has no download_formats: the heartbeat says whether RomM may convert it. */
-    return support == SKIFF_INSTALL_SUPPORTED ||
-           (support == SKIFF_INSTALL_NEEDS_CONVERSION && app->server.conversion_enabled);
+    /* A list has no download_formats: the heartbeat says whether RomM may convert it. Nor has it a
+     * folder's files: under an installer that takes a cue sheet with its tracks, the details tell
+     * whether the folder is one. */
+    const int may_convert =
+        support == SKIFF_INSTALL_NEEDS_CONVERSION ||
+        (support == SKIFF_INSTALL_MULTIPLE_FILES && app->installer != NULL &&
+         app->installer->sheet_extensions != NULL && rom->name_status == SKIFF_ROMM_NAME_OK);
+    return support == SKIFF_INSTALL_SUPPORTED || (may_convert && app->server.conversion_enabled);
 }
 
 void app_rom_detail(skiff_app *app, const skiff_romm_rom_summary *rom, char *out, size_t size) {
@@ -423,6 +435,19 @@ static void show_source(skiff_app *app, app_source source) {
     (void)request_missing_page(app);
 }
 
+/* Left or right on the d-pad: the library lists the platform on that side, in the list it was
+ * showing, when RomM has both and it is not the one listed already (so a held button stops at
+ * the last one). */
+static void show_platform(skiff_app *app, int index) {
+    if (!app_platforms_both(app) || index == app->listed_platform) {
+        return;
+    }
+    app_list_platform(app, index);
+    skiff_log_write(app->log, SKIFF_LOG_INFO, SKIFF_APP_LOG_TAG, "library: %s games",
+                    app_platform_label(index));
+    show_source(app, app->source);
+}
+
 static app_source next_source(app_source source) {
     switch (source) {
     case SOURCE_ALL:
@@ -473,6 +498,11 @@ void app_library_update(skiff_app *app, unsigned actions) {
     }
     if ((actions & SKIFF_UI_ACTION_SELECT) && app->has_platform) {
         show_source(app, next_source(app->source));
+        return;
+    }
+    if (actions & (SKIFF_UI_ACTION_LEFT | SKIFF_UI_ACTION_RIGHT)) {
+        show_platform(app, (actions & SKIFF_UI_ACTION_RIGHT) != 0 ? APP_PLATFORM_PS1
+                                                                  : APP_PLATFORM_LIBRARY);
         return;
     }
     /* Back walks out of the collections: from a collection's games to the list, from the list on
@@ -539,29 +569,36 @@ skiff_text_id app_install_support_text(skiff_install_support support) {
 }
 
 /* The format the details' game downloads in: RomM converts it into the first of the installer's
- * formats its details offer; SKIFF_ROMM_FORMAT_STORED for a file downloaded as stored, or none. */
+ * formats its details offer; SKIFF_ROMM_FORMAT_STORED for a file downloaded as stored, or none.
+ * RomM offers formats only for a ROM of one file: for a cue sheet among several, the heartbeat
+ * says whether RomM may convert it, as for a list. */
 skiff_romm_format app_details_format(const skiff_app *app) {
-    const skiff_romm_file *file = only_file(&app->rom);
-    return file != NULL ? skiff_install_format_for(app->installer, file->file_name,
-                                                   app->rom.download_formats)
-                        : SKIFF_ROMM_FORMAT_STORED;
+    skiff_romm_file file;
+    if (!entry_file(app, &file)) {
+        return SKIFF_ROMM_FORMAT_STORED;
+    }
+    const unsigned heartbeat = app->server.conversion_enabled ? SKIFF_INSTALL_ANY_FORMAT : 0U;
+    return skiff_install_format_for(app->installer, file.file_name,
+                                    member_id(app, &file) != 0 ? heartbeat
+                                                               : app->rom.download_formats);
 }
 
 skiff_text_id app_details_refusal(const skiff_app *app) {
-    if (app->rom.file_count > 1) {
-        return SKIFF_TEXT_INSTALL_MULTIPLE_FILES;
+    skiff_romm_file file;
+    const uint64_t platform_id = app->rom.summary.platform_id;
+    if (!entry_file(app, &file)) {
+        return app_platform_text(app, platform_id,
+                                 app->rom.file_count > 1 ? SKIFF_TEXT_INSTALL_MULTIPLE_FILES
+                                                         : SKIFF_TEXT_INSTALL_UNKNOWN_EXTENSION);
     }
-    const skiff_romm_file *file = only_file(&app->rom);
-    if (file == NULL) {
-        return SKIFF_TEXT_INSTALL_UNKNOWN_EXTENSION;
-    }
-    const skiff_install_support support = support_of(app, &app->rom.summary, file);
+    const skiff_install_support support = support_of(app, &app->rom.summary, &file);
     if (support == SKIFF_INSTALL_NEEDS_CONVERSION &&
         app_details_format(app) != SKIFF_ROMM_FORMAT_STORED) {
         return SKIFF_TEXT_COUNT;
     }
-    return support == SKIFF_INSTALL_SUPPORTED ? SKIFF_TEXT_COUNT
-                                              : app_install_support_text(support);
+    return support == SKIFF_INSTALL_SUPPORTED
+               ? SKIFF_TEXT_COUNT
+               : app_platform_text(app, platform_id, app_install_support_text(support));
 }
 
 /* A logical path a queued download is promised: skiff_install_plan_download()'s taken hook. */
@@ -581,7 +618,10 @@ static int promised(void *ctx, const char *logical_path) {
 }
 
 static void queue_download(skiff_app *app) {
-    const skiff_romm_file *file = only_file(&app->rom);
+    /* download() found the file before asking. */
+    skiff_romm_file entry;
+    (void)entry_file(app, &entry);
+    const skiff_romm_file *file = &entry;
     const skiff_romm_format format = app_details_format(app);
     skiff_install_plan plan;
     app_lock_manifest(app);
@@ -591,7 +631,7 @@ static void queue_download(skiff_app *app) {
     app_unlock_manifest(app);
     char games[SKIFF_STORAGE_PATH_MAX];
     if (err == SKIFF_OK) {
-        err = skiff_storage_resolve(&app->config.roots, SKIFF_STORAGE_ROOT_GAMES, games,
+        err = skiff_storage_resolve(&app->config.roots, app->installer->target_dir, games,
                                     sizeof games);
     }
     if (err == SKIFF_OK) {
@@ -604,11 +644,13 @@ static void queue_download(skiff_app *app) {
             .title = app_rom_name(&app->rom.summary),
             .file_name = file->file_name,
             .format = format,
+            .file_id = member_id(app, file),
             .target = plan.path,
             .size = file->size,
             .has_crc32 = file->has_crc32,
             .crc32 = file->crc32,
             .replace_target = plan.replaces_own,
+            .own_folder = app->installer->folder_file_name != NULL,
             .replace_size = plan.own_size,
         };
         err = skiff_jobs_add(app->jobs, &request, &id);
@@ -677,8 +719,9 @@ static void download(skiff_app *app) {
                       MESSAGE_BACK, SKIFF_APP_SCREEN_DETAILS);
         return;
     }
-    const skiff_romm_file *file = only_file(&app->rom);
-    const int full = !app_installed_room(app, app->rom.summary.id, file->file_name);
+    skiff_romm_file file;
+    (void)entry_file(app, &file);
+    const int full = !app_installed_room(app, app->rom.summary.id, file.file_name);
     app_lock_manifest(app);
     const skiff_install_state state = skiff_install_state_of(app->manifest, &app->rom.summary);
     app_unlock_manifest(app);

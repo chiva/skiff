@@ -87,6 +87,10 @@ typedef enum skiff_job_state {
 typedef struct skiff_job {
     uint64_t rom_id;
     uint64_t size;
+    /* RomM's id for the file when it is one of its ROM's several, converted with the rest beside
+     * it (a disc's cue sheet with its tracks: skiff_romm_member_url()); size and crc32 are then the
+     * whole ROM's. 0 for a ROM's only file. Only ever with a format. */
+    uint64_t file_id;
     /* Never reused while the queue file lives. */
     uint32_t id;
     int has_crc32;
@@ -110,6 +114,10 @@ typedef struct skiff_job {
      * download finishes is never removed (skiff_download_spec.replace_target). */
     int replace_target;
     uint64_t replace_size;
+    /* The target's folder is this game's alone (a PS1 game's in PSP/GAME, skiff/install.h): made
+     * for the download, so a cancel removes it again with the partial files, unless something else
+     * is in it by then. 0 for a file in a folder games share. */
+    int own_folder;
 } skiff_job;
 
 /* What skiff_jobs_add() and skiff_jobs_add_many() take: a job before it has an id and a state. */
@@ -119,6 +127,8 @@ typedef struct skiff_job_request {
     const char *file_name;
     const char *target;
     uint64_t size;
+    /* See skiff_job.file_id. */
+    uint64_t file_id;
     /* See skiff_job.format. */
     skiff_romm_format format;
     int has_crc32;
@@ -126,6 +136,8 @@ typedef struct skiff_job_request {
     /* See skiff_job.replace_target and replace_size. */
     int replace_target;
     uint64_t replace_size;
+    /* See skiff_job.own_folder. */
+    int own_folder;
 } skiff_job_request;
 
 typedef void (*skiff_jobs_lock_fn)(void *ctx);

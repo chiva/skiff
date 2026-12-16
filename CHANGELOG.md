@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.1](https://github.com/chiva/skiff/compare/v0.7.0...v0.7.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **net:** need ARK's sctrlKernelRand(), not just a SystemCtrl, for TLS entropy ([#143](https://github.com/chiva/skiff/issues/143)) ([9af886e](https://github.com/chiva/skiff/commit/9af886e5e67b54c98d1e99f9afea2107a87af8b1))
+* **probe:** take malloc's alignment from newlib when it defines one ([#137](https://github.com/chiva/skiff/issues/137)) ([dbcc263](https://github.com/chiva/skiff/commit/dbcc2636bc1ec9d36f4cc7784a495c834255f80b))
+
 ## [0.7.0](https://github.com/chiva/skiff/compare/v0.6.0...v0.7.0) (2026-10-14)
 
 

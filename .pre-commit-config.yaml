@@ -59,6 +59,12 @@ repos:
         language: script
         files: ^(include/skiff/error\.h|docs/guide/troubleshooting\.md)$
         pass_filenames: false
+      - id: bump-tls-tested
+        name: scripts/bump-tls.sh refuses unverified TLS archives
+        entry: tests/tooling/bump-tls-test.sh
+        language: script
+        files: ^(scripts/bump-tls\.sh|tests/tooling/bump-tls-test\.sh|docker/toolchain/build-tls\.sh)$
+        pass_filenames: false
 
   - repo: https://github.com/compilerla/conventional-pre-commit
     rev: 33b50eb042bee26eac0ee96ad84aa9c1b4dccdd8 # frozen: v4.5.0

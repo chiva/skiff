@@ -17,7 +17,8 @@
  *
  * The in-run checks catch gross failures only; passing them does not prove the generator is strong.
  *
- * Without ARK (PPSSPP in CI, or a PSP running other firmware) there is nothing to measure. The
+ * Without ARK's sctrlKernelRand() (PPSSPP in CI, which emulates ARK-4's SystemCtrl without it, or a
+ * PSP running other firmware) there is nothing to measure. The
  * probe then checks that Skiff's hook refuses, so TLS fails closed: psa_crypto_init() and
  * curl_global_init() must both fail, and skiff_psp_entropy_status() must name the reason the player
  * sees (SKIFF_ERR_NET_NEEDS_ARK). That run ends with its own marker, SKIFF KIRK PROBE NO ARK OK.
@@ -349,9 +350,10 @@ int main(int argc, char *argv[]) {
     skiff_psp_install_callbacks();
     skiff_psp_report_open(&report, program_path);
 
-    const int version = sctrlHENGetVersion();
-    if (version == SKIFF_PSP_IMPORT_NOT_LINKED) {
-        skiff_psp_report_line(&report, "ARK SystemCtrlForUser not available: nothing to measure;");
+    /* The hook's own decision, so the probe measures exactly when Skiff would use KIRK. */
+    if (skiff_psp_entropy_status() == SKIFF_ERR_NET_NEEDS_ARK) {
+        skiff_psp_report_line(&report,
+                              "ARK's sctrlKernelRand() not available: nothing to measure;");
         skiff_psp_report_line(&report, "checking that Skiff's TLS refuses to start instead");
         const int refused = check_refuses_without_ark(&report);
         skiff_psp_report_line(&report, refused ? PROBE_NO_ARK_OK_MARKER : PROBE_NO_ARK_FAIL_MARKER);
@@ -360,7 +362,7 @@ int main(int argc, char *argv[]) {
         return refused ? 0 : 1;
     }
     char line[SKIFF_SELFTEST_LINE_MAX];
-    snprintf(line, sizeof line, "ARK version 0x%08x", (unsigned)version);
+    snprintf(line, sizeof line, "ARK version 0x%08x", (unsigned)sctrlHENGetVersion());
     skiff_psp_report_line(&report, line);
 
     const long long uptime_us = sceKernelGetSystemTimeWide();

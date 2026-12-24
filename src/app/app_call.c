@@ -16,6 +16,9 @@ static skiff_err fetch_cover(app_call *call) {
         call->cover_fetch_ms = call->now_ms(call->clock_ctx) - started;
         return SKIFF_OK;
     }
+    if (call->cache_only) {
+        return call->cover_cache_err;
+    }
     unsigned char *bytes = NULL;
     skiff_err err = skiff_romm_get_cover(call->romm, call->cover_path, &bytes, &call->cover_bytes);
     const int64_t fetched = call->now_ms(call->clock_ctx);
@@ -37,6 +40,12 @@ static skiff_err fetch_cover(app_call *call) {
 static void run(void *arg) {
     app_call *call = arg;
     switch (call->kind) {
+    case CALL_STARTUP:
+        call->err = app_start_run(call->app);
+        break;
+    case CALL_QUEUE_EDIT:
+        call->err = app_edit_run(call->app);
+        break;
     case CALL_HEARTBEAT:
         call->err = skiff_romm_heartbeat(call->romm, &call->server);
         break;
@@ -49,15 +58,18 @@ static void run(void *arg) {
             skiff_romm_find_platforms(call->romm, slugs, APP_PLATFORM_COUNT, call->platforms);
         break;
     }
+    case CALL_PREVIEW:
     case CALL_PAGE:
     case CALL_BATCH_PAGE: {
-        const skiff_romm_list_query query = {.platform_id = call->platform_id,
-                                             .filter = call->filter,
-                                             .collection_id = call->collection_id,
-                                             .with_files = call->with_files};
-        call->err =
-            skiff_romm_list_roms(call->romm, &query, call->page_index * SKIFF_ROMM_PAGE_SIZE,
-                                 SKIFF_ROMM_PAGE_SIZE, &call->page);
+        skiff_romm_list_query query = {.platform_id = call->platform_id,
+                                       .filter = call->filter,
+                                       .collection_id = call->collection_id,
+                                       .with_files = call->with_files};
+        query.system_count = call->system_count;
+        memcpy(query.systems, call->systems, sizeof call->systems);
+        call->err = skiff_romm_list_roms(
+            call->romm, &query, call->page_index * SKIFF_ROMM_PAGE_SIZE,
+            call->kind == CALL_PREVIEW ? 5 : SKIFF_ROMM_PAGE_SIZE, &call->page);
         break;
     }
     case CALL_ROM:
@@ -69,8 +81,14 @@ static void run(void *arg) {
     case CALL_PAIRING_POLL:
         call->err = skiff_romm_pairing_poll(call->romm, &call->pairing, &call->pairing_result);
         break;
+    case CALL_CLEAR_ART:
+        call->err = skiff_cover_cache_clear(call->storage, &call->roots);
+        break;
     case CALL_COVER:
         call->err = fetch_cover(call);
+        if (call->err == SKIFF_OK && call->app->env.cover_ready) {
+            call->app->env.cover_ready(call->cover);
+        }
         break;
     case CALL_BATCH_SPACE:
         call->err = skiff_storage_free_space(call->storage, call->roots.app, &call->free_bytes);
@@ -112,6 +130,9 @@ static void run(void *arg) {
         call->err = SKIFF_ERR_INVALID_ARG;
         break;
     }
+    /* Publishing the result can log several lines on the UI thread. Give
+     * them space before returning control to the completion poll. */
+    skiff_log_flush_if_needed(call->app->log);
 }
 
 /* ---- On the screen's thread ---- */
@@ -121,9 +142,11 @@ static void run(void *arg) {
  * touch the Memory Stick.
  */
 static int uses_network(const app_call *call) {
-    if (call->kind == CALL_BATCH_SPACE || call->kind == CALL_BATCH_QUEUE ||
+    if (call->kind == CALL_STARTUP || call->kind == CALL_QUEUE_EDIT ||
+        call->kind == CALL_BATCH_SPACE || call->kind == CALL_BATCH_QUEUE ||
         call->kind == CALL_SENDS_QUEUE || call->kind == CALL_SAVES_BACKUPS ||
-        call->kind == CALL_FREE_SPACE) {
+        call->kind == CALL_FREE_SPACE || call->kind == CALL_CLEAR_ART ||
+        (call->kind == CALL_COVER && call->cache_only)) {
         return 0;
     }
     return call->kind != CALL_SAVES_APPLY ||
@@ -152,6 +175,7 @@ int app_call_busy(const skiff_app *app) { return app->call.kind != CALL_NONE; }
 
 void app_call_start(skiff_app *app, app_call_kind kind) {
     app_call *call = &app->call;
+    call->app = app;
     call->kind = kind;
     call->abandoned = 0;
     call->failed_to_start = 0;
@@ -164,7 +188,11 @@ void app_call_start(skiff_app *app, app_call_kind kind) {
     const int settle = kind == CALL_SAVES_APPLY && call->saves.op == SAVES_OP_SETTLE;
     /* A settle and the startup free-space count touch only the Memory Stick: no client (nor
      * server, which there may not be yet) is needed for them. */
-    skiff_err launch = settle || kind == CALL_FREE_SPACE ? SKIFF_OK : app_ensure_client(app);
+    skiff_err launch = settle || kind == CALL_STARTUP || kind == CALL_QUEUE_EDIT ||
+                               kind == CALL_FREE_SPACE || kind == CALL_CLEAR_ART ||
+                               (kind == CALL_COVER && call->cache_only)
+                           ? SKIFF_OK
+                           : app_ensure_client(app);
     if (launch == SKIFF_OK) {
         launch = app->env.call_start(app->env.ctx, run, call);
     }
@@ -192,6 +220,12 @@ void app_call_abandon(skiff_app *app) {
 
 static void apply(skiff_app *app, app_call_kind kind) {
     switch (kind) {
+    case CALL_STARTUP:
+        app_start_done(app);
+        break;
+    case CALL_QUEUE_EDIT:
+        app_edit_done(app);
+        break;
     case CALL_HEARTBEAT:
         app_heartbeat_done(app);
         break;
@@ -209,6 +243,19 @@ static void apply(skiff_app *app, app_call_kind kind) {
         break;
     case CALL_PAIRING_POLL:
         app_pairing_polled(app);
+        break;
+    case CALL_PREVIEW:
+        if (app->call.err == SKIFF_OK) {
+            for (size_t i = 0; i < app->call.page.count && i < 5; i++) {
+                app_fit(app, app_rom_name(&app->call.page.items[i]), 64.0f,
+                        app->browser.previews[i], sizeof app->browser.previews[i]);
+            }
+        }
+        break;
+    case CALL_CLEAR_ART:
+        app_note(app, app->call.err == SKIFF_OK
+                          ? app_words(app, "Artwork cleared", "Carátulas borradas")
+                          : app_words(app, "Could not clear artwork", "Error al borrar carátulas"));
         break;
     case CALL_COVER:
         app_cover_done(app);

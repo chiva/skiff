@@ -1,13 +1,44 @@
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "app_internal.h"
 
 /* ---- The page cache ---- */
 
+void app_scope(skiff_app *app) {
+    app_call *call = &app->call;
+    call->system_count = 0;
+    call->speculative = 0;
+    call->platform_id = app->platform.id;
+    if (app->browser.mixed) {
+        call->platform_id = 0;
+        for (int i = 0; i < APP_PLATFORM_COUNT; i++) {
+            if (app->platforms[i].id) {
+                call->systems[call->system_count++] = app->platforms[i].id;
+            }
+        }
+    }
+}
+static int same_page(const skiff_app *app, const app_page *page, uint64_t index) {
+    skiff_romm_list_filter filter;
+    uint64_t collection;
+    app_current_list(app, &filter, &collection);
+    return page->valid && page->index == index && page->filter == filter &&
+           page->collection_id == collection &&
+           page->platform_id == (app->browser.mixed ? 0 : app->platform.id);
+}
+const app_page *app_visible_page(const skiff_app *app, size_t index) {
+    for (size_t i = 0; i < SKIFF_APP_CACHED_PAGES; i++) {
+        if (same_page(app, &app->pages[i], index / SKIFF_ROMM_PAGE_SIZE)) {
+            return &app->pages[i];
+        }
+    }
+    return NULL;
+}
 static app_page *cached_page(skiff_app *app, uint64_t index) {
     for (size_t i = 0; i < SKIFF_APP_CACHED_PAGES; i++) {
-        if (app->pages[i].valid && app->pages[i].index == index) {
+        if (same_page(app, &app->pages[i], index)) {
             app->pages[i].used = ++app->page_clock;
             return &app->pages[i];
         }
@@ -99,7 +130,8 @@ static int call_for_listed_games(const skiff_app *app) {
     skiff_romm_list_filter filter = SKIFF_ROMM_LIST_ALL;
     uint64_t collection_id = 0;
     app_current_list(app, &filter, &collection_id);
-    return app_games_listed(app) && app->call.platform_id == app->platform.id &&
+    return app_games_listed(app) &&
+           app->call.platform_id == (app->browser.mixed ? 0 : app->platform.id) &&
            app->call.filter == filter && app->call.collection_id == collection_id;
 }
 
@@ -112,7 +144,8 @@ static int page_loading(const skiff_app *app, uint64_t index) {
 /* Asks for the first page, or the page of a row on screen that is not loaded, unless it is on its
  * way; 0 when every row is loaded (or the library lists no games: the collections). */
 static int request_missing_page(skiff_app *app) {
-    if (!app->has_platform || !app_games_listed(app)) {
+    if (app->browser.installed || (app->browser.home && app->browser.shelf == SYSTEMS) ||
+        app->browser.shelf_error || !app->has_platform || !app_games_listed(app)) {
         return 0;
     }
     if (!app->total_known) {
@@ -122,8 +155,12 @@ static int request_missing_page(skiff_app *app) {
         }
         return 1;
     }
-    for (size_t i = 0; i < app->library.rows && app->library.first + i < app->library.count; i++) {
-        const size_t index = app->library.first + i;
+    /* Resolve the centre before adjacent rows at a page boundary. */
+    for (size_t i = 0; i <= app->library.rows && app->library.count; i++) {
+        const size_t index = i == 0 ? app->library.selected : app->library.first + i - 1;
+        if (index >= app->library.count) {
+            break;
+        }
         const uint64_t page = index / SKIFF_ROMM_PAGE_SIZE;
         if (cached_page(app, page) == NULL) {
             if (!page_loading(app, page)) {
@@ -138,6 +175,11 @@ static int request_missing_page(skiff_app *app) {
 }
 
 void app_library_open(skiff_app *app) {
+    if (!app->config.classic_navigation && !app->browser.started) {
+        app->browser.started = 1;
+        app_home(app, RECENT);
+        return;
+    }
     app_set_screen(app, SKIFF_APP_SCREEN_LIBRARY);
     if (app->has_platform && !app_games_listed(app)) {
         app_collections_request(app);
@@ -163,6 +205,16 @@ void app_page_done(skiff_app *app) {
         app_network_failed(app, err);
         return;
     }
+    if (err != SKIFF_OK && call->speculative) {
+        app->browser.missed = 1;
+        app->browser.missed_page = call->page_index;
+        return;
+    }
+    if (err != SKIFF_OK && app->browser.home) {
+        app->browser.shelf_error = err;
+        app_network_failed(app, err);
+        return;
+    }
     if (err != SKIFF_OK) {
         app_network_failed(app, err);
         app->failed_page = call->page_index;
@@ -178,18 +230,59 @@ void app_page_done(skiff_app *app) {
         return;
     }
     app->network_retried = 0;
-    app_page *page = page_to_replace(app);
+    app_page *page = cached_page(app, call->page_index);
+    if (!page) {
+        page = page_to_replace(app);
+    }
     memset(page, 0, sizeof *page);
     page->page = call->page;
     page->valid = 1;
+    page->platform_id = call->platform_id;
+    page->filter = call->filter;
+    page->collection_id = call->collection_id;
     page->index = call->page_index;
     page->used = ++app->page_clock;
     fit_page(app, page);
+    /* Fill old records from the page already in hand. The next normal manifest
+     * save persists this metadata without a write on the display thread. */
+    if (app->manifest && !app->config.classic_navigation) {
+        app_lock_manifest(app);
+        for (size_t i = 0; i < app->manifest->count; i++) {
+            skiff_install_record *r = &app->manifest->records[i];
+            for (size_t j = 0; j < page->page.count; j++) {
+                const skiff_romm_rom_summary *rom = &page->page.items[j];
+                if (r->rom_id != rom->id || strcmp(r->file_name, rom->fs_name) != 0) {
+                    continue;
+                }
+                if (!r->title[0] && strlen(rom->name) < sizeof r->title) {
+                    memcpy(r->title, rom->name, strlen(rom->name) + 1);
+                }
+                const char *path = page->page.covers[j];
+                if (path[0] && strlen(path) < sizeof r->cover) {
+                    memcpy(r->cover, path, strlen(path) + 1);
+                }
+                for (int k = 0; k < APP_PLATFORM_COUNT; k++) {
+                    if (app->platforms[k].id == rom->platform_id) {
+                        snprintf(r->system, sizeof r->system, "%s", app_platform_slug(k));
+                    }
+                }
+                break;
+            }
+        }
+        app_unlock_manifest(app);
+    }
+    if (call->speculative) {
+        return;
+    }
     /* The library may have grown or shrunk since the first page. */
     app->total = page->page.total;
     if (!app->total_known) {
         app->total_known = 1;
         skiff_ui_list_init(&app->library, (size_t)app->total, APP_LIBRARY_ROWS);
+        if (!app->config.classic_navigation) {
+            skiff_ui_list_select(&app->library, app->browser.resume);
+            app_browser_lists(app);
+        }
     } else {
         skiff_ui_list_set_count(&app->library, (size_t)app->total);
     }
@@ -198,12 +291,22 @@ void app_page_done(skiff_app *app) {
 void app_rom_done(skiff_app *app) {
     /* The call's copy: a failed request empties it, and a retry still needs the ROM's id. */
     const skiff_romm_rom *fetched = &app->call.rom;
-    const skiff_err err = app->call.err;
+    skiff_err err = app->call.err;
+    if (err == SKIFF_OK && !app->config.classic_navigation &&
+        (app->rom.summary.platform_id != fetched->summary.platform_id ||
+         !app_installer_for(app, fetched->summary.platform_id))) {
+        err = SKIFF_ERR_ROMM_BAD_RESPONSE;
+    }
     skiff_log_write(app->log, err == SKIFF_OK ? SKIFF_LOG_DEBUG : SKIFF_LOG_ERROR,
                     SKIFF_APP_LOG_TAG, "ROM %llu: %zu file(s): %s (%d)",
                     (unsigned long long)app->call.rom_id, err == SKIFF_OK ? fetched->file_count : 0,
                     skiff_err_name(err), (int)err);
     if (err != SKIFF_OK) {
+        if (app->browser.installed) {
+            app->browser.local_detail = 1;
+            app_network_failed(app, err);
+            return;
+        }
         app->has_rom = 0;
         app_network_failed(app, err);
         if (app_rejoin_and_retry(app, err, REQUEST_ROM)) {
@@ -217,6 +320,10 @@ void app_rom_done(skiff_app *app) {
     app->network_retried = 0;
     app->rom = *fetched;
     app->has_rom = 1;
+    if (!app->config.classic_navigation) {
+        app->installer = app_installer_for(app, fetched->summary.platform_id);
+    }
+    (void)app_art_find(app, app->rom.summary.id, app->rom.cover_path);
     app_details_forget_description(app);
     app_saves_rom_loaded(app);
     /* The cover after the details: they decide whether the game downloads, it is decoration. */
@@ -242,16 +349,77 @@ int app_cover_shown(const skiff_app *app) {
     return same_cover(&key, &app->cover_key);
 }
 
-/* Starts the cover call for the ROM on the details screen, its inputs and results reset. */
-static void start_cover(skiff_app *app) {
+void app_art_init(skiff_app *app) {
+    app_browser *b = &app->browser;
+    app->cover_spare = aligned_alloc(SKIFF_COVER_ALIGNMENT, sizeof(skiff_cover));
+    if (!app->cover_spare) {
+        return;
+    }
+    for (size_t i = 0; i < APP_ART_SLOTS; i++) {
+        b->art[i].image = aligned_alloc(SKIFF_COVER_ALIGNMENT, sizeof(skiff_cover));
+        if (!b->art[i].image) {
+            break;
+        }
+        b->slots++;
+    }
+}
+void app_art_free(skiff_app *app) {
+    for (size_t i = 0; i < app->browser.slots; i++) {
+        free(app->browser.art[i].image);
+    }
+    free(app->cover_spare);
+}
+void app_art_clear(skiff_app *app) {
+    app->has_cover = 0;
+    app->cover = NULL;
+    for (size_t i = 0; i < app->browser.slots; i++) {
+        app->browser.art[i].used = 0;
+    }
+    memset(app->browser.failed, 0, sizeof app->browser.failed);
+}
+const app_art *app_art_find(skiff_app *app, uint64_t id, const char *path) {
+    if (!path || !*path) {
+        return NULL;
+    }
+    skiff_cover_key key = skiff_cover_key_of(app->romm.base_url, id, path);
+    for (size_t i = 0; i < app->browser.slots; i++) {
+        app_art *a = &app->browser.art[i];
+        if (a->used && same_cover(&a->key, &key)) {
+            a->used = ++app->browser.clock;
+            if (id == app->rom.summary.id && !strcmp(path, app->rom.cover_path)) {
+                app->cover = a->image;
+                app->cover_key = key;
+                app->has_cover = 1;
+            }
+            return a;
+        }
+    }
+    return NULL;
+}
+void app_art_load(skiff_app *app, uint64_t id, const char *path, int cache_only) {
+    if (!app->browser.slots || !path || !*path || app_call_busy(app) ||
+        app_art_find(app, id, path)) {
+        return;
+    }
     app_call *call = &app->call;
-    call->rom_id = app->rom.summary.id;
-    snprintf(call->cover_path, sizeof call->cover_path, "%s", app->rom.cover_path);
-    call->cover_key = current_cover_key(app);
+    call->cover_key = skiff_cover_key_of(app->romm.base_url, id, path);
+    call->speculative = app->screen != SKIFF_APP_SCREEN_DETAILS;
+    if (call->speculative) {
+        for (size_t i = 0; i < APP_ART_SLOTS; i++) {
+            if ((cache_only || !app->browser.local_failure[i]) &&
+                same_cover(&call->cover_key, &app->browser.failed[i])) {
+                return;
+            }
+        }
+    }
+    call->cache_only = cache_only;
+    call->rom_id = id;
+    snprintf(call->cover_path, sizeof call->cover_path, "%s", path);
     call->storage = app->config.storage;
     call->roots = app->config.roots;
     call->now_ms = app->env.now_ms;
     call->clock_ctx = app->env.ctx;
+    call->app = app;
     call->cover = app->cover_spare;
     call->cover_cached = 0;
     call->cover_bytes = 0;
@@ -273,22 +441,82 @@ void app_cover_done(skiff_app *app) {
                     err == SKIFF_OK ? call->cover->height : 0U, (long long)call->cover_fetch_ms,
                     (long long)call->cover_decode_ms, skiff_err_name(call->cover_cache_err),
                     skiff_err_name(call->cover_store_err), skiff_err_name(err), (int)err);
+    app_browser *b = &app->browser;
     if (err != SKIFF_OK) {
-        /* Shown without its cover; a lost network is joined again by the next request. */
-        app_network_failed(app, err);
+        /* No GE work is in flight between frames. Give the allocator spare
+         * textures back after a failed decode and keep the text UI usable. */
+        if (err == SKIFF_ERR_NO_MEMORY && b->slots) {
+            size_t keep = b->slots / 2;
+            while (b->slots > keep) {
+                app_art *unused = &b->art[--b->slots];
+                if (unused->image == app->cover) {
+                    app->cover = NULL;
+                    app->has_cover = 0;
+                }
+                free(unused->image);
+                memset(unused, 0, sizeof *unused);
+            }
+        }
+        size_t failure = b->fail_next++ % APP_ART_SLOTS;
+        b->failed[failure] = call->cover_key;
+        b->local_failure[failure] = call->cache_only;
+        if (!call->speculative) {
+            app_network_failed(app, err);
+        }
         return;
     }
-    /* Kept while a confirmation or message covers the details screen, which it returns to; leaving
-     * the details abandons the call, so only another cover of the ROM can come back here. */
-    const skiff_cover_key key = current_cover_key(app);
-    if (!same_cover(&call->cover_key, &key)) {
+    app_art *slot = &b->art[0];
+    for (size_t i = 1; i < b->slots; i++) {
+        if (b->art[i].used < slot->used) {
+            slot = &b->art[i];
+        }
+    }
+    if (app->cover == slot->image) {
+        app->has_cover = 0;
+    }
+    b->evictions += (slot->used != 0);
+    b->disk_hits += (call->cover_cached != 0);
+    b->loads++;
+    if (b->loads % 16 == 0) {
+        skiff_log_write(app->log, SKIFF_LOG_DEBUG, SKIFF_APP_LOG_TAG,
+                        "artwork: %u loads, %u disk hits, %u evictions, %zu slots", b->loads,
+                        b->disk_hits, b->evictions, b->slots);
+    }
+    app->cover_spare = slot->image;
+    slot->image = call->cover;
+    slot->key = call->cover_key;
+    slot->used = ++b->clock;
+    unsigned red = 0, green = 0, blue = 0;
+    for (unsigned i = 0; i < 16; i++) {
+        unsigned x = slot->image->width * (i % 4) / 4, y = slot->image->height * (i / 4) / 4;
+        unsigned pixel = slot->image->pixels[y * SKIFF_COVER_WIDTH + x];
+        red += (pixel & 31U) * 8;
+        green += ((pixel >> 5) & 63U) * 4;
+        blue += (pixel >> 11) * 8;
+    }
+    slot->tint = 0xff000000U | (blue / 16 << 16) | (green / 16 << 8) | (red / 16);
+    (void)app_art_find(app, call->rom_id, call->cover_path);
+}
+void app_prefetch_page(skiff_app *app) {
+    size_t selected = app->library.selected;
+    size_t at = selected % SKIFF_ROMM_PAGE_SIZE;
+    uint64_t page = selected / SKIFF_ROMM_PAGE_SIZE;
+    if (app->browser.direction < 0 && at < 5 && page) {
+        page--;
+    } else if (at >= SKIFF_ROMM_PAGE_SIZE - 5 && (page + 1) * SKIFF_ROMM_PAGE_SIZE < app->total) {
+        page++;
+    } else {
         return;
     }
-    skiff_cover *shown = app->cover;
-    app->cover = app->cover_spare;
-    app->cover_spare = shown;
-    app->cover_key = call->cover_key;
-    app->has_cover = 1;
+    if (cached_page(app, page) || (app->browser.missed && page == app->browser.missed_page)) {
+        return;
+    }
+    app_scope(app);
+    app_current_list(app, &app->call.filter, &app->call.collection_id);
+    app->call.with_files = 0;
+    app->call.page_index = page;
+    app->call.speculative = 1;
+    app_call_start(app, CALL_PAGE);
 }
 
 void app_request_run(skiff_app *app) {
@@ -300,7 +528,7 @@ void app_request_run(skiff_app *app) {
     /* A cover is never worth joining the Wi-Fi again for: the game shows without it. */
     if (request == REQUEST_COVER) {
         if (app->net_joined && app->screen == SKIFF_APP_SCREEN_DETAILS) {
-            start_cover(app);
+            app_art_load(app, app->rom.summary.id, app->rom.cover_path, 0);
         }
         return;
     }
@@ -325,7 +553,7 @@ void app_request_run(skiff_app *app) {
         app->request = REQUEST_NONE;
     }
     if (request == REQUEST_PAGE) {
-        app->call.platform_id = app->platform.id;
+        app_scope(app);
         app_current_list(app, &app->call.filter, &app->call.collection_id);
         app->call.with_files = 0;
         app->call.page_index = app->request_page;
@@ -360,7 +588,8 @@ static skiff_install_support support_of(const skiff_app *app, const skiff_romm_r
         listed.name_status = rom->name_status;
         file = &listed;
     }
-    return skiff_install_check(app->installer, rom, file);
+    return skiff_install_check(
+        app->browser.mixed ? app_installer_for(app, rom->platform_id) : app->installer, rom, file);
 }
 
 int app_rom_downloadable(const skiff_app *app, const skiff_romm_rom_summary *rom) {
@@ -368,10 +597,12 @@ int app_rom_downloadable(const skiff_app *app, const skiff_romm_rom_summary *rom
     /* A list has no download_formats: the heartbeat says whether RomM may convert it. Nor has it a
      * folder's files: under an installer that takes a cue sheet with its tracks, the details tell
      * whether the folder is one. */
+    const skiff_installer *installer =
+        app->browser.mixed ? app_installer_for(app, rom->platform_id) : app->installer;
     const int may_convert =
         support == SKIFF_INSTALL_NEEDS_CONVERSION ||
-        (support == SKIFF_INSTALL_MULTIPLE_FILES && app->installer != NULL &&
-         app->installer->sheet_extensions != NULL && rom->name_status == SKIFF_ROMM_NAME_OK);
+        (support == SKIFF_INSTALL_MULTIPLE_FILES && installer != NULL &&
+         installer->sheet_extensions != NULL && rom->name_status == SKIFF_ROMM_NAME_OK);
     return support == SKIFF_INSTALL_SUPPORTED || support == SKIFF_INSTALL_NEEDS_UNPACKING ||
            (may_convert && app->server.conversion_enabled);
 }
@@ -409,7 +640,11 @@ void app_rom_detail(skiff_app *app, const skiff_romm_rom_summary *rom, char *out
  * for the list left behind finishes and is dropped (app_page_done()), rather than cancelled with
  * its connection. */
 static void forget_games(skiff_app *app) {
-    memset(app->pages, 0, sizeof app->pages);
+    if (app->config.classic_navigation) {
+        memset(app->pages, 0, sizeof app->pages);
+    }
+    app->browser.missed = 0;
+    app->browser.shelf_error = SKIFF_OK;
     app->total = 0;
     app->total_known = 0;
     skiff_ui_list_init(&app->library, 0, APP_LIBRARY_ROWS);
@@ -433,12 +668,21 @@ static void log_list(skiff_app *app) {
 }
 
 /* SELECT, or Back from the collections: the library lists source, from its start. */
-static void show_source(skiff_app *app, app_source source) {
+void app_select_source(skiff_app *app, app_source source) {
     app->source = source;
     app->collection_open = 0;
     forget_games(app);
     if (source == SOURCE_COLLECTIONS) {
         app_collections_enter(app);
+    } else if (!app->config.classic_navigation && !app->browser.shelf_error) {
+        const app_page *cached = cached_page(app, app->browser.resume / SKIFF_ROMM_PAGE_SIZE);
+        if (cached) {
+            app->total_known = 1;
+            app->total = cached->page.total;
+            skiff_ui_list_init(&app->library, (size_t)app->total, 5);
+            skiff_ui_list_select(&app->library, app->browser.resume);
+            app_browser_lists(app);
+        }
     }
     log_list(app);
     (void)request_missing_page(app);
@@ -462,7 +706,7 @@ static void show_platform(skiff_app *app, int index) {
     app_list_platform(app, index);
     skiff_log_write(app->log, SKIFF_LOG_INFO, SKIFF_APP_LOG_TAG, "library: %s games",
                     app_platform_label(index));
-    show_source(app, app->source);
+    app_select_source(app, app->source);
 }
 
 static app_source next_source(app_source source) {
@@ -514,7 +758,7 @@ void app_library_update(skiff_app *app, unsigned actions) {
         return;
     }
     if ((actions & SKIFF_UI_ACTION_SELECT) && app->has_platform) {
-        show_source(app, next_source(app->source));
+        app_select_source(app, next_source(app->source));
         return;
     }
     if (actions & (SKIFF_UI_ACTION_LEFT | SKIFF_UI_ACTION_RIGHT)) {
@@ -528,7 +772,7 @@ void app_library_update(skiff_app *app, unsigned actions) {
         if (app->collection_open) {
             close_collection(app);
         } else {
-            show_source(app, SOURCE_ALL);
+            app_select_source(app, SOURCE_ALL);
         }
         return;
     }
@@ -548,10 +792,14 @@ void app_library_update(skiff_app *app, unsigned actions) {
         return;
     }
     if (skiff_ui_list_apply(&app->library, actions)) {
+        if (!app->config.classic_navigation) {
+            app_browser_lists(app);
+        }
         app->dirty = 1;
     }
     /* The selected row's page, and the rest of the screen's, load as they come into view. */
-    if (request_missing_page(app)) {
+    if (request_missing_page(app) &&
+        (app->config.classic_navigation || !(actions & SKIFF_UI_ACTION_CONFIRM))) {
         return;
     }
     if ((actions & SKIFF_UI_ACTION_CONFIRM) && app->library.count > 0) {
@@ -559,13 +807,20 @@ void app_library_update(skiff_app *app, unsigned actions) {
         if (rom == NULL) {
             return;
         }
-        memset(&app->rom, 0, sizeof app->rom);
-        app->rom.summary = *rom;
-        app->has_rom = 0;
-        app_details_forget_description(app);
-        app_set_screen(app, SKIFF_APP_SCREEN_DETAILS);
-        app->request = REQUEST_ROM;
+        const app_page *page = app_visible_page(app, app->library.selected);
+        app_open_game(app, rom, page->page.covers[app->library.selected % SKIFF_ROMM_PAGE_SIZE]);
     }
+}
+void app_open_game(skiff_app *app, const skiff_romm_rom_summary *rom, const char *cover) {
+    memset(&app->rom, 0, sizeof app->rom);
+    app->rom.summary = *rom;
+    snprintf(app->rom.cover_path, sizeof app->rom.cover_path, "%s", cover);
+    app->has_rom = 0;
+    app_details_forget_description(app);
+    app_set_screen(app, SKIFF_APP_SCREEN_DETAILS);
+    (void)app_art_find(app, rom->id, cover);
+    app->browser.local_detail = app->browser.installed && (!app->net_joined || !rom->platform_id);
+    app->request = app->browser.local_detail ? REQUEST_NONE : REQUEST_ROM;
 }
 
 /* ---- Details and downloading ---- */
@@ -635,7 +890,7 @@ static int promised(void *ctx, const char *logical_path) {
     return 0;
 }
 
-static void queue_download(skiff_app *app) {
+skiff_err app_download_run(skiff_app *app) {
     /* download() found the file before asking. */
     skiff_romm_file entry;
     (void)entry_file(app, &entry);
@@ -665,6 +920,7 @@ static void queue_download(skiff_app *app) {
         const skiff_job_request request = {
             .rom_id = app->rom.summary.id,
             .title = app_rom_name(&app->rom.summary),
+            .cover = app->rom.cover_path,
             .file_name = file->file_name,
             .format = format,
             .file_id = member_id(app, file),
@@ -683,17 +939,10 @@ static void queue_download(skiff_app *app) {
                     "queue ROM %llu as job %u to %s (renamed %d, replaces %d): %s (%d)",
                     (unsigned long long)app->rom.summary.id, (unsigned)id, plan.logical_path,
                     plan.renamed, plan.replaces_own, skiff_err_name(err), (int)err);
-    if (err != SKIFF_OK) {
-        app_show_error(app, err, NULL, MESSAGE_BACK, MESSAGE_NONE, SKIFF_TEXT_OK,
-                       SKIFF_APP_SCREEN_DETAILS);
-        return;
-    }
-    app_queue_refresh(app);
-    app_note_named(app, SKIFF_TEXT_QUEUE_ADDED, app_rom_name(&app->rom.summary));
-    app_set_screen(app, SKIFF_APP_SCREEN_LIBRARY);
+    return err;
 }
 
-void app_download_confirmed(skiff_app *app) { queue_download(app); }
+void app_download_confirmed(skiff_app *app) { app_queue_edit(app, EDIT_DOWNLOAD, 0); }
 
 /* Records installed.json holds, plus one for each queued download that will need its own. Under
  * the manifest lock. */
@@ -761,7 +1010,7 @@ static void download(skiff_app *app) {
                     CONFIRM_REPLACE, 0);
         return;
     }
-    queue_download(app);
+    app_download_confirmed(app);
 }
 
 void app_details_forget_description(skiff_app *app) {

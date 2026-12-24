@@ -635,6 +635,19 @@ skiff_err skiff_log_add_secret(skiff_log *log, const char *value) {
     return err;
 }
 
+void skiff_log_flush_if_needed(skiff_log *log) {
+    if (log == NULL) {
+        return;
+    }
+    take_lock(log);
+    /* Leave a quarter of the buffer for request completion, diagnostics and
+     * navigation. Keep writes batched and never hammer an unavailable stick. */
+    if (!log->failing && log->pending_bytes >= log->buffer_bytes - log->buffer_bytes / 4) {
+        (void)flush_locked(log);
+    }
+    release_lock(log);
+}
+
 void skiff_log_flush(skiff_log *log) {
     if (log == NULL) {
         return;

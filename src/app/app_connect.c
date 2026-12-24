@@ -391,6 +391,12 @@ static void platform_ids_line(const skiff_app *app, char *out, size_t out_size) 
 
 void app_platform_done(skiff_app *app) {
     skiff_err err = app->call.err;
+    if (memcmp(app->platforms, app->call.platforms, sizeof app->platforms) != 0) {
+        memset(app->pages, 0, sizeof app->pages);
+        memset(app->browser.previews, 0, sizeof app->browser.previews);
+        app->browser.preloaded = 0;
+    }
+    memset(app->browser.failed, 0, sizeof app->browser.failed);
     memcpy(app->platforms, app->call.platforms, sizeof app->platforms);
     /* The platform listed before (a reconnection) if RomM still has it, else the first it has
      * (PSP, or PS1 for a RomM with PS1 games alone), else the first. */

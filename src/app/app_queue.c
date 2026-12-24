@@ -56,10 +56,6 @@ void app_queue_refresh(skiff_app *app) {
         const size_t count = skiff_jobs_list(app->jobs, queue->jobs, SKIFF_JOBS_MAX);
         queue->count = count < SKIFF_JOBS_MAX ? count : SKIFF_JOBS_MAX;
     }
-    for (size_t i = 0; i < queue->count; i++) {
-        app_fit(app, queue->jobs[i].title, SKIFF_APP_LABEL_WIDTH, queue->labels[i],
-                sizeof queue->labels[i]);
-    }
     skiff_ui_list_set_count(&app->queue_list, queue->count);
     app->dirty = 1;
 }
@@ -69,6 +65,9 @@ void app_queue_event(skiff_app *app, const skiff_jobs_event *event) {
     const uint64_t now = (uint64_t)app_now(app);
     switch (event->kind) {
     case SKIFF_JOBS_EVENT_STATE:
+        if (event->state == SKIFF_JOB_DONE) {
+            app->browser.index_valid = 0;
+        }
         /* A job that stops leaves its progress and its recovery behind, even one without bytes. */
         if (event->state != SKIFF_JOB_ACTIVE) {
             if (event->job_id == queue->progress_job) {
@@ -106,26 +105,64 @@ static const skiff_job *selected(const skiff_app *app) {
     return app->queue.count > 0 ? &app->queue.jobs[app->queue_list.selected] : NULL;
 }
 
-void app_cancel_confirmed(skiff_app *app, uint32_t id) {
-    const skiff_err err = skiff_jobs_cancel(app->jobs, id);
-    skiff_log_write(app->log, err == SKIFF_OK ? SKIFF_LOG_INFO : SKIFF_LOG_ERROR, SKIFF_APP_LOG_TAG,
-                    "cancel job %u: %s (%d)", (unsigned)id, skiff_err_name(err), (int)err);
-    app_queue_refresh(app);
-    if (err != SKIFF_OK) {
-        app_show_error(app, err, NULL, MESSAGE_BACK, MESSAGE_NONE, SKIFF_TEXT_OK,
-                       SKIFF_APP_SCREEN_QUEUE);
+void app_queue_edit(skiff_app *app, app_edit edit, uint32_t id) {
+    if (app->edit != EDIT_NONE) {
         return;
     }
-    app_set_screen(app, SKIFF_APP_SCREEN_QUEUE);
+    if (app->call.kind == CALL_COVER || app->call.kind == CALL_PREVIEW ||
+        (app->call.kind == CALL_PAGE && app->call.speculative)) {
+        app_call_abandon(app);
+    }
+    app->edit = edit;
+    app->edit_id = id;
+    app->dirty = 1;
 }
 
-static void player_change(skiff_app *app, const char *what, uint32_t id, skiff_err err) {
-    skiff_log_write(app->log, err == SKIFF_OK ? SKIFF_LOG_INFO : SKIFF_LOG_ERROR, SKIFF_APP_LOG_TAG,
-                    "%s job %u: %s (%d)", what, (unsigned)id, skiff_err_name(err), (int)err);
+void app_cancel_confirmed(skiff_app *app, uint32_t id) { app_queue_edit(app, EDIT_CANCEL, id); }
+
+static skiff_err commit_edit(skiff_app *app) {
+    switch (app->edit) {
+    case EDIT_DOWNLOAD:
+        return app_download_run(app);
+    case EDIT_CLEAR:
+        return skiff_jobs_clear_finished(app->jobs);
+    case EDIT_RETRY:
+        return skiff_jobs_retry(app->jobs, app->edit_id);
+    case EDIT_CANCEL:
+        return skiff_jobs_cancel(app->jobs, app->edit_id);
+    case EDIT_NONE:
+        return SKIFF_ERR_INVALID_ARG;
+    }
+    return SKIFF_ERR_INVALID_ARG;
+}
+
+skiff_err app_edit_run(skiff_app *app) {
+    const app_edit edit = app->edit;
+    const skiff_err err = commit_edit(app);
+    if (edit != EDIT_DOWNLOAD) {
+        const char *what = edit == EDIT_CLEAR    ? "clear finished"
+                           : edit == EDIT_CANCEL ? "cancel"
+                                                 : "retry";
+        skiff_log_write(app->log, err == SKIFF_OK ? SKIFF_LOG_INFO : SKIFF_LOG_ERROR,
+                        SKIFF_APP_LOG_TAG, "%s job %u: %s (%d)", what, (unsigned)app->edit_id,
+                        skiff_err_name(err), (int)err);
+    }
+    return err;
+}
+
+void app_edit_done(skiff_app *app) {
+    const app_edit edit = app->edit;
+    const skiff_err err = app->call.err;
+    app->edit = EDIT_NONE;
     app_queue_refresh(app);
     if (err != SKIFF_OK) {
         app_show_error(app, err, NULL, MESSAGE_BACK, MESSAGE_NONE, SKIFF_TEXT_OK,
-                       SKIFF_APP_SCREEN_QUEUE);
+                       edit == EDIT_DOWNLOAD ? SKIFF_APP_SCREEN_DETAILS : SKIFF_APP_SCREEN_QUEUE);
+    } else if (edit == EDIT_DOWNLOAD) {
+        app_note_named(app, SKIFF_TEXT_QUEUE_ADDED, app_rom_name(&app->rom.summary));
+        app_set_screen(app, SKIFF_APP_SCREEN_LIBRARY);
+    } else if (edit == EDIT_CANCEL) {
+        app_set_screen(app, SKIFF_APP_SCREEN_QUEUE);
     }
 }
 
@@ -143,7 +180,7 @@ void app_queue_update(skiff_app *app, unsigned actions) {
         return;
     }
     if ((actions & SKIFF_UI_ACTION_MENU) && app->jobs != NULL) {
-        player_change(app, "clear finished", 0, skiff_jobs_clear_finished(app->jobs));
+        app_queue_edit(app, EDIT_CLEAR, 0);
         return;
     }
     if (job == NULL) {
@@ -162,6 +199,6 @@ void app_queue_update(skiff_app *app, unsigned actions) {
                           MESSAGE_BACK, SKIFF_APP_SCREEN_QUEUE);
             return;
         }
-        player_change(app, "retry", job->id, skiff_jobs_retry(app->jobs, job->id));
+        app_queue_edit(app, EDIT_RETRY, job->id);
     }
 }

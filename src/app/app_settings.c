@@ -14,7 +14,8 @@ static void open_keyboard(skiff_app *app, skiff_app_screen from) {
 }
 
 void app_settings_update(skiff_app *app, unsigned actions) {
-    skiff_ui_list_set_count(&app->settings_list, SETTINGS_ROWS);
+    skiff_ui_list_set_count(&app->settings_list,
+                            SETTINGS_ROWS + (app->config.classic_navigation ? 0U : 5U));
     if (actions & SKIFF_UI_ACTION_BACK) {
         if (app->connect == CONNECT_DONE) {
             app_set_screen(app, SKIFF_APP_SCREEN_LIBRARY);
@@ -28,6 +29,12 @@ void app_settings_update(skiff_app *app, unsigned actions) {
     }
     if (skiff_ui_list_apply(&app->settings_list, actions)) {
         app->dirty = 1;
+    }
+    if (app->settings_list.selected >= SETTINGS_ROWS) {
+        if (actions & SKIFF_UI_ACTION_CONFIRM) {
+            app_browser_option(app, app->settings_list.selected - SETTINGS_ROWS);
+        }
+        return;
     }
     /* Saves opens once Skiff is connected, whatever runs. */
     if (app->settings_list.selected == SETTINGS_SAVES) {

@@ -83,7 +83,7 @@ void app_collections_done(skiff_app *app) {
     }
     if (err != SKIFF_OK) {
         app_network_failed(app, err);
-        if (app_rejoin_and_retry(app, err, REQUEST_COLLECTIONS)) {
+        if (!app->browser.home && app_rejoin_and_retry(app, err, REQUEST_COLLECTIONS)) {
             return;
         }
         app->collections_error = err;
@@ -97,6 +97,10 @@ void app_collections_done(skiff_app *app) {
     }
     app->collections_known = 1;
     skiff_ui_list_init(&app->collections_list, app->collections.count, APP_LIBRARY_ROWS);
+    if (!app->config.classic_navigation) {
+        skiff_ui_list_select(&app->collections_list, app->browser.position[COLLECTIONS]);
+        app_browser_lists(app);
+    }
 }
 
 int app_collections_update(skiff_app *app, unsigned actions) {

@@ -214,6 +214,7 @@ skiff_err skiff_psp_worker_start(skiff_psp_worker *worker, const skiff_psp_worke
         .rejoin = rejoin,
         .reload = reload,
         .suspends = suspends,
+        .resume_pending = skiff_psp_resume_pending,
         .keep_awake = keep_awake,
         .now_ms = now_ms,
         .sleep_ms = sleep_ms,

@@ -81,6 +81,8 @@ typedef struct fake_env {
     /* The PSP suspends during the write that runs out of the storage's write budget: the attempt
      * sees a Memory Stick error, and the suspend count changes only after it. */
     int suspend_on_storage_error;
+    int resume_after_sleeps;
+    int media_after_sleeps;
     /* From the cancel on, the queue file's saves fail. */
     int refuse_saves_at_cancel;
     /* The cancel arrives after this many sleeps (0 for never). */
@@ -239,8 +241,16 @@ static uint32_t env_suspends(void *ctx) {
         e->suspends++;
         e->online = 0;
         storage.write_error = SKIFF_OK;
+        if (e->media_after_sleeps) {
+            storage.cut_after_changes = storage.changes;
+        }
     }
     return e->suspends;
+}
+
+static int env_resume_pending(void *ctx) {
+    const fake_env *e = ctx;
+    return e->suspends && e->sleeps < e->resume_after_sleeps;
 }
 
 static void env_keep_awake(void *ctx) { ((fake_env *)ctx)->keep_awakes++; }
@@ -256,6 +266,9 @@ static void env_sleep(void *ctx, uint32_t ms) {
     fake_env *e = ctx;
     e->sleeps++;
     e->slept_ms += ms;
+    if (e->sleeps == e->media_after_sleeps) {
+        storage.cut_after_changes = 0;
+    }
     e->now += ms;
     if (e->switch_back_after_sleeps != 0 && e->sleeps >= e->switch_back_after_sleeps) {
         e->switch_on = 1;
@@ -358,7 +371,7 @@ void setUp(void) {
     env_state.online = 1;
     const skiff_jobs_env base_env = {env_open,   env_switch_on, env_online,     env_rejoin,
                                      env_reload, env_suspends,  env_keep_awake, env_now,
-                                     env_sleep,  &env_state,    &romm};
+                                     env_sleep,  &env_state,    &romm,          env_resume_pending};
     env = base_env;
     event_count = 0;
     create_jobs();
@@ -1263,6 +1276,62 @@ static void test_a_memory_stick_error_across_a_suspend_costs_only_the_attempt(vo
     TEST_ASSERT_EQUAL_UINT32(2, job_with(id).attempts);
     TEST_ASSERT_EQUAL_INT(1, env_state.rejoins);
     assert_complete();
+}
+
+static void test_batch_waits_for_the_stick_after_resume(void) {
+    const uint32_t first = add_job();
+    char path[TEMP_DIR_PATH_MAX];
+    const skiff_job_request another = request_named("Next.iso", path, sizeof path);
+    uint32_t second = 0;
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_jobs_add(jobs, &another, &second));
+    storage.fail_suffix = SKIFF_DOWNLOAD_PART_SUFFIX;
+    storage.write_budget = MIB + 10;
+    storage.write_error = SKIFF_ERR_STORAGE_IO;
+    env_state.suspend_on_storage_error = 1;
+    env_state.resume_after_sleeps = 30;
+    env_state.media_after_sleeps = 36;
+    run();
+    report(first);
+    TEST_ASSERT_EQUAL_INT(36, env_state.sleeps);
+    TEST_ASSERT_EQUAL_INT(1,
+                          count_events(SKIFF_JOBS_EVENT_RECOVERY, SKIFF_JOBS_WAITING_FOR_STORAGE));
+    TEST_ASSERT_EQUAL_INT(SKIFF_JOB_DONE, job_with(first).state);
+    TEST_ASSERT_EQUAL_UINT32(2, job_with(first).attempts);
+    TEST_ASSERT_EQUAL_INT(1, env_state.rejoins);
+    TEST_ASSERT_EQUAL_INT(SKIFF_JOB_QUEUED, job_with(second).state);
+    assert_complete();
+    snprintf(route->path, sizeof route->path, "/api/roms/7/content/Next.iso");
+    run();
+    TEST_ASSERT_EQUAL_INT(SKIFF_JOB_DONE, job_with(second).state);
+    TEST_ASSERT_TRUE(exists(path));
+}
+
+static void test_missing_media_does_not_consume_the_next_job(void) {
+    const uint32_t id = add_job();
+    storage.cut_after_changes = storage.changes;
+    int ran = -1;
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_jobs_run_one(jobs, &env, &ran));
+    TEST_ASSERT_EQUAL_INT(0, ran);
+    TEST_ASSERT_EQUAL_INT(SKIFF_JOB_QUEUED, job_with(id).state);
+    TEST_ASSERT_EQUAL_INT(0, env_state.opens);
+    storage.cut_after_changes = 0;
+    run();
+    assert_complete();
+}
+
+static void test_cancelling_a_job_during_the_resume_wait(void) {
+    const uint32_t id = add_job();
+    storage.fail_suffix = SKIFF_DOWNLOAD_PART_SUFFIX;
+    storage.write_budget = MIB + 10;
+    storage.write_error = SKIFF_ERR_STORAGE_NO_MEDIA;
+    env_state.suspend_on_storage_error = 1;
+    env_state.resume_after_sleeps = 20;
+    env_state.cancel_after_sleeps = 2;
+    env_state.cancel_id = id;
+    run();
+    TEST_ASSERT_EQUAL_INT(2, env_state.sleeps);
+    TEST_ASSERT_EQUAL_INT(SKIFF_JOB_CANCELLED, job_with(id).state);
+    TEST_ASSERT_EQUAL_INT(0, env_state.rejoins);
 }
 
 static void test_a_memory_stick_error_without_a_suspend_fails_the_job(void) {
@@ -2499,6 +2568,9 @@ int main(void) {
     RUN_TEST(test_with_the_switch_off_the_runner_waits_without_failing);
     RUN_TEST(test_after_a_suspend_the_profile_is_rejoined);
     RUN_TEST(test_a_memory_stick_error_across_a_suspend_costs_only_the_attempt);
+    RUN_TEST(test_batch_waits_for_the_stick_after_resume);
+    RUN_TEST(test_missing_media_does_not_consume_the_next_job);
+    RUN_TEST(test_cancelling_a_job_during_the_resume_wait);
     RUN_TEST(test_a_memory_stick_error_without_a_suspend_fails_the_job);
     RUN_TEST(test_when_rejoining_fails_the_modules_are_reloaded);
     RUN_TEST(test_a_network_that_never_comes_back_fails_the_job);

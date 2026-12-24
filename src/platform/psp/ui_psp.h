@@ -34,14 +34,14 @@ enum {
 };
 
 /* Colours are 0xAABBGGRR. */
-#define SKIFF_PSP_UI_COLOUR_BACKGROUND 0xFF302010U
-#define SKIFF_PSP_UI_COLOUR_TEXT 0xFFFFFFFFU
-#define SKIFF_PSP_UI_COLOUR_DIM_TEXT 0xFFB0B0B0U
-#define SKIFF_PSP_UI_COLOUR_SELECTION 0xFF805020U
-#define SKIFF_PSP_UI_COLOUR_BAR 0xFF404040U
-#define SKIFF_PSP_UI_COLOUR_BAR_FILL 0xFF30B060U
+#define SKIFF_PSP_UI_COLOUR_BACKGROUND 0xFF3D2A0FU
+#define SKIFF_PSP_UI_COLOUR_TEXT 0xFFDDEBF3U
+#define SKIFF_PSP_UI_COLOUR_DIM_TEXT 0xFFCEC3A9U
+#define SKIFF_PSP_UI_COLOUR_SELECTION 0xFF706023U
+#define SKIFF_PSP_UI_COLOUR_BAR 0xFF51391FU
+#define SKIFF_PSP_UI_COLOUR_BAR_FILL 0xFFC0E876U
 /* The lines under the header, over the footer and before a text that scrolls. */
-#define SKIFF_PSP_UI_COLOUR_RULE 0xFF604030U
+#define SKIFF_PSP_UI_COLOUR_RULE 0xFF624A2AU
 /* Amber, for what needs the player (a save to choose). */
 #define SKIFF_PSP_UI_COLOUR_ATTENTION 0xFF30B8FFU
 /* Laid over the screen while a system dialog is open, as games do, so the dialog stands out. */
@@ -98,6 +98,8 @@ void skiff_psp_ui_begin_frame(skiff_psp_ui *ui);
 /* Waits until GU has drawn the frame; skiff_psp_ui_drawn_frame() can read it until present(). */
 void skiff_psp_ui_end_frame(skiff_psp_ui *ui);
 void skiff_psp_ui_present(skiff_psp_ui *ui);
+/* One display tick without swapping buffers. */
+void skiff_psp_ui_wait(void);
 /* The frame just drawn, SKIFF_PSP_UI_BUFFER_WIDTH pixels per row, read past the CPU's cache. */
 const uint32_t *skiff_psp_ui_drawn_frame(const skiff_psp_ui *ui);
 
@@ -109,11 +111,21 @@ float skiff_psp_ui_measure(void *style, const char *text);
 
 void skiff_psp_ui_rect(const skiff_psp_ui *ui, int x, int y, int width, int height,
                        unsigned int colour);
+/* Small, layered rectangles in icon-local coordinates, submitted in one GU call. */
+typedef struct skiff_psp_patch {
+    int8_t x, y, w, h;
+    unsigned colour;
+} skiff_psp_patch;
+void skiff_psp_ui_patches(int x, int y, const skiff_psp_patch *patches, size_t count);
+
 /* qr with its quiet zone, scale pixels a module (skiff_ui_qr_scale()), its top left corner at
  * (x, y): (qr->size + 2 * SKIFF_UI_QR_QUIET_ZONE) * scale pixels a side. */
 void skiff_psp_ui_qr(const skiff_psp_ui *ui, int x, int y, int scale, const skiff_ui_qr *qr);
 /* cover's width x height pixels, as they are (no scaling), their top left corner at (x, y). The GE
  * reads the cover's buffer while the frame draws: it must not change before end_frame(). */
+void skiff_psp_ui_publish(const skiff_cover *cover);
+void skiff_psp_ui_scaled(const skiff_psp_ui *ui, int x, int y, int w, int h,
+                         const skiff_cover *cover);
 void skiff_psp_ui_cover(const skiff_psp_ui *ui, int x, int y, const skiff_cover *cover);
 
 /* The dim backdrop over the whole screen, under a system dialog. */

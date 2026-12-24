@@ -404,7 +404,8 @@ void app_saves_choice_view(skiff_app *app) {
 
 int app_saves_details_line(const skiff_app *app, char *out) {
     out[0] = '\0';
-    if (!app->has_rom || app_saves_blocked(app) != SAVES_OK) {
+    if (!app->has_rom || app->rom.summary.platform_id != app->platforms[APP_PLATFORM_FIRST].id ||
+        app_saves_blocked(app) != SAVES_OK) {
         return 0;
     }
     char state[SKIFF_TEXT_MAX] = "";

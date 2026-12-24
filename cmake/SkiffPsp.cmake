@@ -232,7 +232,8 @@ target_link_libraries(skiff_jobs_probe PRIVATE skiff_net skiff_probe_support ski
 # download worker, the system dialogs and the renderer, and the backlight-off time while downloading
 # (backlight_psp.h). Linked by the app and its smoke test. Objects of OBJECT libraries reach only
 # the executables that list them, so both list them all.
-add_library(skiff_psp_app OBJECT src/platform/psp/app_psp.c src/platform/psp/backlight_psp.c
+add_library(skiff_psp_app OBJECT src/platform/psp/app_psp.c src/platform/psp/shelf_psp.c
+                                 src/platform/psp/system_icons.c src/platform/psp/backlight_psp.c
                                  src/platform/psp/call_psp.c)
 target_compile_options(skiff_psp_app PRIVATE ${SKIFF_PSP_SYSTEM_INCLUDES})
 target_link_libraries(skiff_psp_app PUBLIC skiff_core skiff_net)
@@ -242,6 +243,13 @@ set(SKIFF_PSP_APP_LIBRARIES
     skiff_psp_app skiff_net skiff_psp_net skiff_psp_storage skiff_psp_jobs skiff_psp_ui
     skiff_psp_dialog skiff_psp_ark skiff_psp_tls skiff_psp_entropy)
 target_link_libraries(skiff PRIVATE ${SKIFF_PSP_APP_LIBRARIES})
+
+# Opt-in hardware build with the same compiler flags and debug logging on.
+skiff_add_psp_app(skiff_diagnostics "Skiff diagnostics" src/platform/psp/app_main.c
+  ICON "${SKIFF_PBP_ICON}" BACKGROUND "${SKIFF_PBP_BACKGROUND}")
+set_target_properties(skiff_diagnostics PROPERTIES EXCLUDE_FROM_ALL TRUE)
+target_compile_definitions(skiff_diagnostics PRIVATE SKIFF_DIAGNOSTICS)
+target_link_libraries(skiff_diagnostics PRIVATE ${SKIFF_PSP_APP_LIBRARIES})
 
 # App smoke test (emulator, never packaged): the app's own main with SKIFF_APP_SMOKE, which boots
 # without ARK or config.ini to the screen asking for the server, draws it and quits by itself.
@@ -270,3 +278,15 @@ add_custom_command(
           -s DISC_VERSION=${SKIFF_PBP_VERSION} -d BOOTABLE=1 -d DISC_NUMBER=1 -d DISC_TOTAL=1
           "${SKIFF_PBP_TITLE} launch check" "${SKIFF_LAUNCH_DISC_DIR}/PSP_GAME/PARAM.SFO"
   COMMENT "Laying out the launch check's disc files")
+
+# Synthetic display cases, never packaged.
+skiff_add_psp_app(skiff_gallery "Skiff Gallery" tests/prototype/gallery.c)
+target_include_directories(skiff_gallery PRIVATE src/app)
+target_link_libraries(skiff_gallery PRIVATE ${SKIFF_PSP_APP_LIBRARIES})
+
+# Standalone hardware exercise. Its fixture transport is never linked into the client.
+skiff_add_psp_app(skiff_offline "Skiff Offline" src/platform/psp/offline_main.c
+  ICON "${SKIFF_PBP_ICON}" BACKGROUND "${SKIFF_PBP_BACKGROUND}")
+set_target_properties(skiff_offline PROPERTIES EXCLUDE_FROM_ALL TRUE)
+target_include_directories(skiff_offline PRIVATE src/app)
+target_link_libraries(skiff_offline PRIVATE ${SKIFF_PSP_APP_LIBRARIES} skiff_psp_check)

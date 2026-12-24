@@ -25,7 +25,7 @@
 /* Structural characters (':' ',' '[' '{') a manifest of SKIFF_INSTALL_RECORDS_MAX records holds
  * at most, with room to spare: about 16 per record. A text with more is not one Skiff wrote, and
  * is refused before cJSON builds a tree of it. */
-#define JSON_TOKENS_MAX ((size_t)SKIFF_INSTALL_RECORDS_MAX * 24 + 64)
+#define JSON_TOKENS_MAX ((size_t)SKIFF_INSTALL_RECORDS_MAX * 30 + 64)
 /* What cJSON can need for a text of `length` bytes within JSON_TOKENS_MAX: a node per value and per
  * key, plus copies of the strings. Checked before parsing, because cJSON reports a failed
  * allocation as a parse error, which would make a readable manifest look damaged. */
@@ -67,7 +67,10 @@ static int is_logical_path(const char *path) {
 static int fits(const char *text, size_t size) { return text[0] != '\0' && strlen(text) < size; }
 
 static int record_valid(const skiff_install_record *record) {
-    return record->rom_id <= SKIFF_INSTALL_ROM_ID_MAX &&
+    return memchr(record->title, 0, sizeof record->title) &&
+           memchr(record->cover, 0, sizeof record->cover) &&
+           memchr(record->system, 0, sizeof record->system) &&
+           record->rom_id <= SKIFF_INSTALL_ROM_ID_MAX &&
            record->size <= SKIFF_STORAGE_MAX_FILE_BYTES &&
            memchr(record->file_name, '\0', sizeof record->file_name) != NULL &&
            memchr(record->path, '\0', sizeof record->path) != NULL &&
@@ -208,10 +211,14 @@ skiff_err skiff_install_manifest_reconcile(skiff_install_manifest *manifest, ski
 
 /* ---- The file format ---- */
 
-static cJSON *record_to_json(const skiff_install_record *record) {
+static cJSON *record_to_json(const skiff_install_record *record, int metadata) {
     cJSON *item = cJSON_CreateObject();
     if (item == NULL || cJSON_AddNumberToObject(item, KEY_ROM_ID, (double)record->rom_id) == NULL ||
         cJSON_AddStringToObject(item, KEY_FILE_NAME, record->file_name) == NULL ||
+        (metadata && record->title[0] && !cJSON_AddStringToObject(item, "title", record->title)) ||
+        (metadata && record->system[0] &&
+         !cJSON_AddStringToObject(item, "system", record->system)) ||
+        (metadata && record->cover[0] && !cJSON_AddStringToObject(item, "cover", record->cover)) ||
         cJSON_AddStringToObject(item, KEY_PATH, record->path) == NULL ||
         cJSON_AddNumberToObject(item, KEY_SIZE, (double)record->size) == NULL ||
         cJSON_AddNumberToObject(item, KEY_INSTALLED_MS, (double)record->installed_ms) == NULL) {
@@ -238,18 +245,17 @@ static cJSON *record_to_json(const skiff_install_record *record) {
     return item;
 }
 
-skiff_err skiff_install_manifest_format(const skiff_install_manifest *manifest, char *out,
-                                        size_t out_size, size_t *length) {
-    if (manifest == NULL || out == NULL || length == NULL) {
-        return SKIFF_ERR_INVALID_ARG;
-    }
+/* Hand ownership of the encoded records to the caller. Writing this string
+ * directly keeps a second 640 KiB allocation out of each installation. */
+static skiff_err format_records(const skiff_install_manifest *manifest, char **encoded,
+                                size_t out_size, size_t *length, int metadata) {
     *length = 0;
     cJSON *root = cJSON_CreateObject();
     cJSON *installed = root != NULL ? cJSON_AddArrayToObject(root, KEY_INSTALLED) : NULL;
     int built = installed != NULL &&
                 cJSON_AddNumberToObject(root, KEY_VERSION, SKIFF_INSTALL_MANIFEST_VERSION) != NULL;
     for (size_t i = 0; built && i < manifest->count; i++) {
-        cJSON *item = record_to_json(&manifest->records[i]);
+        cJSON *item = record_to_json(&manifest->records[i], metadata);
         built = item != NULL && cJSON_AddItemToArray(installed, item);
         if (item != NULL && !built) {
             cJSON_Delete(item);
@@ -260,14 +266,38 @@ skiff_err skiff_install_manifest_format(const skiff_install_manifest *manifest, 
     if (text == NULL) {
         return SKIFF_ERR_NO_MEMORY;
     }
-    const size_t text_length = strlen(text);
-    skiff_err err = SKIFF_ERR_BUFFER_TOO_SMALL;
-    if (text_length < out_size) {
-        snprintf(out, out_size, "%s", text);
-        *length = text_length;
-        err = SKIFF_OK;
+    const size_t bytes = strlen(text);
+    if (bytes >= out_size) {
+        cJSON_free(text);
+        return SKIFF_ERR_BUFFER_TOO_SMALL;
     }
-    free(text);
+    *encoded = text;
+    *length = bytes;
+    return SKIFF_OK;
+}
+
+static skiff_err encode_manifest(const skiff_install_manifest *manifest, char **out,
+                                 size_t out_size, size_t *length) {
+    skiff_err err = format_records(manifest, out, out_size, length, 1);
+    /* Even 512 maximally escaped paths must still fit the original file bound.
+     * Browsing can restore optional metadata from the next library page. */
+    if (err == SKIFF_ERR_BUFFER_TOO_SMALL && out_size == SKIFF_INSTALL_MANIFEST_BYTES_MAX) {
+        err = format_records(manifest, out, out_size, length, 0);
+    }
+    return err;
+}
+
+skiff_err skiff_install_manifest_format(const skiff_install_manifest *manifest, char *out,
+                                        size_t out_size, size_t *length) {
+    if (manifest == NULL || out == NULL || length == NULL) {
+        return SKIFF_ERR_INVALID_ARG;
+    }
+    char *text = NULL;
+    const skiff_err err = encode_manifest(manifest, &text, out_size, length);
+    if (err == SKIFF_OK) {
+        memcpy(out, text, *length + 1);
+        cJSON_free(text);
+    }
     return err;
 }
 
@@ -377,6 +407,9 @@ static int read_record(const cJSON *item, skiff_install_record *record) {
     record->rom_id = (uint64_t)rom_id;
     record->size = (uint64_t)size;
     record->installed_ms = (int64_t)installed_ms;
+    (void)read_string(item, "title", record->title, sizeof record->title);
+    (void)read_string(item, "system", record->system, sizeof record->system);
+    (void)read_string(item, "cover", record->cover, sizeof record->cover);
     return record_valid(record);
 }
 
@@ -524,16 +557,12 @@ skiff_err skiff_install_manifest_save(skiff_install_manifest *manifest, skiff_st
         }
         manifest->set_aside_damaged = 0;
     }
-    char *text = malloc(SKIFF_INSTALL_MANIFEST_BYTES_MAX);
-    if (text == NULL) {
-        return SKIFF_ERR_NO_MEMORY;
-    }
+    char *text = NULL;
     size_t length = 0;
-    skiff_err err =
-        skiff_install_manifest_format(manifest, text, SKIFF_INSTALL_MANIFEST_BYTES_MAX, &length);
+    skiff_err err = encode_manifest(manifest, &text, SKIFF_INSTALL_MANIFEST_BYTES_MAX, &length);
     if (err == SKIFF_OK) {
         err = skiff_storage_replace_whole(storage, path, text, length);
+        cJSON_free(text);
     }
-    free(text);
     return err;
 }

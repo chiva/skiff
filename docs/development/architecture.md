@@ -50,7 +50,9 @@ network stack, TLS hooks, the GU renderer, the system dialogs) exist. The other 
 
 ## Threads, power and suspend
 
-- **UI thread**: input, drawing, system dialogs. Never blocks on the network or the Memory Stick.
+- **UI thread** handles input, drawing and system dialogs. It polls once per vertical blank.
+  A settled screen keeps the displayed buffer until input or new data changes the view.
+  Transitions, active dialogs and the first frame after wake always redraw.
   A Wi-Fi join takes 7 to 13 s on a PSP, so the UI thread starts it and looks at it once per frame
   (`skiff_psp_net_connect_start()` and `skiff_psp_net_connect_poll()`, `src/platform/psp/net_psp.h`)
   while it keeps drawing; the worker's blocking `skiff_psp_net_connect()` is a loop over the same
@@ -58,17 +60,20 @@ network stack, TLS hooks, the GU renderer, the system dialogs) exist. The other 
   its name (`skiff_psp_net_connected_profile()`; with two profiles of the same name, the first).
 - **Browsing thread**: runs the app's requests to RomM (connection check, platform, library pages,
   a game's details, pairing, save sync, games sent from RomM), one at a time
-  (`src/platform/psp/call_psp.h`), so a slow network never freezes the screen. The app copies a
-  request's inputs into its call before it starts and reads the results once the UI sees it done
-  (`src/app/app_call.c`); the thread touches nothing else but the browse client, which is not
-  replaced while a call runs. The one exception is queueing a batch of games ("Download all", or
-  games sent from RomM): that call reads the app's installer, roots and
-  queue (all fixed while a call runs) and copies `installed.json` under its lock. Until it is done
-  the library takes no input after Download all, and after sends the presses that would change the
-  queue do nothing. Leaving what a request was
-  for (Back from a game's details, a pairing given up) drops its result and asks its transfer to
-  stop. Settings that would replace the client (a new server, pairing again) wait for the call.
-  It starts with the first request, at the worker's priority, with a 32 KB stack.
+  (`src/platform/psp/call_psp.h`). The thread starts during startup with a 32 KB stack
+  at the download worker's priority. It reads configuration, starts logging, restores
+  the queue, reconciles installations and checks for interrupted save restores while
+  the UI keeps the starting screen visible. Later free-space counts use the same thread.
+  The UI retains the last reading until the next one arrives.
+
+  The UI normally copies request inputs into the call and takes results after the
+  completion poll (`src/app/app_call.c`). Startup owns the new objects until that poll.
+  Queue edits borrow the selected game and a stable queue snapshot. The UI defers
+  event processing during the commit and permits scrolling the existing Downloads
+  list. Back can withdraw a pending edit while another call still owns the thread.
+  Batch planning copies the manifest under its lock. Leaving a remote request's screen
+  drops its result and asks the transfer to stop. Changing server or pairing again
+  waits for the current call to finish.
 - **Worker thread**: runs one job at a time (a download) from a persistent queue
   (`include/skiff/jobs.h`, `skiff_jobs_run_one()`), and posts progress and results to the UI as
   events: a small ring of state and recovery events, oldest dropped if the UI falls behind, and
@@ -134,6 +139,11 @@ network stack, TLS hooks, the GU renderer, the system dialogs) exist. The other 
 - **A suspend invalidates files left open on the Memory Stick**: writes after waking fail (the
   probe's `result.txt` went silent). Every download attempt opens and closes its own files, and the
   check EBOOTs' report reopens its file when a write fails.
+  The download worker can still run between the suspend callback and actual sleep.
+  It defers starting jobs while a resume is pending or the queue save reports missing
+  media. On an interrupted attempt it releases the transport and waits up to 60
+  cancellable 250 ms intervals for resume and a successful size query on the queue
+  file. This keeps the remaining batch queued during a temporary storage outage.
 - **Clock**: TLS is CPU-bound on a PSP (the CPU is 80–85% busy during an HTTPS download), so the
   network layer runs the CPU at 333 MHz while the network is up and puts the previous clock back
   when it unloads (`skiff_psp_net_load()`, `SKIFF_PSP_NET_CPU_MHZ`). On a PSP-1000 that took HTTPS
@@ -436,7 +446,10 @@ warn, info and debug, and errors appear by stable name and number, never transla
   download also pauses Wi-Fi reception ([Download speed](hardware-findings.md#download-speed)). A
   batch is written when the buffer is full, after every warning or error (so they survive a crash),
   when the logger is destroyed, and when `jobs/` asks for it right after the download engine's own
-  1 MiB write, while reception is paused anyway.
+  1 MiB write, while reception is paused anyway. Before publishing a result the browsing
+  thread also writes a batch if the buffer is at least three quarters full. This leaves room
+  for UI diagnostics without making a write for every cover. A failed batch still follows
+  the normal retry policy.
 - **Suspend-safe and durable**: each batch opens the file, writes, syncs and closes it, so no
   handle is left open for a suspend to invalidate and a crash cannot lose a warning already
   written. A batch that fails is tried once more at the same offset (a handle lost

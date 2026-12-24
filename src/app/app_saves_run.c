@@ -329,7 +329,8 @@ static skiff_err read_server_roms(app_call *call, check_scratch *s) {
     if (!call->saves.has_platform) {
         return SKIFF_OK;
     }
-    const skiff_romm_list_query query = {call->saves.platform_id, SKIFF_ROMM_LIST_WITH_SAVES, 0, 0};
+    const skiff_romm_list_query query = {.platform_id = call->saves.platform_id,
+                                         .filter = SKIFF_ROMM_LIST_WITH_SAVES};
     uint64_t offset = 0;
     for (;;) {
         const skiff_err err =

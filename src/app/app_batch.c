@@ -81,7 +81,7 @@ void app_batch_update(skiff_app *app) {
         return;
     }
     if (batch->step == BATCH_SCANNING) {
-        app->call.platform_id = app->platform.id;
+        app_scope(app);
         app->call.filter = batch->filter;
         app->call.collection_id = batch->collection_id;
         app->call.with_files = 1;
@@ -97,6 +97,7 @@ void app_batch_update(skiff_app *app) {
 
 void app_batch_reset(skiff_app *app, app_batch *batch) {
     memset(batch, 0, offsetof(app_batch, games));
+    memset(batch->covers, 0, sizeof batch->covers);
     app_queue_refresh(app);
     const size_t unfinished = app_queue_unfinished(app);
     batch->queue_room = unfinished < SKIFF_JOBS_MAX ? SKIFF_JOBS_MAX - unfinished : 0;
@@ -178,7 +179,13 @@ void app_batch_page_done(skiff_app *app) {
         return;
     }
     for (size_t i = 0; i < call->page.count; i++) {
-        (void)app_batch_take(app, batch, &call->page.items[i]);
+        if (app_batch_take(app, batch, &call->page.items[i]) == OUTCOME_TAKEN) {
+            char *target = batch->covers[batch->count - 1];
+            target[0] = 0;
+            if (strlen(call->page.covers[i]) < sizeof batch->covers[0]) {
+                memcpy(target, call->page.covers[i], strlen(call->page.covers[i]) + 1);
+            }
+        }
     }
     batch->total = call->page.total;
     batch->seen += call->page.count;
@@ -240,6 +247,20 @@ size_t app_batch_lines(const skiff_app *app, char lines[][SKIFF_TEXT_MAX], size_
         }
     } else if (capacity > 0) {
         snprintf(lines[used++], SKIFF_TEXT_MAX, "%s", app_text(app, SKIFF_TEXT_BATCH_NOTHING));
+    }
+    if (app->browser.mixed && batch->count && used < capacity) {
+        size_t at = 0;
+        lines[used][0] = 0;
+        for (int p = 0; p < APP_PLATFORM_COUNT; p++) {
+            for (size_t i = 0; i < batch->count; i++) {
+                if (app->platforms[p].id == batch->games[i].platform_id) {
+                    at += (size_t)snprintf(lines[used] + at, SKIFF_TEXT_MAX - at, "%s%s",
+                                           at ? " / " : "", app_platform_label(p));
+                    break;
+                }
+            }
+        }
+        used++;
     }
     char queue_max[NUMBER_TEXT_MAX];
     snprintf(queue_max, sizeof queue_max, "%d", SKIFF_JOBS_MAX);
@@ -428,6 +449,7 @@ skiff_err app_batch_queue_run(skiff_app *app, app_batch *batch) {
         batch->requests[batch->request_count++] = (skiff_job_request){
             .rom_id = rom->id,
             .title = app_rom_name(rom),
+            .cover = batch->covers[i],
             .file_name = rom->file.file_name,
             .format = format,
             /* A sent PS1 disc's cue sheet, one of its ROM's several (app_sends.c). */

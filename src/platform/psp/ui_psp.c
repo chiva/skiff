@@ -6,9 +6,10 @@
 #include <pspgu.h>
 #include <pspkernel.h>
 #include <psputility.h>
+#include <string.h>
 
 #define LATIN_FONT_PATH "flash0:/font/ltn0.pgf"
-/* intraFont's shadow colour; with a shadow size of 0 none is drawn. */
+/* The shadow colour used for text over artwork. */
 #define COLOUR_SHADOW 0xFF000000U
 /* Button symbols in the colours PlayStation players know them by. */
 #define COLOUR_CIRCLE 0xFF5050F0U
@@ -49,7 +50,7 @@ enum {
     SYMBOL_SIZE = SKIFF_UI_SYMBOL_SIZE,
     SYMBOL_RISE = 9,
     SYMBOL_GAP = SKIFF_PSP_UI_SYMBOL_WIDTH - SYMBOL_SIZE,
-    HINT_GAP = 16,
+    HINT_GAP = 10,
     /* Where a row's text sits in it, and the scroll bar on the right. */
     ROW_BASELINE = 10,
     SCROLL_BAR_WIDTH = 3,
@@ -72,6 +73,14 @@ typedef struct ui_vertex {
     short y;
     short z;
 } ui_vertex;
+
+/* Only the UI thread owns the display list. A run of adjacent rectangles
+ * stays in list memory until text, a texture or the end of the frame. */
+enum { BATCH_RECTS = 32 };
+static ui_vertex *rects;
+static int rect_count;
+static int rect_blend;
+static void flush_rects(void);
 
 intraFont *skiff_psp_ui_load_font(void) {
     intraFontInit();
@@ -141,12 +150,15 @@ void skiff_psp_ui_begin_frame(skiff_psp_ui *ui) {
 
 void skiff_psp_ui_end_frame(skiff_psp_ui *ui) {
     (void)ui;
+    flush_rects();
     sceGuFinish();
     sceGuSync(GU_SYNC_FINISH, GU_SYNC_WHAT_DONE);
 }
 
+void skiff_psp_ui_wait(void) { sceDisplayWaitVblankStart(); }
+
 void skiff_psp_ui_present(skiff_psp_ui *ui) {
-    sceDisplayWaitVblankStart();
+    skiff_psp_ui_wait();
     sceGuSwapBuffers();
     ui->draw_buffer ^= 1;
 }
@@ -177,13 +189,44 @@ static ui_vertex vertex(unsigned int colour, int x, int y) {
     return v;
 }
 
+static void flush_rects(void) {
+    if (rect_count) {
+        /* Opaque bands and card backgrounds need no framebuffer reads. */
+        if (!rect_blend) {
+            sceGuDisable(GU_BLEND);
+        }
+        draw_vertices(GU_SPRITES, rects, 2 * rect_count);
+        if (!rect_blend) {
+            sceGuEnable(GU_BLEND);
+        }
+        rect_count = 0;
+        rect_blend = 0;
+    }
+}
+
 void skiff_psp_ui_rect(const skiff_psp_ui *ui, int x, int y, int width, int height,
                        unsigned int colour) {
     (void)ui;
-    ui_vertex *vertices = sceGuGetMemory((int)(2 * sizeof(ui_vertex)));
-    vertices[0] = vertex(colour, x, y);
-    vertices[1] = vertex(colour, x + width, y + height);
-    draw_vertices(GU_SPRITES, vertices, 2);
+    if (!rect_count) {
+        rects = sceGuGetMemory((int)(2 * BATCH_RECTS * sizeof(ui_vertex)));
+    }
+    rect_blend |= (colour >> 24) != 255;
+    rects[2 * rect_count] = vertex(colour, x, y);
+    rects[2 * rect_count + 1] = vertex(colour, x + width, y + height);
+    if (++rect_count == BATCH_RECTS) {
+        flush_rects();
+    }
+}
+
+void skiff_psp_ui_patches(int x, int y, const skiff_psp_patch *patches, size_t count) {
+    flush_rects();
+    ui_vertex *vertices = sceGuGetMemory((int)(2 * count * sizeof(ui_vertex)));
+    for (size_t i = 0; i < count; i++) {
+        const skiff_psp_patch *p = &patches[i];
+        vertices[2 * i] = vertex(p->colour, x + p->x, y + p->y);
+        vertices[2 * i + 1] = vertex(p->colour, x + p->x + p->w, y + p->y + p->h);
+    }
+    draw_vertices(GU_SPRITES, vertices, (int)(2 * count));
 }
 
 /* A textured sprite's corner: 16-bit texel and screen coordinates (GU_TRANSFORM_2D). */
@@ -195,33 +238,53 @@ typedef struct ui_texture_vertex {
     short z;
 } ui_texture_vertex;
 
+void skiff_psp_ui_publish(const skiff_cover *cover) {
+    sceKernelDcacheWritebackRange(cover->pixels, sizeof cover->pixels);
+}
 void skiff_psp_ui_cover(const skiff_psp_ui *ui, int x, int y, const skiff_cover *cover) {
+    (void)ui;
+    if (cover) {
+        skiff_psp_ui_scaled(ui, x, y, cover->width, cover->height, cover);
+    }
+}
+void skiff_psp_ui_scaled(const skiff_psp_ui *ui, int x, int y, int w, int h,
+                         const skiff_cover *cover) {
     (void)ui;
     if (cover == NULL || cover->width == 0 || cover->height == 0) {
         return;
     }
-    /* The GE reads RAM, not the data cache: the decoded pixels may still sit in it. */
-    sceKernelDcacheWritebackRange(cover->pixels, sizeof cover->pixels);
-    ui_texture_vertex *vertices = sceGuGetMemory((int)(2 * sizeof(ui_texture_vertex)));
-    const ui_texture_vertex corners[2] = {
-        {0, 0, (short)x, (short)y, 0},
-        {cover->width, cover->height, (short)(x + cover->width), (short)(y + cover->height), 0},
-    };
-    vertices[0] = corners[0];
-    vertices[1] = corners[1];
-    sceKernelDcacheWritebackRange(vertices, sizeof corners);
+    flush_rects();
+    /* Narrow spans improve texture locality on the GE. Split only at 1:1
+     * horizontally to keep sampling identical at the edges of scaled cards. */
+    const int span = w == cover->width ? 32 : cover->width;
+    const int count = 2 * ((cover->width + span - 1) / span);
+    ui_texture_vertex *vertices = sceGuGetMemory((int)((size_t)count * sizeof *vertices));
+    for (int i = 0; i < count; i += 2) {
+        int left = (i / 2) * span;
+        int right = left + span;
+        if (right > cover->width) {
+            right = cover->width;
+        }
+        vertices[i] = (ui_texture_vertex){(unsigned short)left, 0, (short)(x + left), (short)y, 0};
+        vertices[i + 1] =
+            (ui_texture_vertex){(unsigned short)right, cover->height,
+                                (short)(x + (count == 2 ? w : right)), (short)(y + h), 0};
+    }
+    sceKernelDcacheWritebackRange(vertices, (unsigned int)count * sizeof *vertices);
     sceGuDisable(GU_DEPTH_TEST);
     sceGuEnable(GU_TEXTURE_2D);
     /* A power-of-two texture as the GE requires, of which the cover's rows (SKIFF_COVER_WIDTH
      * apart) fill the top left: only the texels inside the sprite are read. */
+    sceGuDisable(GU_BLEND);
     sceGuTexMode(GU_PSM_5650, 0, 0, 0);
     sceGuTexImage(0, COVER_TEXTURE_SIZE, COVER_TEXTURE_SIZE, SKIFF_COVER_WIDTH, cover->pixels);
     sceGuTexFunc(GU_TFX_REPLACE, GU_TCC_RGBA);
-    sceGuTexFilter(GU_NEAREST, GU_NEAREST);
-    sceGuDrawArray(GU_SPRITES, GU_TEXTURE_16BIT | GU_VERTEX_16BIT | GU_TRANSFORM_2D, 2, NULL,
+    sceGuTexFilter(GU_LINEAR, GU_LINEAR);
+    sceGuDrawArray(GU_SPRITES, GU_TEXTURE_16BIT | GU_VERTEX_16BIT | GU_TRANSFORM_2D, count, NULL,
                    vertices);
     /* intraFont sets its own texture and mode for every print, but modulates its glyphs. */
     sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGBA);
+    sceGuEnable(GU_BLEND);
 }
 
 void skiff_psp_ui_backdrop(const skiff_psp_ui *ui) {
@@ -237,6 +300,7 @@ static void draw_pixels(const skiff_ui_symbol_row *pixels, int left, int top, un
             count += pixels[y][x] == '#';
         }
     }
+    flush_rects();
     ui_vertex *vertices = sceGuGetMemory((int)((size_t)count * 2 * sizeof(ui_vertex)));
     int at = 0;
     for (int y = 0; y < SYMBOL_SIZE; y++) {
@@ -276,12 +340,35 @@ static void set_style(intraFont *font, float size, unsigned int colour, unsigned
     }
 }
 
+/* The firmware font uses UCS-2 internally. Widen short ASCII runs directly
+ * and keep intraFont's UTF-8 conversion for all other strings. */
+enum { SHORT_TEXT = 96 };
+static int ascii_run(const char *text, unsigned short *out) {
+    for (int i = 0; i < SHORT_TEXT; i++) {
+        unsigned char ch = (unsigned char)text[i];
+        if (ch >= 128) {
+            return -1;
+        }
+        out[i] = ch;
+        if (!ch) {
+            return i;
+        }
+    }
+    return -1;
+}
+
 static float print_aligned(const skiff_psp_ui *ui, int x, int y, float size, unsigned int colour,
                            unsigned int align, const char *text) {
-    if (ui->font == NULL || text == NULL) {
+    if (ui->font == NULL || text == NULL || !*text) {
         return (float)x;
     }
+    flush_rects();
     set_style(ui->font, size, colour, align);
+    unsigned short run[SHORT_TEXT];
+    int length = ascii_run(text, run);
+    if (length > 0) {
+        return intraFontPrintUCS2Ex(ui->font, (float)x, (float)y, run, length);
+    }
     return intraFontPrint(ui->font, (float)x, (float)y, text);
 }
 
@@ -298,20 +385,38 @@ float skiff_psp_ui_measure(void *style, const char *text) {
     }
     set_style(text_style->ui->font, text_style->size, SKIFF_PSP_UI_COLOUR_TEXT,
               INTRAFONT_ALIGN_LEFT);
+    unsigned short run[SHORT_TEXT];
+    int length = ascii_run(text, run);
+    if (length > 0) {
+        return intraFontMeasureTextUCS2Ex(text_style->ui->font, run, length);
+    }
     return intraFontMeasureText(text_style->ui->font, text);
 }
 
 /* ---- Header, footer, list, progress ---- */
 
 void skiff_psp_ui_header(const skiff_psp_ui *ui, const char *title, const char *status) {
-    (void)print_aligned(ui, SKIFF_PSP_UI_MARGIN, TITLE_BASELINE, SKIFF_PSP_UI_TITLE_SIZE,
-                        SKIFF_PSP_UI_COLOUR_TEXT, INTRAFONT_ALIGN_LEFT, title);
+    int brand = title && strcmp(title, "Skiff") == 0;
+    if (brand) {
+        for (int i = 1; i <= 11; i++) {
+            skiff_psp_ui_rect(ui, 20 - i * 2 / 3, 2 + i, 1 + i * 2 / 3, 1, 0xff3a83e8U);
+            if (i > 3) {
+                skiff_psp_ui_rect(ui, 22, 2 + i, 1 + (i - 3) / 2, 1, SKIFF_PSP_UI_COLOUR_TEXT);
+            }
+        }
+        skiff_psp_ui_rect(ui, 12, 15, 16, 1, 0xffdce450U);
+        skiff_psp_ui_rect(ui, 14, 16, 12, 2, 0xffdce450U);
+    }
+    (void)print_aligned(ui, brand ? 34 : SKIFF_PSP_UI_MARGIN, TITLE_BASELINE,
+                        SKIFF_PSP_UI_TITLE_SIZE, SKIFF_PSP_UI_COLOUR_TEXT, INTRAFONT_ALIGN_LEFT,
+                        title);
     if (status != NULL) {
         (void)print_aligned(ui, SKIFF_PSP_UI_SCREEN_WIDTH - SKIFF_PSP_UI_MARGIN, TITLE_BASELINE,
                             SKIFF_PSP_UI_HINT_SIZE, SKIFF_PSP_UI_COLOUR_DIM_TEXT,
                             INTRAFONT_ALIGN_RIGHT, status);
     }
     skiff_psp_ui_rect(ui, 0, RULE_Y, SKIFF_PSP_UI_SCREEN_WIDTH, 1, SKIFF_PSP_UI_COLOUR_RULE);
+    skiff_psp_ui_rect(ui, 12, RULE_Y, 24, 2, 0xff3a83e8U);
 }
 
 /* The button with a symbol an action is on, or 0 for one shown by name. */
@@ -402,6 +507,7 @@ void skiff_psp_ui_rows(const skiff_psp_ui *ui, const skiff_ui_list *list, int y,
         if (index == list->selected) {
             skiff_psp_ui_rect(ui, 0, top, SKIFF_PSP_UI_SCREEN_WIDTH - LIST_TEXT_RIGHT,
                               SKIFF_PSP_UI_ROW_HEIGHT, SKIFF_PSP_UI_COLOUR_SELECTION);
+            skiff_psp_ui_rect(ui, 3, top, 3, SKIFF_PSP_UI_ROW_HEIGHT, 0xffdce450U);
         }
         const unsigned int colour =
             item.dim ? SKIFF_PSP_UI_COLOUR_DIM_TEXT : SKIFF_PSP_UI_COLOUR_TEXT;

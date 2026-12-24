@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skiff · PSP gallery</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#f3ebdd;background:#091c2a;font:16px/1.45 system-ui,sans-serif}
+main{max-width:1080px;margin:auto;padding:3vw}header,nav,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1{font-weight:600;letter-spacing:-.04em;margin:0;font-size:clamp(23px,4vw,36px)}h1 span{color:#56e4dc}header{padding-bottom:20px;border-bottom:1px solid #28465a}
+p,small{color:#abc3cd}nav{justify-content:flex-start;padding:18px 0}
+button,select{cursor:pointer;background:#11324a;border:1px solid #35556a;border-radius:8px;padding:8px 12px;color:inherit;font:inherit}
+button[aria-pressed=true],button:hover{color:#56e4dc;border-color:#56e4dc}button:focus-visible,select:focus-visible{outline:2px solid #e8833a}
+figure{margin:0;background:#061521;padding:16px 0;border-radius:14px;text-align:center}img{width:min(960px,100%);height:auto;display:block;margin:auto;image-rendering:pixelated}
+figure.native img{width:min(480px,100%)}figcaption{margin:14px 0 0;color:#abc3cd}footer{margin-top:16px}#number{font-variant-numeric:tabular-nums;color:#56e4dc}
+#rail{display:flex;gap:10px;overflow-x:auto;padding:12px 3px 18px}#rail button{flex:0 0 153px;padding:5px;text-align:left;font-size:13px}#rail img{width:140px;margin-bottom:6px;border-radius:4px}
+</style>
+<main>
+<header><h1><span>Skiff</span> &nbsp; PSP gallery</h1><small>480 × 272 &nbsp; / &nbsp; PPSSPP</small></header>
+<nav aria-label="Gallery controls"><select aria-label="Screen"></select><button id="scale" aria-pressed="false">Native size</button><button id="compare">Before redesign</button></nav>
+<figure><img id="frame" alt=""><figcaption aria-live="polite"></figcaption></figure>
+<footer><button id="prev">← Previous</button><span id="number"></span><button id="next">Next →</button></footer>
+<div id="rail"></div>
+<p>Use the arrow keys to browse. The first screens use synthetic views drawn by Skiff's PSP renderer.
+Application captures use the browser and a test transport. First launch uses the packaged client.</p>
+</main>
+<script>
+const frames = [
+ ['home','Recently installed'],['systems','Systems'],['favourites','Favourites'],['collections','Collections'],
+ ['before','Previous library'],['cards','Cards'],['list','List'],['detailed','Detailed'],['details','Details'],
+ ['downloads','Downloads'],['saves','Save conflict'],['menu','Menu'],
+ ['app-systems','Systems shelf'],['app-handhelds','Game Boy Advance'],['app-library','Game 101 of 10,000'],['app-menu','Quick menu'],
+ ['app-cards-es','Tarjetas'],['app-list-es','Lista'],['app-detailed-es','Detalles'],['app-settings-es','Ajustes'],
+ ['app-welcome','Server address'],['app-pair','Pairing'],['app-options','Browser options'],
+ ['app-settings','Settings'],['welcome','Native first launch']
+]
+const $=s=>document.querySelector(s)
+let current=0
+const tiles=frames.map(([file,title],i)=>{
+ $('select').add(new Option(title,i))
+ const button=document.createElement('button')
+ const preview=new Image()
+ preview.alt=''
+ preview.src=file+'.png'
+ button.append(preview,title)
+ button.onclick=()=>show(i)
+ $('#rail').append(button)
+ return button
+})
+function show(i){
+ current=(i+frames.length)%frames.length
+ const [file,title]=frames[current]
+ const origin=file==='before'?'Original renderer':file==='welcome'?'Native PPSSPP 2.0.1':file.startsWith('app-')?'Application':'Prototype'
+ $('select').selectedIndex=current
+ $('#frame').src=file+'.png'
+ $('#frame').alt=title
+ $('figcaption').textContent=title+'  ·  '+origin
+ $('#number').textContent=(current+1)+' / '+frames.length
+ $('#compare').textContent=current===4?'After redesign':'Before redesign'
+ tiles.forEach((b,j)=>b.setAttribute('aria-pressed',j===current))
+ const tile=tiles[current]
+ $('#rail').scrollLeft=tile.offsetLeft-$('#rail').offsetLeft-($('#rail').clientWidth-tile.clientWidth)/2
+}
+$('select').onchange=e=>show(e.target.selectedIndex)
+$('#scale').onclick=e=>e.target.setAttribute('aria-pressed',$('figure').classList.toggle('native'))
+$('#compare').onclick=()=>show(current===4?5:4)
+$('#prev').onclick=()=>show(current-1)
+$('#next').onclick=()=>show(current+1)
+document.onkeydown=e=>{
+ if(e.target.tagName==='SELECT')return
+ if(e.key==='ArrowRight')show(current+1)
+ if(e.key==='ArrowLeft')show(current-1)
+}
+show(0)
+</script>
+</html>

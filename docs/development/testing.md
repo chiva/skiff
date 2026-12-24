@@ -1,14 +1,13 @@
 # Testing
 
-Skiff is tested at three levels. The same self-test checks (`src/core/selftest.c`) run in all
-three, so a failure on hardware that does not happen on the host points at the PSP environment, not
-the logic.
+Skiff is tested at four levels. The host, emulator and hardware run the same self-test
+checks (`src/core/selftest.c`). The integration tier exercises the client against a local RomM server.
 
 | Tier | Where | In CI | Command |
 |---|---|---|---|
 | Unit | Host (Linux/macOS) | ✅ gcc + clang, plain + ASan/UBSan, coverage ≥85%, sigil cross-check | `scripts/dev.sh test asan coverage sigil-check` |
 | Emulator | PPSSPPHeadless | ✅ self-test, TLS probe, KIRK and network probes and benchmark (no ARK), UI prototype (headless) | `scripts/dev.sh psp selftest tls-probe kirk-probe net-probe ui-proto bench` |
-| Integration | Docker Compose | ✅ server checks, host transport against the server | `scripts/dev.sh romm-up romm-check romm-test romm-down` |
+| Integration | Docker Compose | ✅ server checks, Home, downloads and save sync | `scripts/dev.sh romm-up romm-check romm-test romm-down` |
 | Hardware | Real PSP over PSPLINK | ❌ manual | see below |
 
 ## Unit tests
@@ -182,14 +181,15 @@ Docker Hub limits anonymous pulls, which GitHub's shared runners reach.
 - the slow disc's download is answered 202 with `Retry-After: 30` and no body, and the conversion
   goes on: asking again brings the CSO.
 
-`romm-check` empties RomM's conversion cache first, so the answers before a conversion hold however
-often the same server is checked.
+Both `romm-check` and `romm-test` clear the disposable server's conversion cache before running.
+This allows repeated runs to exercise the initial HTTP 202 response while RomM converts a disc.
 
 ### Integration tests
 
 `romm-test` (CI runs it after `romm-check`) builds `tests/integration/test_transport_romm.c`,
 `tests/integration/test_download_romm.c`, `tests/integration/test_client_romm.c`,
-`tests/integration/test_pairing_romm.c` and `tests/integration/test_saves_romm.c` on the host and runs them on the compose network. The first checks the error codes a player would see, over the TLS stack the PSP uses:
+`tests/integration/test_pairing_romm.c`, `tests/integration/test_saves_romm.c` and
+`tests/integration/test_home_romm.c` on the host and runs them on the compose network. The first checks the error codes a player would see, over the TLS stack the PSP uses:
 
 - HTTPS through the test CA works, and without the CA the server is untrusted (105);
 - with the clock set to 2000 (a PSP whose battery ran flat) the failure is the clock (108); with
@@ -258,6 +258,23 @@ the fake transport (`tests/integration/record-saves-fixtures.sh`), plus A readin
 device) and a token that only browses refused negotiate (403), with synthetic save units (stored zips of
 made-up `SKIF00001…` folders, kept as `tests/fixtures/romm/save-unit-*.zip`) and synthetic device
 ids.
+
+The Home tests use the default app controller and a temporary directory as a Memory Stick.
+The standard seed adds synthetic PS1, NES, SNES, GB, GBC and GBA games. The separate
+hardware library (`SKIFF_LIBRARY_ROMS`) and recorded fixtures keep their original data.
+
+- Open all seven systems and check their counts. Wrap to game 27 of the NES library,
+  switch presentations and return to the same selection.
+- Open a collection containing 35 games. Check that the 34 supported games span two
+  pages, then filter down to its two PSP games and return to the same collection.
+- Open mixed Favourites, check the selected cover is reused in Details, then use Download
+  all. Verify the seven files on disk and check Recently installed before and after restart.
+  Delete the GBA file and restart again to check that its installation record disappears.
+  The PS2 game belongs to both mixed sources and must be excluded from each.
+
+These tests make real HTTPS requests to the Docker server. The host runs app calls and
+queue jobs one at a time. [PPSSPP scenarios](home.md#reproduce) exercise the PSP browsing
+thread and renderer separately. Physical Wi-Fi, suspend and Memory Stick timings need a PSP.
 
 `romm-record` also records downloads RomM converts, for the fake transport
 (`tests/integration/record-conversion-fixtures.sh`), once the other fixtures are recorded and

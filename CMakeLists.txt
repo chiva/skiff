@@ -68,6 +68,7 @@ add_library(
   src/app/app_collections.c
   src/app/app_connect.c
   src/app/app_library.c
+  src/app/app_browser.c
   src/app/app_queue.c
   src/app/app_saves.c
   src/app/app_saves_run.c

@@ -228,6 +228,7 @@ typedef enum skiff_romm_list_filter {
     SKIFF_ROMM_LIST_WITH_SAVES,
 } skiff_romm_list_filter;
 
+#define SKIFF_ROMM_SYSTEMS_MAX 7
 typedef struct skiff_romm_list_query {
     uint64_t platform_id;
     skiff_romm_list_filter filter;
@@ -237,6 +238,9 @@ typedef struct skiff_romm_list_query {
     /* Also list each ROM's files (about 0.5 KB more JSON per ROM), so a summary carries its only
      * file (has_file) and a download needs no request for the ROM's details. */
     int with_files;
+    /* When supplied these replace platform_id and are sent in one paged request. */
+    uint64_t systems[SKIFF_ROMM_SYSTEMS_MAX];
+    size_t system_count;
 } skiff_romm_list_query;
 
 typedef struct skiff_romm_rom_page {
@@ -245,6 +249,7 @@ typedef struct skiff_romm_rom_page {
     uint64_t offset;
     size_t count;
     skiff_romm_rom_summary items[SKIFF_ROMM_PAGE_SIZE];
+    char covers[SKIFF_ROMM_PAGE_SIZE][SKIFF_ROMM_COVER_PATH_MAX];
 } skiff_romm_rom_page;
 
 /* The scope listing collections needs (config.ini's [auth] scopes holds it when RomM granted it).

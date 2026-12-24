@@ -496,6 +496,8 @@ static void set_action(probe *p, watch *w, phase next, const char *action) {
 
 static const char *recovery_name(skiff_jobs_recovery step) {
     switch (step) {
+    case SKIFF_JOBS_WAITING_FOR_STORAGE:
+        return "waiting for Memory Stick";
     case SKIFF_JOBS_WAITING_FOR_WIFI:
         return "waiting for Wi-Fi";
     case SKIFF_JOBS_REJOINING:
@@ -517,6 +519,8 @@ static void on_recovery(probe *p, watch *w, const skiff_jobs_event *event) {
     w->attempt_open = 0;
     snprintf(w->status, sizeof w->status, "%s", recovery_name(event->step));
     switch (event->step) {
+    case SKIFF_JOBS_WAITING_FOR_STORAGE:
+        break;
     case SKIFF_JOBS_WAITING_FOR_WIFI:
         w->waits_for_wifi++;
         if (w->phase == PHASE_WIFI_OFF && w->switch_off_us != 0) {

@@ -128,6 +128,10 @@ skiff_err skiff_log_add_secret(skiff_log *log, const char *value);
  * Stick refuses stays buffered for the next try (see above). Does nothing for NULL. */
 void skiff_log_flush(skiff_log *log);
 
+/* From a worker between requests, write a nearly full batch before the UI
+ * needs to log the result. Leaves failed batches to normal retry handling. */
+void skiff_log_flush_if_needed(skiff_log *log);
+
 /* "error", "warn", "info" or "debug", as config.ini spells them. */
 const char *skiff_log_level_name(skiff_log_level level);
 

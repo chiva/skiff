@@ -24,9 +24,9 @@
  *     access point when the network is gone (reloading the network modules when rejoining fails),
  *     and gives up after SKIFF_JOBS_IDLE_ATTEMPTS_MAX attempts in a row that received nothing (a
  *     failed rejoin counts as one); any attempt that receives bytes resets that count;
- *   - after a suspend it rejoins before the next attempt (the connection is gone), and a Memory
- *     Stick error from an attempt the PSP slept through costs only that attempt (open files do not
- *     survive a suspend);
+ *   - after a suspend the runner waits for the Memory Stick before rejoining. Open handles
+ *     can fail before the PSP actually sleeps. A transient storage error during that interval
+ *     costs only the attempt. The rest of the batch stays queued.
  *   - a cancelled job stops within about a second, and its partial files are deleted;
  *   - while RomM converts a job's file (202, a job with a format), the runner asks again after the
  *     answer's Retry-After (between SKIFF_JOBS_CONVERT_WAIT_MIN_MS and
@@ -107,6 +107,7 @@ typedef struct skiff_job {
     uint32_t attempts;
     /* The ROM's name, for the queue screen. */
     char title[SKIFF_JOBS_TITLE_MAX];
+    char cover[96];
     /* The file's name in RomM, which its download URL is built from. */
     char file_name[SKIFF_JOBS_FILE_NAME_MAX];
     /* SKIFF_ROMM_FORMAT_STORED downloads the file as RomM stores it, size bytes with that CRC-32;
@@ -138,6 +139,7 @@ typedef struct skiff_job {
 typedef struct skiff_job_request {
     uint64_t rom_id;
     const char *title;
+    const char *cover;
     const char *file_name;
     const char *target;
     uint64_t size;
@@ -221,6 +223,7 @@ typedef enum skiff_jobs_recovery {
     /* The whole archive is in: the game is being unpacked from it (skiff/unpack.h), which takes a
      * moment with the bar full. */
     SKIFF_JOBS_UNPACKING,
+    SKIFF_JOBS_WAITING_FOR_STORAGE,
 } skiff_jobs_recovery;
 
 typedef struct skiff_jobs_event {
@@ -262,6 +265,8 @@ typedef struct skiff_jobs_env {
     void *ctx;
     /* The server and token the download URL and its Authorization header come from. */
     const skiff_romm_client *romm;
+    /* Optional. The firmware signalled suspend but has not finished resuming. */
+    int (*resume_pending)(void *ctx);
 } skiff_jobs_env;
 
 /* ---- The queue ---- */
@@ -349,7 +354,8 @@ void skiff_jobs_request_stop(skiff_jobs *jobs);
  * Runs the first queued job to its end: done, failed or cancelled, or still queued after
  * skiff_jobs_request_stop(); once a stop is requested no job starts (*ran is 0). The runner's state
  * changes stand for the session even when the queue file cannot be saved (the log says so, and
- * every later save writes the whole queue). *ran is 0 when nothing is queued. Returns
+ * every later save writes the whole queue). *ran is 0 when nothing is queued, while the
+ * platform is resuming or when starting the job hits a missing device. Returns
  * SKIFF_ERR_INVALID_ARG for a NULL argument or an env without its hooks, SKIFF_OK otherwise: how
  * the job ended is in its state and the events.
  */

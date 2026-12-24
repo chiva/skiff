@@ -988,7 +988,14 @@ static void open_backups(skiff_app *app, const app_save_game *game) {
 void app_saves_screen_update(skiff_app *app, unsigned actions) {
     app_saves *saves = app->saves;
     if (actions & SKIFF_UI_ACTION_BACK) {
-        app_set_screen(app, SKIFF_APP_SCREEN_SETTINGS);
+        if (app->browser.direct_saves) {
+            app->browser.direct_saves = 0;
+            app_set_screen(app, app->browser.return_details ? SKIFF_APP_SCREEN_DETAILS
+                                                            : SKIFF_APP_SCREEN_LIBRARY);
+            app->browser.return_details = 0;
+        } else {
+            app_set_screen(app, SKIFF_APP_SCREEN_SETTINGS);
+        }
         return;
     }
     const app_saves_block block = app_saves_blocked(app);
@@ -1091,7 +1098,8 @@ void app_saves_choice_update(skiff_app *app, unsigned actions) {
 int app_saves_rom_game(const skiff_app *app, app_save_game *out) {
     const skiff_romm_rom_summary *rom = &app->rom.summary;
     memset(out, 0, sizeof *out);
-    if (!app->has_rom || rom->save_layout != SKIFF_ROMM_SAVE_LAYOUT_FOLDER_PREFIX ||
+    if (!app->has_rom || rom->platform_id != app->platforms[APP_PLATFORM_FIRST].id ||
+        rom->save_layout != SKIFF_ROMM_SAVE_LAYOUT_FOLDER_PREFIX ||
         !skiff_saves_target_valid(rom->save_target)) {
         return 0;
     }
@@ -1109,7 +1117,8 @@ int app_saves_rom_game(const skiff_app *app, app_save_game *out) {
 }
 
 void app_saves_rom_loaded(skiff_app *app) {
-    if (app_saves_blocked(app) != SAVES_OK || app_call_busy(app)) {
+    if (app->rom.summary.platform_id != app->platforms[APP_PLATFORM_FIRST].id ||
+        app_saves_blocked(app) != SAVES_OK || app_call_busy(app)) {
         return;
     }
     char target[SKIFF_SAVES_TARGET_SIZE] = "";

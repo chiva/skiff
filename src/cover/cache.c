@@ -272,3 +272,20 @@ skiff_err skiff_cover_cache_store(skiff_storage *storage, const skiff_storage_ro
     free(file);
     return err;
 }
+
+skiff_err skiff_cover_cache_clear(skiff_storage *storage, const skiff_storage_roots *roots) {
+    if (!storage || !roots) {
+        return SKIFF_ERR_INVALID_ARG;
+    }
+    for (unsigned i = 0; i < SKIFF_COVER_CACHE_SLOTS; i++) {
+        char path[SKIFF_STORAGE_PATH_MAX];
+        skiff_err err = slot_paths(roots, i, path, NULL);
+        if (err == SKIFF_OK) {
+            err = skiff_storage_remove(storage, path);
+        }
+        if (err != SKIFF_OK && err != SKIFF_ERR_STORAGE_NOT_FOUND) {
+            return err;
+        }
+    }
+    return SKIFF_OK;
+}

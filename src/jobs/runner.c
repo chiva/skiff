@@ -208,6 +208,37 @@ static skiff_err check_unpacked(void *ctx, skiff_storage *storage, const char *p
     return err;
 }
 
+static int resume_pending(const skiff_jobs_env *env) {
+    return env->resume_pending != NULL && env->resume_pending(env->ctx);
+}
+
+/* The suspend callback fires before the PSP sleeps. During that gap the worker can still
+ * run, even though the stick already refuses I/O. Wait without a lock or an open transport.
+ * After wake the queue file itself is a read-only probe for the app's storage. Bound the
+ * wait in case a callback is lost or the device never recovers. */
+static skiff_err wait_for_storage(run *r) {
+    const uint32_t limit_ms = 15000;
+    push_recovery(r, SKIFF_JOBS_WAITING_FOR_STORAGE, 0);
+    skiff_err err = SKIFF_ERR_STORAGE_NO_MEDIA;
+    for (uint32_t elapsed = 0; elapsed < limit_ms; elapsed += SKIFF_JOBS_POLL_MS) {
+        if (wait_ms(r, SKIFF_JOBS_POLL_MS) != SKIFF_OK) {
+            return SKIFF_ERR_CANCELLED;
+        }
+        if (resume_pending(r->env)) {
+            continue;
+        }
+        uint64_t size = 0;
+        err = skiff_storage_size(r->jobs->storage, r->jobs->path, &size);
+        if (err == SKIFF_OK) {
+            skiff_log_write(r->jobs->log, SKIFF_LOG_INFO, JOBS_LOG_TAG,
+                            "job %u: storage ready after %u polls", (unsigned)r->job_id,
+                            (unsigned)(elapsed / SKIFF_JOBS_POLL_MS + 1));
+            return SKIFF_OK;
+        }
+    }
+    return err;
+}
+
 /* Waits for the Wi-Fi switch, however long it takes. */
 static skiff_err wait_for_switch(run *r) {
     if (r->env->switch_on(r->env->ctx)) {
@@ -323,7 +354,6 @@ static skiff_err attempt(run *r, skiff_transport *transport, const skiff_job *jo
         .after_write = after_write,
         .write_ctx = r,
     };
-    r->suspends_seen = r->env->suspends(r->env->ctx);
     r->has_rate_start = 0;
     return skiff_download_attempt(transport, r->jobs->storage, &spec, result);
 }
@@ -362,8 +392,12 @@ static int take_next(skiff_jobs *jobs, skiff_job *out) {
     }
     job->state = SKIFF_JOB_ACTIVE;
     job->error = SKIFF_OK;
-    /* The state stands for the session even if the file refused it (logged). */
-    (void)jobs_save_staged(jobs);
+    /* Never drain the queue into failures while the device is unavailable. Leave the
+     * job queued for the worker's next idle poll. Other save errors are logged as usual. */
+    if (jobs_save_staged(jobs) == SKIFF_ERR_STORAGE_NO_MEDIA) {
+        jobs_commit_unlock(jobs);
+        return 0;
+    }
     jobs_lock(jobs);
     /* A stop asked for during the save still starts nothing. The file may then say active, which a
      * restart reads as queued. */
@@ -437,7 +471,7 @@ skiff_err skiff_jobs_run_one(skiff_jobs *jobs, const skiff_jobs_env *env, int *r
         return SKIFF_ERR_INVALID_ARG;
     }
     skiff_job job;
-    if (!take_next(jobs, &job)) {
+    if (resume_pending(env) || !take_next(jobs, &job)) {
         return SKIFF_OK;
     }
     *ran = 1;
@@ -468,6 +502,7 @@ skiff_err skiff_jobs_run_one(skiff_jobs *jobs, const skiff_jobs_env *env, int *r
             }
         }
         skiff_download_result result;
+        r.suspends_seen = env->suspends(env->ctx);
         err = attempt(&r, transport, &job, &result);
         attempts++;
         if (err == SKIFF_OK) {
@@ -520,6 +555,15 @@ skiff_err skiff_jobs_run_one(skiff_jobs *jobs, const skiff_jobs_env *env, int *r
             if (r.suspended || !env->online(env->ctx)) {
                 skiff_transport_destroy(transport);
                 transport = NULL;
+                if (r.suspended) {
+                    err = wait_for_storage(&r);
+                    if (err != SKIFF_OK) {
+                        if (err == SKIFF_ERR_CANCELLED) {
+                            state = stopped_state(jobs);
+                        }
+                        break;
+                    }
+                }
                 (void)reconnect(&r);
             }
             continue;
@@ -533,12 +577,24 @@ skiff_err skiff_jobs_run_one(skiff_jobs *jobs, const skiff_jobs_env *env, int *r
         if (env->suspends(env->ctx) != r.suspends_seen) {
             r.suspended = 1;
         }
-        if (!skiff_download_retryable(err) && !(r.suspended && err == SKIFF_ERR_STORAGE_IO)) {
+        const int no_media = err == SKIFF_ERR_STORAGE_NO_MEDIA;
+        if (!skiff_download_retryable(err) && !no_media &&
+            !(r.suspended && err == SKIFF_ERR_STORAGE_IO)) {
             break;
         }
         /* A broken connection is not reused; the next attempt opens a new one. */
         skiff_transport_destroy(transport);
         transport = NULL;
+        if (r.suspended || no_media) {
+            const skiff_err storage_err = wait_for_storage(&r);
+            if (storage_err != SKIFF_OK) {
+                err = storage_err;
+                if (err == SKIFF_ERR_CANCELLED) {
+                    state = stopped_state(jobs);
+                }
+                break;
+            }
+        }
         if (result.bytes_received > 0) {
             idle_attempts = 0;
         } else if (err != SKIFF_ERR_NET_UNAVAILABLE) {

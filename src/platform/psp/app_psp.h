@@ -43,7 +43,7 @@
 /* How often skiff.log gets the frame, memory and worker stack figures, at [log] level = debug. */
 #define SKIFF_PSP_APP_STATS_PERIOD_US (10LL * 1000 * 1000)
 /* A frame this long since the last one is logged with where its time went (debug level). */
-#define SKIFF_PSP_APP_SLOW_FRAME_US (100LL * 1000)
+#define SKIFF_PSP_APP_SLOW_FRAME_US (33LL * 1000)
 
 /* Measurements for the hardware tier (row A1): logged at debug level, so a player's skiff.log at
  * the default level never has them. Frames are timed from one present to the next. */
@@ -53,6 +53,7 @@ typedef struct skiff_psp_app_stats {
     long long gap_total_us;
     long long gap_max_us;
     int frames;
+    unsigned peak_heap_kb;
     /* This frame's steps, for a slow frame's line. */
     long long input_us;
     long long update_us;
@@ -115,6 +116,7 @@ typedef struct skiff_psp_app {
     int dialog_stuck;
 
     skiff_psp_app_stats stats;
+    int drawn_resumes;
 } skiff_psp_app;
 
 /*
@@ -146,6 +148,15 @@ void skiff_psp_app_close_dialog(skiff_psp_app *platform);
  * unloads the network, stops TLS and frees the rest. Returns 1 when everything was released, 0
  * when something was left to the process exit.
  */
+/* Keep the current front buffer on a stable screen. A wake or firmware dialog
+ * invalidates it even if the application model is unchanged. */
+int skiff_psp_redraw(skiff_psp_app *platform, const skiff_app_view *view);
+void skiff_psp_draw_view(const skiff_psp_app *platform, const skiff_app_view *view);
+void skiff_psp_background(const skiff_psp_ui *ui, const skiff_app_view *view);
+unsigned skiff_psp_system_colour(int system);
+void skiff_psp_system_icon(int x, int y, int system);
+void skiff_psp_shelf(const skiff_psp_ui *ui, const skiff_app_view *view);
+void skiff_psp_menu(const skiff_psp_ui *ui, const skiff_app_view *view);
 int skiff_psp_app_finish(skiff_psp_app *platform);
 
 #endif

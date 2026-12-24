@@ -66,6 +66,9 @@ cp "$REPO_ROOT/LICENSE" "$staging/$APP_DIR/LICENSE.txt"
 cp -R "$LICENSES_DIR" "$staging/$APP_DIR/third-party-licenses"
 
 mkdir -p "$REPO_ROOT/dist"
+if [[ "$EBOOT" == */skiff_diagnostics/EBOOT.PBP ]]; then
+  version="$version-diagnostics"
+fi
 archive="$REPO_ROOT/dist/skiff-$version.zip"
 rm -f "$archive"
 (cd "$staging" && zip -qr "$archive" PSP)

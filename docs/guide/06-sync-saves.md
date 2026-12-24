@@ -27,7 +27,7 @@ on its own.
   does).
 - **A game RomM has a save ID for.** Skiff knows which game in RomM a save on the PSP belongs to
   when Skiff installed that game, or when RomM already holds a save for exactly one game with that
-  ID. For any other game, open it in the library and choose **Sync save** once.
+  ID. For any other game, open its details and choose **Triangle → Sync save** once.
 
 ## When Skiff starts
 
@@ -41,8 +41,9 @@ is there when you install it). Before a download replaces or removes a save on t
 keeps a backup of it (below). Then the header says, for example, "Saves: 2 synced, 1 need you".
 Downloads of games carry on meanwhile.
 
-The games that need you wait in Settings → **Saves**. Until you choose, the library's Settings
-button counts them ("Settings (1)"), and Settings' **Saves** row says how many need you.
+Press **SELECT → PSP Saves** for games that need you. You can also open **Settings → Saves**
+to see how many need a decision. These actions cover PSP saves only. Manage emulator saves
+through their respective emulators.
 
 ## Settings → Saves
 

@@ -394,6 +394,33 @@ static void refuse_writes_after(uint64_t bytes) {
 
 static void accept_writes(void) { fake.write_error = SKIFF_OK; }
 
+static void test_background_flush_leaves_room_for_completion_without_retrying_failures(void) {
+    config.buffer_bytes = SKIFF_LOG_LINE_MAX;
+    create();
+    skiff_log_flush_if_needed(NULL);
+    char filler[101];
+    memset(filler, 'x', sizeof filler - 1);
+    filler[sizeof filler - 1] = '\0';
+    skiff_log_write(logger, SKIFF_LOG_INFO, "jobs", "%s", filler);
+    skiff_log_flush_if_needed(logger);
+    TEST_ASSERT_EQUAL_INT(0, fake.writes);
+    skiff_log_write(logger, SKIFF_LOG_INFO, "jobs", "%s", filler);
+    skiff_log_flush_if_needed(logger);
+    TEST_ASSERT_EQUAL_INT(1, fake.writes);
+    TEST_ASSERT_EQUAL_INT(2, count_lines(read_file(path)));
+    skiff_log_write(logger, SKIFF_LOG_INFO, "jobs", "%s", filler);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(1, fake.writes, "request completion stays in memory");
+    skiff_log_write(logger, SKIFF_LOG_INFO, "jobs", "%s", filler);
+    refuse_writes_after(0);
+    skiff_log_flush_if_needed(logger);
+    TEST_ASSERT_EQUAL_INT(3, fake.writes);
+    skiff_log_flush_if_needed(logger);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(3, fake.writes, "wait for the normal retry");
+    accept_writes();
+    skiff_log_flush(logger);
+    TEST_ASSERT_EQUAL_INT(4, count_lines(read_file(path)));
+}
+
 static int count_of(const char *text, const char *needle) {
     int count = 0;
     for (const char *at = strstr(text, needle); at != NULL; at = strstr(at + 1, needle)) {
@@ -942,6 +969,7 @@ int main(void) {
     RUN_TEST(test_lines_go_without_a_timestamp_when_the_clock_fails);
     RUN_TEST(test_info_lines_wait_in_memory_until_a_flush);
     RUN_TEST(test_warnings_and_errors_are_written_at_once);
+    RUN_TEST(test_background_flush_leaves_room_for_completion_without_retrying_failures);
     RUN_TEST(test_a_full_buffer_is_written_before_the_next_line);
     RUN_TEST(test_batches_are_appended_to_an_existing_log);
     RUN_TEST(test_a_log_at_the_cap_stays_and_one_past_it_rotates);

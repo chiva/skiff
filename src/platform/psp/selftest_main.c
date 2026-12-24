@@ -46,7 +46,9 @@ static void report_free_space(skiff_psp_report *report, skiff_storage *storage,
 
 /* app: and the other roots for the self-test's storage checks (see DISC_DEVICE). */
 static skiff_err selftest_roots(const char *program_path, skiff_storage_roots *out) {
-    if (program_path != NULL && strncmp(program_path, DISC_DEVICE, strlen(DISC_DEVICE)) == 0) {
+    /* PPSSPP 2.0 mounts loose EBOOTs as host0: without a device free-space ioctl. */
+    if (program_path != NULL && (strncmp(program_path, DISC_DEVICE, strlen(DISC_DEVICE)) == 0 ||
+                                 strncmp(program_path, "host0:", 6) == 0)) {
         return skiff_storage_roots_init(DISC_FALLBACK_DEVICE, DISC_FALLBACK_APP, out);
     }
     return skiff_storage_roots_from_program(program_path, out);

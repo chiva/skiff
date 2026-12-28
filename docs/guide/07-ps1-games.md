@@ -41,8 +41,9 @@ menu (**Switch Discs**) when the game asks for the next one. For RomM to build i
   The PSP's PS1 emulator needs that table to show its disc menu, and RomM ships without it.
 - One `EBOOT.PBP` holds at most five discs, and no more than 4 GB, the largest file the PSP stores.
 
-When the folder also holds a single `.cue`, a game of one disc with a playlist of it, Skiff asks
-for the `.cue`, which RomM converts without any key file.
+For one disc with both a `.cue` and a playlist, Skiff asks for the `.cue`, which RomM
+converts without a key file. If another disc is a `.chd`, Skiff requires one playlist
+so the download includes both discs.
 
 ## In the library
 

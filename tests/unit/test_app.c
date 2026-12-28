@@ -8436,6 +8436,155 @@ static void local_app(int supported) {
     TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_app_create(&config, &env, &app));
 }
 
+/* Frozen v0.7.0 wire formats. Using today's serializers here would hide migration bugs. */
+static void test_upgrade_from_070_keeps_installs_jobs_pairing_and_saves(void) {
+    write_sends_config(SENDS_SCOPES, "");
+    char path[SKIFF_STORAGE_PATH_MAX];
+    TEST_ASSERT_TRUE(temp_dir_path(dir, "ISO", path, sizeof path));
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_storage_mkdirs(posix, path));
+    TEST_ASSERT_TRUE(temp_dir_path(dir, "ISO/Legacy.iso", path, sizeof path));
+    static const char iso[36864] = {[32768] = 1, [32769] = 'C', 'D', '0', '0', '1', 1,   0,
+                                    'P',         'S',           'P', ' ', 'G', 'A', 'M', 'E'};
+    write_file(path, iso, sizeof iso);
+    const char manifest[] =
+        "{\"installed\":[{\"rom_id\":1,\"file_name\":\"Legacy.iso\",\"path\":\"games:/Legacy.iso\","
+        "\"size\":36864,\"installed_ms\":1790812800123}],\"version\":1}";
+    app_file(SKIFF_INSTALL_MANIFEST_NAME, path, sizeof path);
+    write_file(path, manifest, sizeof manifest - 1);
+    const char saves[] =
+        "{\"games\":[{\"save_target\":\"SKIF00001\",\"rom_id\":1,\"save_id\":41,"
+        "\"server_hash\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\","
+        "\"local_hash\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"synced_ms\":1790812800123,"
+        "\"files\":2,\"tree\":\"dddddddddddddddddddddddddddddddd\"}],\"roms\":[],\"version\":1}";
+    app_file("saves.json", path, sizeof path);
+    write_file(path, saves, sizeof saves - 1);
+    char queue[2048];
+    int length = snprintf(
+        queue, sizeof queue,
+        "{\"version\":2,\"next_id\":2,\"jobs\":[{\"id\":1,\"rom_id\":2,\"title\":\"Other\","
+        "\"file_name\":\"Other.chd\",\"target\":\"%s/ISO/Other.cso\",\"size\":4096,"
+        "\"crc32\":null,\"state\":\"queued\",\"error\":0,\"attempts\":1,\"replace\":false,"
+        "\"format\":\"cso\"}]}",
+        dir);
+    TEST_ASSERT_TRUE(length > 0 && (size_t)length < sizeof queue);
+    app_file(SKIFF_JOBS_FILE_NAME, path, sizeof path);
+    write_file(path, queue, (size_t)length);
+    env_state.switch_on = 0;
+    local_app(1);
+    run_until(SKIFF_APP_SCREEN_LIBRARY);
+    TEST_ASSERT_TRUE(app->offline);
+    TEST_ASSERT_EQUAL_size_t(1, app->manifest->count);
+    TEST_ASSERT_EQUAL_STRING(TOKEN, app->settings.token);
+    TEST_ASSERT_EQUAL_INT(0, env_state.opens);
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    run_until(SKIFF_APP_SCREEN_DETAILS);
+    TEST_ASSERT_EQUAL_INT(PRIMARY_PLAY, app_primary_action(app));
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    for (int i = 0; i < 12 && !app->launch.ready; i++) {
+        frame(0);
+    }
+    skiff_launch_target target;
+    TEST_ASSERT_TRUE(skiff_app_launch_target(app, &target));
+    TEST_ASSERT_EQUAL_INT(SKIFF_ROMM_FORMAT_ISO, target.format);
+    skiff_app_destroy(app);
+    app = NULL;
+    local_app(1);
+    run_until(SKIFF_APP_SCREEN_LIBRARY);
+    skiff_job jobs[SKIFF_JOBS_MAX];
+    TEST_ASSERT_EQUAL_size_t(1, list_jobs(jobs));
+    TEST_ASSERT_EQUAL_INT(SKIFF_ROMM_FORMAT_CSO, jobs[0].format);
+    TEST_ASSERT_EQUAL_INT(SKIFF_JOB_QUEUED, jobs[0].state);
+    TEST_ASSERT_EQUAL_UINT64(2, jobs[0].rom_id);
+    skiff_saves_baseline *baseline = NULL;
+    read_baseline(&baseline);
+    const skiff_saves_baseline_entry *entry = skiff_saves_baseline_find(baseline, "SKIF00001");
+    TEST_ASSERT_NOT_NULL(entry);
+    TEST_ASSERT_EQUAL_UINT64(41, entry->server_save_id);
+    skiff_saves_baseline_destroy(baseline);
+}
+
+/* Header-only synthetic PBP. Only the portable validator ever reads it. */
+static void test_playlist_details_through_install_and_offline_play(void) {
+    write_config("[server]\nurl = " SERVER "\n[auth]\ntoken = " TOKEN
+                 "\nscopes = " COLLECTIONS_SCOPES "\n[network]\nprofile = 1\n");
+    serve_raw("/api/heartbeat", JSON_OK "{\"SYSTEM\":{\"VERSION\":\"" SAVES_ROMM
+                                        "\"},\"CONVERTO\":{\"ENABLED\":true}}");
+    serve_raw("/api/platforms", JSON_OK
+              "[{\"id\":1,\"slug\":\"psp\",\"display_name\":\"PSP\",\"rom_count\":3},"
+              "{\"id\":7,\"slug\":\"psx\",\"display_name\":\"PlayStation\",\"rom_count\":1},"
+              "{\"id\":9,\"slug\":\"nes\",\"display_name\":\"Nintendo\",\"rom_count\":1}]");
+    serve_raw("/api/roms?platform_ids=1&platform_ids=7&platform_ids=9&limit=25&offset=0" LIST_QUERY
+                  FAVOURITES_FILTER,
+              JSON_OK "{\"items\":[{\"id\":72,\"name\":\"Disc 72\",\"fs_name\":\"Disc 72\","
+                      "\"platform_id\":7,\"has_multiple_files\":true,\"fs_size_bytes\":4096},"
+                      "{\"id\":81,\"name\":\"Cart\",\"fs_name\":\"Cart.zip\",\"platform_id\":9,"
+                      "\"fs_size_bytes\":512}],\"total\":2,\"offset\":0}");
+    serve_playlist_rom(72, "Disc 72", 2);
+    local_app(1);
+    run_until(SKIFF_APP_SCREEN_LIBRARY);
+    TEST_ASSERT_EQUAL_INT(SKIFF_LAYOUT_HOME, view()->layout);
+    frame(SKIFF_UI_ACTION_DOWN);
+    run_until(SKIFF_APP_SCREEN_LIBRARY);
+    TEST_ASSERT_EQUAL_STRING("Favourites", view()->shelf);
+    TEST_ASSERT_EQUAL_STRING("NES", view()->rows[1].badge);
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    run_until(SKIFF_APP_SCREEN_DETAILS);
+    TEST_ASSERT_EQUAL_INT(SKIFF_ROMM_FORMAT_PBP, app_details_format(app));
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    run_until(SKIFF_APP_SCREEN_LIBRARY);
+    unsigned char pbp[164] = {0};
+    memcpy(pbp + 1, "PBP", 3);
+    pbp[6] = 1;
+    pbp[8] = 40;
+    for (size_t offset = 12; offset <= 32; offset += 4) {
+        pbp[offset] = 92;
+    }
+    pbp[36] = 100;
+    /* PARAM.SFO with one string field, CATEGORY = ME. */
+    memcpy(pbp + 41, "PSF\1\1", 5);
+    pbp[48] = 36;
+    pbp[52] = 48;
+    pbp[56] = 1;
+    pbp[62] = 4;
+    pbp[63] = 2;
+    pbp[64] = 3;
+    pbp[68] = 4;
+    memcpy(pbp + 76, "CATEGORY", 8);
+    memcpy(pbp + 88, "ME", 2);
+    memcpy(pbp + 100, "PSTITLEIMG000000", 16);
+    static char response[512];
+    int used =
+        snprintf(response, sizeof response,
+                 "HTTP/1.1 200 OK\r\nETag: \"m1\"\r\nContent-Length: %zu\r\n\r\n", sizeof pbp);
+    TEST_ASSERT_TRUE(used > 0 && (size_t)used + sizeof pbp <= sizeof response);
+    memcpy(response + used, pbp, sizeof pbp);
+    TEST_ASSERT_NOT_NULL(fake_transport_add_raw(
+        &transport, "/api/roms/72/content/Disc%2072.m3u?format=pbp&file_ids=729", response,
+        (size_t)used + sizeof pbp));
+    run_worker_once();
+    skiff_job jobs[SKIFF_JOBS_MAX];
+    TEST_ASSERT_EQUAL_size_t(1, list_jobs(jobs));
+    TEST_ASSERT_EQUAL_INT(SKIFF_JOB_DONE, jobs[0].state);
+    skiff_app_destroy(app);
+    app = NULL;
+    env_state.switch_on = 0;
+    local_app(1);
+    run_until(SKIFF_APP_SCREEN_LIBRARY);
+    TEST_ASSERT_TRUE(app->offline);
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    run_until(SKIFF_APP_SCREEN_DETAILS);
+    TEST_ASSERT_EQUAL_INT(PRIMARY_PLAY, app_primary_action(app));
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    for (int i = 0; i < 12 && !app->launch.ready; i++) {
+        frame(0);
+    }
+    skiff_launch_target target;
+    TEST_ASSERT_TRUE(skiff_app_launch_target(app, &target));
+    TEST_ASSERT_EQUAL_INT(SKIFF_ROMM_FORMAT_PBP, target.format);
+    TEST_ASSERT_EQUAL_STRING(jobs[0].target, target.path);
+    TEST_ASSERT_EQUAL_UINT64(sizeof pbp, target.size);
+}
+
 static void open_offline_game(int supported) {
     record_installed(1, body_crc);
     write_config("[ui]\nstart_offline = on\nlibrary_view = detailed\n");
@@ -8937,6 +9086,8 @@ int main(void) {
     RUN_TEST(test_home_navigation_and_preferences);
     RUN_TEST(test_filter_restarts_on_the_first_page_of_the_new_system);
     RUN_TEST(test_home_mixed_shelf_and_artwork);
+    RUN_TEST(test_upgrade_from_070_keeps_installs_jobs_pairing_and_saves);
+    RUN_TEST(test_playlist_details_through_install_and_offline_play);
     RUN_TEST(test_offline_launch_checks_saves_file_and_suspend_then_recovers);
     RUN_TEST(test_offline_shortcut_copies_validated_installation);
     RUN_TEST(test_offline_refuses_unsafe_or_incompatible_paths);

@@ -993,9 +993,9 @@ like, and the job carries the sheet's RomM id (`skiff_job.file_id`), which the r
 `&file_ids=` after the format (`skiff_romm_member_url()`). RomM lists no `download_formats` for
 such a ROM, so the details screen goes by the heartbeat there too. A PS1 game of several discs is
 a folder with an `.m3u` playlist of them (`playlist_extensions`), which RomM converts into one
-multi-disc EBOOT: `skiff_install_entry_file()` picks the folder's only playlist when it has no
-single sheet (a single sheet wins: RomM releases before playlist conversion convert it, and a
-one-disc playlist gains nothing), the same way. A playlist that is a ROM of its own, its discs
+multi-disc EBOOT. For a single disc, `skiff_install_entry_file()` prefers the cue sheet
+for compatibility with older servers. Multiple sheets or a sheet alongside a CHD require
+exactly one playlist. A playlist that is a ROM of its own, its discs
 other ROMs beside it, is `SKIFF_INSTALL_LONE_PLAYLIST`: RomM converts one only from its game's
 folder. Download all reads lists,
 which carry a file only for a ROM of one, and leaves these games out. PS1 and the emulated systems are

@@ -46,12 +46,12 @@ typedef struct skiff_installer {
     const skiff_romm_format *convert_formats;
     /* Those of the convert_extensions, NULL-terminated (NULL for none), whose file stands for a ROM
      * of several files: a disc's cue sheet, which RomM converts with the tracks beside it
-     * (skiff_install_entry_file()). Any other ROM of several files is not installable. */
+     * (skiff_install_entry_file()). */
     const char *const *sheet_extensions;
     /* Those of the convert_extensions, NULL-terminated (NULL for none), whose file lists a game's
      * discs (an .m3u playlist): RomM converts one only as one of its ROM's several files, the discs
      * beside it, into one file that holds them all. Such a ROM installs from its playlist when it
-     * has no single sheet (skiff_install_entry_file()); a playlist that is a ROM of its own never
+     * has no single sheet covering all discs. A playlist that is a ROM of its own never
      * installs (SKIFF_INSTALL_LONE_PLAYLIST). */
     const char *const *playlist_extensions;
     /* Extensions of archives Skiff downloads whole and unpacks the game from, NULL-terminated (NULL
@@ -105,9 +105,9 @@ skiff_install_support skiff_install_check(const skiff_installer *installer,
 /*
  * The file rom installs from, into *out: 1, or 0 when it has none (and for a NULL argument). A ROM
  * of one file installs from that file. A ROM of several installs from the only one of them with one
- * of installer's sheet_extensions, else (a game of several discs has a sheet each, or one as CHD
- * none) from the only one with one of its playlist_extensions. A single sheet wins over a playlist:
- * RomM releases older than its playlist conversion convert the sheet. The download names that file
+ * of installer's sheet_extensions if no other disc is present. Otherwise it requires exactly one
+ * playlist. Prefer a single disc's sheet for servers without playlist conversion.
+ * The download names the selected file
  * by its id (skiff_job.file_id): *out is then the file with the size and CRC-32 of the whole ROM,
  * which is what RomM converts and what the manifest compares with RomM later. 0 for several files
  * with neither one sheet nor one playlist, with a chosen file that has no id, or with more files

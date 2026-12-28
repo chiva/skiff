@@ -637,6 +637,14 @@ static void test_a_playlist_stands_for_a_ps1_game_of_several_discs(void) {
     add_file(&several, PLAYLIST_ID, PLAYLIST, 60);
     assert_installs_from_playlist(&several);
 
+    TEST_PRINTF("one cue sheet and a separate CHD need the playlist to include both discs");
+    a_cue_rom(&several);
+    add_file(&several, 50, "Game (USA) (Disc 2).CHD", 300000);
+    skiff_romm_file partial;
+    TEST_ASSERT_FALSE(skiff_install_entry_file(ps1, &several, &partial));
+    add_file(&several, PLAYLIST_ID, PLAYLIST, 60);
+    assert_installs_from_playlist(&several);
+
     TEST_PRINTF("two discs as CHDs: no sheet at all");
     a_cue_rom(&several);
     several.stored_count = 0;

@@ -198,6 +198,18 @@ int skiff_install_entry_file(const skiff_installer *installer, const skiff_romm_
         return 0;
     }
     const skiff_romm_file *entry = only_file_with(installer->sheet_extensions, rom);
+    /* A single cue can stand for its tracks, but cannot include another disc stored
+     * as a CHD. Ask for the playlist in that case, or refuse a partial install. */
+    if (entry != NULL && installer->playlist_extensions != NULL) {
+        for (size_t i = 0; i < rom->stored_count; i++) {
+            const char *name = rom->files[i].file_name;
+            if (&rom->files[i] != entry && has_extension(installer->convert_extensions, name) &&
+                !has_extension(installer->playlist_extensions, name)) {
+                entry = NULL;
+                break;
+            }
+        }
+    }
     if (entry == NULL) {
         entry = only_file_with(installer->playlist_extensions, rom);
     }

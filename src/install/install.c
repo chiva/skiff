@@ -26,11 +26,12 @@ static const skiff_romm_format PSP_CONVERT_FORMATS[] = {
 
 /* A PS1 game runs as the EBOOT.PBP of a folder of its own in PSP/GAME, on the PSP's own PS1
  * emulator: a .pbp as stored, or a disc stored as CHD or as a cue sheet with its tracks, which RomM
- * converts into one. */
+ * converts into one, as it does a game of several discs from the .m3u playlist in their folder. */
 #define PS1_EBOOT_NAME "EBOOT.PBP"
 static const char *const PS1_EXTENSIONS[] = {".pbp", NULL};
-static const char *const PS1_CONVERT_EXTENSIONS[] = {".chd", ".cue", NULL};
+static const char *const PS1_CONVERT_EXTENSIONS[] = {".chd", ".cue", ".m3u", NULL};
 static const char *const PS1_SHEET_EXTENSIONS[] = {".cue", NULL};
+static const char *const PS1_PLAYLIST_EXTENSIONS[] = {".m3u", NULL};
 static const skiff_romm_format PS1_CONVERT_FORMATS[] = {SKIFF_ROMM_FORMAT_PBP,
                                                         SKIFF_ROMM_FORMAT_STORED};
 
@@ -47,16 +48,20 @@ static const char *const GBA_EXTENSIONS[] = {".gba", NULL};
 
 /* One entry per platform Skiff installs (docs/development/adding-a-platform.md). */
 static const skiff_installer INSTALLERS[] = {
-    {"psp", PSP_EXTENSIONS, PSP_CONVERT_EXTENSIONS, PSP_CONVERT_FORMATS, NULL, NULL,
+    {"psp", PSP_EXTENSIONS, PSP_CONVERT_EXTENSIONS, PSP_CONVERT_FORMATS, NULL, NULL, NULL,
      SKIFF_STORAGE_ROOT_GAMES, NULL, NULL},
-    {"psx", PS1_EXTENSIONS, PS1_CONVERT_EXTENSIONS, PS1_CONVERT_FORMATS, PS1_SHEET_EXTENSIONS, NULL,
-     SKIFF_STORAGE_ROOT_PS1_GAMES, PS1_EBOOT_NAME, NULL},
-    {"nes", NES_EXTENSIONS, NULL, NULL, NULL, CARTRIDGE_ARCHIVES, ROMS_FOLDER("nes"), NULL, NULL},
-    {"snes", SNES_EXTENSIONS, NULL, NULL, NULL, CARTRIDGE_ARCHIVES, ROMS_FOLDER("snes"), NULL,
+    {"psx", PS1_EXTENSIONS, PS1_CONVERT_EXTENSIONS, PS1_CONVERT_FORMATS, PS1_SHEET_EXTENSIONS,
+     PS1_PLAYLIST_EXTENSIONS, NULL, SKIFF_STORAGE_ROOT_PS1_GAMES, PS1_EBOOT_NAME, NULL},
+    {"nes", NES_EXTENSIONS, NULL, NULL, NULL, NULL, CARTRIDGE_ARCHIVES, ROMS_FOLDER("nes"), NULL,
      NULL},
-    {"gb", GB_EXTENSIONS, NULL, NULL, NULL, CARTRIDGE_ARCHIVES, ROMS_FOLDER("gb"), NULL, NULL},
-    {"gbc", GBC_EXTENSIONS, NULL, NULL, NULL, CARTRIDGE_ARCHIVES, ROMS_FOLDER("gbc"), NULL, NULL},
-    {"gba", GBA_EXTENSIONS, NULL, NULL, NULL, CARTRIDGE_ARCHIVES, ROMS_FOLDER("gba"), NULL, NULL},
+    {"snes", SNES_EXTENSIONS, NULL, NULL, NULL, NULL, CARTRIDGE_ARCHIVES, ROMS_FOLDER("snes"), NULL,
+     NULL},
+    {"gb", GB_EXTENSIONS, NULL, NULL, NULL, NULL, CARTRIDGE_ARCHIVES, ROMS_FOLDER("gb"), NULL,
+     NULL},
+    {"gbc", GBC_EXTENSIONS, NULL, NULL, NULL, NULL, CARTRIDGE_ARCHIVES, ROMS_FOLDER("gbc"), NULL,
+     NULL},
+    {"gba", GBA_EXTENSIONS, NULL, NULL, NULL, NULL, CARTRIDGE_ARCHIVES, ROMS_FOLDER("gba"), NULL,
+     NULL},
 };
 
 static char ascii_lower(char c) {
@@ -115,8 +120,13 @@ skiff_install_support skiff_install_check(const skiff_installer *installer,
     if (installer == NULL || rom == NULL || file == NULL) {
         return SKIFF_INSTALL_UNKNOWN_EXTENSION;
     }
-    if (rom->multiple_files && !has_extension(installer->sheet_extensions, file->file_name)) {
+    const int playlist = has_extension(installer->playlist_extensions, file->file_name);
+    if (rom->multiple_files && !playlist &&
+        !has_extension(installer->sheet_extensions, file->file_name)) {
         return SKIFF_INSTALL_MULTIPLE_FILES;
+    }
+    if (!rom->multiple_files && playlist) {
+        return SKIFF_INSTALL_LONE_PLAYLIST;
     }
     if (rom->name_status != SKIFF_ROMM_NAME_OK || file->name_status != SKIFF_ROMM_NAME_OK) {
         return SKIFF_INSTALL_UNUSABLE_NAME;
@@ -159,6 +169,22 @@ skiff_err skiff_install_unpack_extensions(const skiff_installer *installer, cons
     return SKIFF_OK;
 }
 
+/* rom's only stored file with one of extensions (NULL-terminated; NULL for none); NULL when it has
+ * none or several. */
+static const skiff_romm_file *only_file_with(const char *const *extensions,
+                                             const skiff_romm_rom *rom) {
+    const skiff_romm_file *found = NULL;
+    for (size_t i = 0; i < rom->stored_count; i++) {
+        if (has_extension(extensions, rom->files[i].file_name)) {
+            if (found != NULL) {
+                return NULL;
+            }
+            found = &rom->files[i];
+        }
+    }
+    return found;
+}
+
 int skiff_install_entry_file(const skiff_installer *installer, const skiff_romm_rom *rom,
                              skiff_romm_file *out) {
     if (installer == NULL || rom == NULL || out == NULL) {
@@ -171,19 +197,14 @@ int skiff_install_entry_file(const skiff_installer *installer, const skiff_romm_
     if (rom->stored_count != rom->file_count) {
         return 0;
     }
-    const skiff_romm_file *sheet = NULL;
-    for (size_t i = 0; i < rom->stored_count; i++) {
-        if (has_extension(installer->sheet_extensions, rom->files[i].file_name)) {
-            if (sheet != NULL) {
-                return 0;
-            }
-            sheet = &rom->files[i];
-        }
+    const skiff_romm_file *entry = only_file_with(installer->sheet_extensions, rom);
+    if (entry == NULL) {
+        entry = only_file_with(installer->playlist_extensions, rom);
     }
-    if (sheet == NULL || sheet->id == 0) {
+    if (entry == NULL || entry->id == 0) {
         return 0;
     }
-    *out = *sheet;
+    *out = *entry;
     out->size = rom->summary.size;
     out->has_crc32 = rom->summary.has_crc32;
     out->crc32 = rom->summary.crc32;

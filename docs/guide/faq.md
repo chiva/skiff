@@ -68,8 +68,9 @@ as `.iso` or `.cso` files.
 
 Yes, from the release after Skiff 0.7.0. The PSP plays PS1 games packaged as `EBOOT.PBP`: Skiff
 downloads a game RomM stores that way as it is, and asks RomM to convert one stored as `.chd` or as
-a `.cue` with its `.bin` tracks, which needs a RomM that can convert PS1 discs for the PSP. Games
-of several discs cannot be downloaded yet. See [PS1 games](07-ps1-games.md).
+a `.cue` with its `.bin` tracks, which needs a RomM that can convert PS1 discs for the PSP. A game
+of several discs, in a folder with its `.m3u` playlist, downloads as one `EBOOT.PBP` once RomM can
+convert playlists and holds the key file the disc menu needs. See [PS1 games](07-ps1-games.md).
 
 ## Where are my PS1 saves?
 

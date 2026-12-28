@@ -104,12 +104,44 @@ In **SELECT → Settings**, turn off **Prefetch** to load only the focused artwo
 **Dynamic colour** for a steady background, or enable **Reduce motion** for instant transitions.
 **Clear artwork cache** asks before removing Skiff's cached covers. Your games and saves stay put.
 
+## Play installed games
+
+Press **Square** during startup, while connecting or on the pairing screen to open
+**Installed · Offline**. If the WLAN switch is off and Skiff finds installations, it opens
+there automatically. Enable **SELECT → Settings → Start offline** to make this the default.
+Use **Square** or **SELECT → Connect to RomM** to go online again.
+
+Skiff uses its own installation records and cached covers. It works without a RomM login
+or a network profile. A missing cover gets a system illustration. Files copied by hand
+stay available through the XMB. Skiff does not search the card for them.
+
+1. Open a game from Recently installed, Installed, a system, Favourites or a collection.
+   Confirm opens details. Confirm **Play** to leave Skiff and start the installed copy.
+   The confirm button follows the console's Cross or Circle setting.
+2. In an expanded browser, **Triangle → Play** skips details. From a Home shelf,
+   **Triangle** expands the shelf first. The same controls work in Cards, List and Detailed.
+3. Use **HOME → Quit** in the game. Normally you return to the XMB. Reopen Skiff there.
+
+Compatible ARK-4 and ARK-5 installations can run PSP ISO, CSO and ZSO images and
+PS1 EBOOTs. **Why unavailable?** explains a missing firmware capability or an unrecognised
+installation. Other systems show **Installation** with the path to open in your emulator.
+
+**Progress** opens Downloads. If a different game is downloading, choose **Pause downloads
+& play** to keep resumable progress or **Cancel** to stay in Skiff. Connect again to resume.
+Wait for conversions, unpacking and save operations to finish. Playing does not sync saves.
+
+A missing or changed file drops out of Installed at startup. Download it again from RomM.
+If the file disappears while Skiff is open, it checks again before launching. Reconnect if
+necessary. If ARK returns an error after Skiff closes, record its code and press **START**
+when offered to reopen Installed, or use **HOME** to quit.
+
 ## Download games
 
 - **Installed** marks a game already installed by Skiff. **Changed in RomM** means RomM now
   has a different file for that game.
 - Select a game to see its size and the free space on the Memory Stick, then choose **Download**.
-  For a game already installed, Skiff asks before replacing your copy.
+  For an installed game, **Triangle → Update** or **Triangle → Replace** asks before
+  replacing your copy. **Play** still starts the installed version when RomM has an update.
 - From Skiff 0.6.0, a game's details also show what RomM knows about it, when it knows it: the
   year, genres, number of players, rating (RomM's average of its metadata providers' scores, out
   of 100), developer and publisher, regions and languages, and under a line its description. A
@@ -140,8 +172,8 @@ In **SELECT → Settings**, turn off **Prefetch** to load only the focused artwo
   battery; the downloads carry on. Any button lights it again, and that press does nothing else,
   so you never confirm something you could not see. Once the downloads are done, and when you
   quit, your own Backlight Auto-Off setting is back. If you set it to Off, Skiff leaves it alone.
-- PSP games go to the `ISO/` folder of the Memory Stick. Play them from Game → Memory Stick, like any
-  game you copied there yourself.
+- PSP games go to the `ISO/` folder of the Memory Stick. The XMB also lists them under
+  **Game → Memory Stick**.
 - Quitting Skiff (HOME, then quit) pauses the downloads; the next start carries on where they
   stopped. After sleep mode or a Wi-Fi drop, Skiff reconnects by itself.
 

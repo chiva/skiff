@@ -98,6 +98,12 @@ Commands run in the order given and stop at the first failure.
   app-smoke    Run the app's smoke test in PPSSPPHeadless, which has no ARK and no config.ini: the
                app must start, reach the screen asking for the server address, draw it, and tear
                down (needs `psp` first; pairing, browsing and downloads need a real PSP)
+  field-seed   Add homebrew to this checkout's disposable romm-lan (once, after launch-lab)
+  field-test   Build and verify the isolated online hardware test (after field-seed)
+  view-222     Verify the fixed View test at 222 MHz in a separate XMB folder
+  view-test    Compare browsing, cancelling and saving View in the isolated PSP timing probe
+  launcher-test Build isolated Skiff Launcher Test and run its offline smoke test (needs launch-lab)
+  launch-lab   Build and verify the isolated ARK launch probe and four homebrew fixtures
   launch-disc  Pack the launch check as a UMD disc image, .iso and .cso (needs `psp` first); romm-up
                and romm-lan then seed both, for the hardware tier's XMB launch (A1)
   launch-check Boot both launch check images in PPSSPPHeadless: each must read its whole pattern
@@ -382,7 +388,7 @@ run_command() {
   coverage)
     run_host "cmake --preset host-coverage >/dev/null && cmake --build --preset host-coverage \
       && ctest --preset host-coverage"
-    run_host "gcovr --root . --filter src/ --exclude src/platform/ --fail-under-line $COVERAGE_FLOOR \
+    run_host "gcovr build/host-coverage --root . --filter src/ --exclude src/platform/ --fail-under-line $COVERAGE_FLOOR \
       --print-summary --txt --xml build/host-coverage/coverage.xml"
     ;;
   lint)
@@ -424,6 +430,147 @@ run_command() {
     ;;
   app-smoke)
     run_emulator build/psp/pbp/skiff_app_smoke/EBOOT.PBP "APP SMOKE" "$APP_SMOKE_TIMEOUT_SECONDS"
+    ;;
+  field-seed)
+    require_own_romm
+    test -n "$(romm_owner)"
+    (cd build/lab/card && shasum -a 256 -c ../verified.sha256)
+    mkdir -p build/field
+    compose exec -T romm mkdir -p /tmp/skiff-field
+    local kind ext
+    for kind in ISO CSO ZSO; do
+      ext="$(echo "$kind" | tr '[:upper:]' '[:lower:]')"
+      compose cp "build/lab/card/ISO/SkiffLab$kind.$ext" "romm:/tmp/skiff-field/$ext"
+    done
+    compose cp build/lab/card/PSP/GAME/SkiffLabPS1/EBOOT.PBP romm:/tmp/skiff-field/pbp
+    compose exec -T -e SKIFF_ADMIN_USER="$ROMM_ADMIN_USER" \
+      -e SKIFF_ADMIN_PASSWORD="$(sed -n 's/^SKIFF_ADMIN_PASSWORD=//p' "$INTEGRATION_DIR/romm.env")" \
+      romm python3 - <tests/hardware/field/seed.py >build/field/seed.json
+    shasum -a 256 build/integration/certs/{ca.crt,server.san} build/integration/romm.env \
+      build/lab/verified.sha256 build/field/seed.json \
+      >build/field/session.sha256
+    ;;
+  field-test)
+    local suite=build/field pbp=build/psp-release/pbp
+    shasum -a 256 -c "$suite/session.sha256"
+    (cd build/lab/card && shasum -a 256 -c ../verified.sha256)
+    run_host "python3 tests/hardware/field/stage.py"
+    run_toolchain "cmake --preset psp-release >/dev/null \
+      && cmake --build --preset psp-release --target skiff_field_test skiff_field_smoke"
+    mkdir -p "$suite/results"
+    cp "$pbp/skiff_field_test/EBOOT.PBP" "$suite/card/PSP/GAME/SkiffField/"
+    ensure_ppsspp_image
+    docker run --rm --shm-size="$PPSSPP_SHM_SIZE" -v "$REPO_ROOT/$suite/card:/fixtures:ro" \
+      -v "$REPO_ROOT/$suite/restore.zip:/restore.zip:ro" \
+      -v "$REPO_ROOT/$pbp/skiff_field_smoke:/probe:ro" -v "$REPO_ROOT/$suite/results:/results" \
+      "$PPSSPP_IMAGE" bash -ec '
+        cp -R /fixtures /tmp/card
+        save=SkiffField/PSP/SAVEDATA/SKIF00002DATA00/DATA.BIN
+        mv /tmp/card/$save /tmp/original.bin
+        rmdir /tmp/card/${save%/*}
+        cp /restore.zip /tmp/card/PSP/GAME/SkiffField/restore.zip
+        PPSSPPHeadless --graphics=software --timeout=90 --memstick=/tmp/card \
+          --nand="$SKIFF_PPSSPP_NAND" /probe/EBOOT.PBP
+        cmp /tmp/original.bin /tmp/card/$save
+        test ! -e /tmp/card/${save%/*}/._DATA.BIN
+        test ! -e /tmp/card/${save%/*}/._DA
+        capture=/tmp/card/PSP/GAME/SkiffField/warning.rgba
+        test "$(wc -c <"$capture")" -eq $((480 * 24 * 4 * 3))
+        for band in 0 1 2; do
+          dd if="$capture" of="/tmp/band-$band" bs=46080 skip="$band" count=1 status=none
+        done
+        cmp /tmp/band-0 /tmp/band-1
+        cmp /tmp/band-1 /tmp/band-2
+        cp "$capture" /results/' | tee "$suite/smoke.log"
+    grep -qx "SKIFF FIELD SMOKE OK" "$suite/smoke.log"
+    (cd "$suite/card" && shasum -a 256 PSP/GAME/SkiffField/{EBOOT.PBP,cacert.pem,config.ini,installed.json} \
+      SkiffField/ISO/Field\ {Recovery,Update,Invalid}.iso "SkiffField/ROMS/nes/Field Retro.nes" \
+      SkiffField/PSP/SAVEDATA/SKIF00002DATA00/DATA.BIN >../verified.sha256)
+    ;;
+  view-test | view-222)
+    local target=skiff_view_test folder=SkiffViewTiming
+    if [[ "$1" == view-222 ]]; then
+      target=skiff_view_222
+      folder=SkiffView222
+    fi
+    local probe="build/psp-release/pbp/$target"
+    run_toolchain "cmake --preset psp-release >/dev/null \
+      && cmake --build --preset psp-release --target $target"
+    mkdir -p "$probe/results"
+    printf '[ui]\nstart_offline = on\nlibrary_view = cards\n' > "$probe/config.ini"
+    ensure_ppsspp_image
+    docker run --rm --shm-size="$PPSSPP_SHM_SIZE" -v "$REPO_ROOT/$probe:/probe:ro" \
+      -v "$REPO_ROOT/$probe/results:/results" -e TEST_FOLDER="$folder" "$PPSSPP_IMAGE" bash -ec '
+        folder="/tmp/card/PSP/GAME/$TEST_FOLDER"
+        mkdir -p "$folder"
+        cp /probe/config.ini "$folder/"
+        PPSSPPHeadless --graphics=software --timeout=90 --memstick=/tmp/card \
+          --nand="$SKIFF_PPSSPP_NAND" /probe/EBOOT.PBP
+        grep -E "config write:|slow frame:" "$folder/skiff.log"
+        grep -qx "library_view = cards" "$folder/config.ini"
+        if [[ "$TEST_FOLDER" == SkiffView222 ]]; then
+          test "$(wc -c <"$folder/font.rgba")" -eq $((480 * 272 * 4))
+          # Compare the body rows with the explicit half-pixel and integer controls.
+          for baseline in 20 188 209 257; do
+            dd if="$folder/font.rgba" of="/tmp/row-$baseline" bs=1920 \
+              skip=$((baseline - 12)) count=15 status=none
+          done
+          cmp /tmp/row-20 /tmp/row-209
+          cmp /tmp/row-20 /tmp/row-257
+          if cmp -s /tmp/row-20 /tmp/row-188; then
+            echo "Missing font baseline difference" >&2
+            exit 1
+          fi
+          cp "$folder/font.rgba" /results/
+        fi' | tee "$probe/verify.log"
+    grep -qx "SKIFF VIEW TEST OK" "$probe/verify.log"
+    # Includes the completion frames so a delayed synchronous write also fails the test.
+    grep -q '^change frames=[0-9][0-9]* slow=0 ' "$probe/verify.log"
+    test "$(grep -c 'config write: caller .*result 0' "$probe/verify.log")" -eq 6
+    (cd "$probe" && shasum -a 256 EBOOT.PBP config.ini > verified.sha256)
+    ;;
+  launcher-test)
+    local test_dir=build/psp-release/pbp/skiff_launcher_test
+    (cd build/lab/card && shasum -a 256 -c ../verified.sha256)
+    run_toolchain "cmake --preset psp-release >/dev/null \
+      && cmake --build --preset psp-release --target skiff_launcher_test skiff_launcher_smoke"
+    run_host "python3 tests/hardware/lab/manifest.py"
+    ensure_ppsspp_image
+    docker run --rm --shm-size="$PPSSPP_SHM_SIZE" -v "$REPO_ROOT/build/lab/card:/fixtures:ro" \
+      -v "$REPO_ROOT/build/psp-release/pbp:/pbp:ro" "$PPSSPP_IMAGE" bash -ec '
+        cp -R /fixtures /tmp/card
+        cp -R /pbp/skiff_launcher_test /tmp/card/PSP/GAME/SkiffLauncherTest
+        PPSSPPHeadless --graphics=software --timeout=90 --memstick=/tmp/card \
+          --nand="$SKIFF_PPSSPP_NAND" /pbp/skiff_launcher_smoke/EBOOT.PBP' \
+      | tee build/lab/launcher.log
+    grep -qx "SKIFF LAUNCHER SMOKE OK" build/lab/launcher.log
+    (cd "$test_dir" && shasum -a 256 EBOOT.PBP installed.json config.ini > verified.sha256)
+    ;;
+  launch-lab)
+    run_toolchain "bash tests/hardware/lab/build.sh && cmake --preset psp >/dev/null \
+      && cmake --build --preset psp --target skiff_lab_discs"
+    run_host "PYTHONPATH=tests/hardware python3 -B tests/hardware/lab/pack.py"
+    run_toolchain "cmake --build --preset psp --target skiff_launch_lab"
+    local lab=build/lab
+    local game="$lab/card/PSP/GAME/SkiffLaunchLab"
+    mkdir -p "$game"
+    cp build/psp/pbp/skiff_launch_lab/EBOOT.PBP "$game/"
+    run_emulator build/psp/pbp/skiff_launch_lab/EBOOT.PBP "LAUNCH LAB NO ARK"
+    # Use a private emulated stick. Verify all images from PSP storage without running them.
+    docker run --rm --shm-size="$PPSSPP_SHM_SIZE" -v "$REPO_ROOT/$lab/card:/fixtures:ro" \
+      "$PPSSPP_IMAGE" bash -ec 'cp -R /fixtures /tmp/card
+        cp /tmp/card/PSP/GAME/SkiffLaunchLab/EBOOT.PBP /tmp/EBOOT.PBP
+        PPSSPPHeadless --graphics=software --timeout=45 --memstick=/tmp/card \
+          --nand="$SKIFF_PPSSPP_NAND" /tmp/EBOOT.PBP' \
+      | tee "$lab/verify.log"
+    grep -qx "SKIFF LAB FIXTURES OK" "$lab/verify.log"
+    grep -qx "SKIFF LAUNCH LAB NO ARK OK" "$lab/verify.log"
+    run_emulator "$lab/card/ISO/SkiffLabISO.iso" "LAUNCH CHECK"
+    run_emulator "$lab/card/ISO/SkiffLabCSO.cso" "LAUNCH CHECK"
+    # Headless 2.0 rejects ZISO. Boot the verified LZ4 round trip.
+    run_emulator "$lab/unpacked.iso" "LAUNCH CHECK"
+    (cd "$lab/card" && shasum -a 256 ISO/SkiffLabISO.iso ISO/SkiffLabCSO.cso ISO/SkiffLabZSO.zso \
+      PSP/GAME/{SkiffLabPS1,SkiffLaunchLab}/EBOOT.PBP > ../verified.sha256)
     ;;
   launch-disc)
     run_host "python3 tests/hardware/make_launch_disc.py $LAUNCH_CHECK_DIR"

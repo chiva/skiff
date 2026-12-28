@@ -660,8 +660,8 @@ static skiff_err read_unit(restorer *r, const char *unit_path, const char *save_
                            const char *staging) {
     skiff_err err = SKIFF_ERR_STORAGE_IO;
     for (int attempt = 0; attempt < ATTEMPTS && err == SKIFF_ERR_STORAGE_IO; attempt++) {
-        err = skiff_saves_read_unit(r->storage, r->roots, unit_path, save_target, staging,
-                                    r->incoming);
+        err = saves_read_archive(r->storage, r->roots, unit_path, save_target, staging, r->incoming,
+                                 1);
     }
     return err;
 }
@@ -734,6 +734,9 @@ static skiff_err plan(restorer *r, const char *save_target, skiff_saves_restore_
         }
     }
     for (size_t i = 0; err == SKIFF_OK && i < in->file_count; i++) {
+        if (in->files[i].metadata) {
+            continue;
+        }
         const char *name = in->files[i].name;
         const size_t folder_length = (size_t)(strchr(name, SAVES_PATH_SEPARATOR) - name);
         for (size_t f = 0; f < j->replace_count; f++) {

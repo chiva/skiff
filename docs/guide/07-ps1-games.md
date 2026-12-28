@@ -54,7 +54,9 @@ Each game gets a folder named after its file in RomM, holding the game as `EBOOT
 
 ## Playing
 
-Start the game from the XMB, as any game on the Memory Stick.
+Choose **Play** from [game details or the Installed browser](04-connect-to-romm.md#play-installed-games)
+on compatible ARK firmware. Skiff starts the PSP's built-in POPS emulator with the local
+`EBOOT.PBP`. You can also start the game from **Game → Memory Stick** in the XMB.
 
 - **Music from the disc.** Games that play CD audio tracks need custom firmware that turns them
   back on for homemade EBOOTs, as ARK does. Without it those tracks are silent.

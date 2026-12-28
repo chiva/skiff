@@ -33,7 +33,8 @@ typedef struct zip_entry {
     size_t name_length;
     /* Where the folder part ends; the whole name minus its '/' for a folder entry. */
     size_t folder_length;
-    int is_folder;
+    unsigned char is_folder;
+    unsigned char staged;
     uint16_t flags;
     uint16_t method;
     uint32_t crc;
@@ -49,6 +50,7 @@ typedef struct reader {
     const skiff_storage_roots *roots;
     skiff_saves_unit *unit;
     const char *staging;
+    int restoring;
     char unit_path[SKIFF_STORAGE_PATH_MAX];
     char out_path[SKIFF_STORAGE_PATH_MAX];
     uint64_t unit_bytes;
@@ -58,9 +60,7 @@ typedef struct reader {
     zip_entry entries[ENTRIES_MAX];
     /* Whether each of unit->folders had a folder entry, to refuse a second one. */
     unsigned char folder_entry_seen[SKIFF_SAVES_FOLDERS_MAX];
-    /* Files extracted so far (unit->files[0..extracted)) and whether the folders were created,
-     * for undoing a refused extraction. */
-    size_t extracted;
+    /* For undoing a refused extraction. */
     int folders_created;
     z_stream inflater;
     int inflater_ready;
@@ -503,19 +503,74 @@ static skiff_err check_layout(reader *r) {
 
 /* ---- Step 3: the data ---- */
 
+/* PSP FAT can create ._DATA.BIN as ._DA. Never decide from a filename alone.
+ * Match the AppleDouble v2 header written by macOS and require a real sibling. */
+static const unsigned char mac_header[] = "\x00\x05\x16\x07\x00\x02\x00\x00"
+                                          "Mac OS X        ";
+
+static int paired_candidate(const reader *r, const zip_entry *entry) {
+    const size_t prefix = entry->folder_length + 1;
+    const char *name = entry->name + prefix;
+    if (!r->restoring || entry->size < sizeof mac_header - 1 + 2 || strncmp(name, "._", 2) != 0 ||
+        strncmp(name + 2, "._", 2) == 0) {
+        return 0;
+    }
+    for (size_t i = 0; i < r->entry_count; ++i) {
+        const zip_entry *other = &r->entries[i];
+        if (!other->is_folder && strncmp(entry->name, other->name, prefix) == 0 &&
+            strcmp(name + 2, other->name + prefix) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static skiff_err open_staged(reader *r, const zip_entry *entry, skiff_file **out);
+
 /* Where a file's bytes go while it is read: its CRC-32, its MD5, and the staged copy. */
 typedef struct sink {
     uLong crc;
     skiff_md5 md5;
     skiff_file *out;
     uint64_t produced;
+    reader *owner;
+    zip_entry *candidate;
+    unsigned char header[sizeof mac_header - 1];
+    int metadata;
 } sink;
 
 static skiff_err take(sink *s, const unsigned char *bytes, size_t length) {
     s->crc = crc32(s->crc, bytes, (uInt)length);
     skiff_md5_update(&s->md5, bytes, length);
+    /* Delay creating a possible sidecar until its header is known, including
+     * when a deflate block ends part way through that header. */
+    if (s->candidate) {
+        size_t used = (size_t)s->produced;
+        size_t need = sizeof s->header - used;
+        size_t n = length < need ? length : need;
+        memcpy(s->header + used, bytes, n);
+        s->produced += n;
+        if (n < need) {
+            return SKIFF_OK;
+        }
+        s->metadata = memcmp(s->header, mac_header, sizeof s->header) == 0;
+        if (!s->metadata && s->owner->staging) {
+            skiff_err err = open_staged(s->owner, s->candidate, &s->out);
+            if (err != SKIFF_OK) {
+                return err;
+            }
+            s->candidate->staged = 1;
+            err = skiff_file_write(s->out, s->header, sizeof s->header);
+            if (err != SKIFF_OK) {
+                return err;
+            }
+        }
+        s->candidate = NULL;
+        bytes += n;
+        length -= n;
+    }
     s->produced += length;
-    return s->out != NULL ? skiff_file_write(s->out, bytes, length) : SKIFF_OK;
+    return s->out != NULL && length ? skiff_file_write(s->out, bytes, length) : SKIFF_OK;
 }
 
 static skiff_err copy_stored(reader *r, const zip_entry *entry, skiff_file *in, sink *s) {
@@ -640,7 +695,7 @@ static skiff_err open_staged(reader *r, const zip_entry *entry, skiff_file **out
     return err;
 }
 
-static skiff_err read_data(reader *r, const zip_entry *entry) {
+static skiff_err read_data(reader *r, zip_entry *entry) {
     skiff_saves_unit *unit = r->unit;
     sink s;
     memset(&s, 0, sizeof s);
@@ -648,10 +703,12 @@ static skiff_err read_data(reader *r, const zip_entry *entry) {
     skiff_md5_init(&s.md5);
     skiff_file *in = NULL;
     skiff_err err = open_at(r, entry->data_offset, &in);
-    if (err == SKIFF_OK && r->staging != NULL) {
+    if (paired_candidate(r, entry)) {
+        s.owner = r;
+        s.candidate = entry;
+    } else if (err == SKIFF_OK && r->staging != NULL) {
         err = open_staged(r, entry, &s.out);
-        /* Counted from the moment it exists, so a refusal removes it too. */
-        r->extracted += err == SKIFF_OK ? 1 : 0;
+        entry->staged = err == SKIFF_OK;
     }
     if (err == SKIFF_OK) {
         err = entry->method == ZIP_METHOD_STORED ? copy_stored(r, entry, in, &s)
@@ -671,6 +728,7 @@ static skiff_err read_data(reader *r, const zip_entry *entry) {
     skiff_saves_file *file = &unit->files[unit->file_count++];
     memcpy(file->name, entry->name, entry->name_length + 1);
     file->size = entry->size;
+    file->metadata = (unsigned char)s.metadata;
     file->mtime = SKIFF_STORAGE_MTIME_UNKNOWN;
     unsigned char digest[SKIFF_MD5_DIGEST_BYTES];
     skiff_md5_final(&s.md5, digest);
@@ -691,10 +749,9 @@ static skiff_err read_all_data(reader *r) {
 
 /* Removes what a refused or failed extraction wrote: its files, then its emptied folders. */
 static void undo_extraction(reader *r) {
-    size_t removed = 0;
-    for (size_t i = 0; i < r->entry_count && removed < r->extracted; i++) {
+    for (size_t i = 0; i < r->entry_count; i++) {
         const zip_entry *entry = &r->entries[i];
-        if (entry->is_folder) {
+        if (!entry->staged) {
             continue;
         }
         char folder[SKIFF_SAVES_NAME_SIZE];
@@ -703,7 +760,6 @@ static void undo_extraction(reader *r) {
         if (staged_path(r, folder, entry->name + entry->folder_length + 1) == SKIFF_OK) {
             (void)skiff_storage_remove(r->storage, r->out_path);
         }
-        removed++;
     }
     for (size_t i = 0; r->folders_created && i < r->unit->folder_count; i++) {
         if (staged_path(r, r->unit->folders[i], NULL) == SKIFF_OK) {
@@ -748,6 +804,12 @@ static void reset_unit(skiff_saves_unit *unit, const char *save_target) {
 skiff_err skiff_saves_read_unit(skiff_storage *storage, const skiff_storage_roots *roots,
                                 const char *unit_path, const char *save_target, const char *staging,
                                 skiff_saves_unit *unit) {
+    return saves_read_archive(storage, roots, unit_path, save_target, staging, unit, 0);
+}
+
+skiff_err saves_read_archive(skiff_storage *storage, const skiff_storage_roots *roots,
+                             const char *unit_path, const char *save_target, const char *staging,
+                             skiff_saves_unit *unit, int restoring) {
     if (storage == NULL || roots == NULL || unit_path == NULL || unit == NULL ||
         !skiff_saves_target_valid(save_target) ||
         (staging != NULL && strlen(staging) >= sizeof unit->root)) {
@@ -761,6 +823,7 @@ skiff_err skiff_saves_read_unit(skiff_storage *storage, const skiff_storage_root
         return SKIFF_ERR_NO_MEMORY;
     }
     r->storage = storage;
+    r->restoring = restoring;
     r->roots = roots;
     r->unit = unit;
     r->staging = staging;

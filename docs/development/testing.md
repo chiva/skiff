@@ -85,6 +85,74 @@ PPSSPP 2.0 serves `flash0:` (where the firmware fonts live) from a NAND director
 unless a firmware is installed, so the script passes `--nand` pointing at PPSSPP's bundled assets
 (`SKIFF_PPSSPP_NAND`, set by `docker/ppsspp.Dockerfile`).
 
+## Launcher verification
+
+For the isolated LAN session, use [Skiff Field Test](field-test.md). It
+includes an automatic 222 MHz timing run, a simulated handoff failure, live
+downloads and a separate synthetic save tree.
+
+Use [Launch Lab](launch-lab.md) for the real PSP checklist and the separate
+`Skiff Launcher Test` installation. Keep one matched build for a hardware session.
+On a fresh checkout run the following before installing anything.
+
+```sh
+scripts/dev.sh launch-lab launcher-test
+bash tests/hardware/lab/install-check.sh
+scripts/dev.sh offline ui-hardware
+scripts/snapshots.sh --check
+```
+
+`launch-lab` builds original homebrew, checks parameter construction for ms0 and ef0
+and tests unsupported firmware in PPSSPP. `launcher-test` uses a private emulated stick
+and the real UI, caller, queue and storage. The emulator test advertises capabilities
+only to the controller, selects the four games and requires correct format, no TLS
+startup and full teardown between attempts. It never invokes LoadExec. Reinitialisation
+exercises the path used after a returned launch. Verify actual error screens and
+firmware behaviour on hardware. `offline` separately tests dummy downloads and browsing.
+The host app and queue suites cover invalid paths, unavailable firmware, startup and
+reconnect, missing files, pause and retry, save guards, update selection and suspend.
+
+Both `ui-hardware` archives target `PSP/GAME/Skiff`. Use the separate
+`launcher-test` installer for side-by-side testing. It never unpacks a release archive.
+
+### Launcher branch test results
+
+On 24 December 2026 all 37 host executables passed with GCC and Clang, including
+the address and undefined behaviour sanitizer runs. Portable line coverage was
+95.1%. The disposable RomM server passed its checks and 42 integration cases,
+including pairing, resume, conversion, save round trips and mixed library restart.
+The local test server was removed after the run.
+
+PPSSPPHeadless passed all four offline selections and teardown cycles, the
+29 self-test checks, the no-ARK checks, the cold, warm and interrupted synthetic
+runs and pixel comparison of all 28 current gallery frames. See
+[hardware findings](hardware-findings.md#native-launcher-verification) for
+the separate console evidence.
+
+### View timing on a real PSP
+
+```sh
+scripts/dev.sh view-test
+scripts/view-test.sh install "/Volumes/PSP 64"
+```
+
+The build first runs in PPSSPP. It requires six successful background writes,
+a final saved view of Cards and no frame of 33 ms or longer during the changes.
+The measurement includes the frames waiting for each write to complete.
+The installer creates only `PSP/GAME/SkiffViewTiming` and refuses an existing
+folder. Eject, leave USB mode, then open **Skiff View Timing** once. Leave the
+controls alone for about 15 seconds. The test returns to XMB by itself.
+Reconnect USB and run `scripts/view-test.sh results "/Volumes/PSP 64"`.
+Collect the report and the six corresponding timing entries before another
+run. Check for `SKIFF VIEW TEST OK`, six `config write: caller` lines with
+`result 0` and `slow=0` in all three frame groups. The probe reads the CPU
+frequency at exit and leaves the clock unchanged. Record the reported value
+when comparing runs. The test has no server credentials or launch adapter.
+Its four sample rows exist only in memory. See [measurements](home.md#view-timing-test).
+The [Field Test](field-test.md) includes a separate **Skiff View 222** build.
+It checks both clocks on every measured frame and saves a Spanish font
+comparison after measurement.
+
 ## Release zip
 
 `scripts/dev.sh package` checks the zip it writes: it must hold `PSP/GAME/Skiff/EBOOT.PBP`,
@@ -711,7 +779,7 @@ heap afterwards; the first one on a new connection carries the handshake and the
 CA file), and a `stats:` line every 10 s (frames, mean and longest time between two frames, heap,
 system memory free and its largest block, the download worker's and the browsing thread's lowest
 free stack), and a
-`slow frame:` line for each frame that took over 100 ms, split into the app's update, drawing and
+`slow frame:` line for each frame that took at least 33 ms, split into the app's update, drawing and
 the wait for the screen, and a `cover:` line for each cover the details screen asked for: from the
 Memory Stick cache or RomM, its bytes and size, the time to fetch and to decode it, and how the
 cache read and write went.

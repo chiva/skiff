@@ -97,6 +97,8 @@ typedef struct skiff_saves_file {
     int64_t mtime;
     /* The file's MD5 as lowercase hex, once written into or read from a unit; empty before. */
     char md5[SKIFF_MD5_HEX_SIZE];
+    /* Restore only. Paired AppleDouble metadata stays in the archive hash. */
+    unsigned char metadata;
 } skiff_saves_file;
 
 /* One game's save folders and their files, collected from the Memory Stick or read from a unit.

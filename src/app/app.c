@@ -162,19 +162,35 @@ static void register_secrets(skiff_app *app) {
     }
 }
 
-skiff_err app_config_replace(skiff_app *app, const char *text, size_t length) {
-    skiff_config parsed;
-    skiff_err err = skiff_config_parse(text, length, &parsed, NULL);
+static skiff_err save_config(skiff_app *app, const char *text, size_t length, const char *owner) {
     char path[SKIFF_STORAGE_PATH_MAX];
+    skiff_err err = config_path(app, path, sizeof path);
     if (err == SKIFF_OK) {
-        err = config_path(app, path, sizeof path);
-    }
-    if (err == SKIFF_OK) {
+        const int64_t started = app_now(app);
         err = skiff_config_save(app->config.storage, path, text, length);
+        if (app->config.diagnostics) {
+            skiff_log_write(app->log, SKIFF_LOG_DEBUG, SKIFF_APP_LOG_TAG,
+                            "config write: %s %lld ms, result %d", owner,
+                            (long long)(app_now(app) - started), (int)err);
+        }
     }
     if (err != SKIFF_OK) {
         skiff_log_write(app->log, SKIFF_LOG_ERROR, SKIFF_APP_LOG_TAG,
                         "config.ini not saved: %s (%d)", skiff_err_name(err), (int)err);
+    }
+    return err;
+}
+
+static skiff_err replace_config(skiff_app *app, const char *text, size_t length, int preference) {
+    skiff_config parsed;
+    skiff_err err = skiff_config_parse(text, length, &parsed, NULL);
+    if (err == SKIFF_OK && !preference) {
+        /* Account and connection changes must be durable before taking effect.
+         * They also persist any preferences still waiting for the caller. */
+        err = app->call.kind == CALL_PREFERENCES ? SKIFF_ERR_STORAGE_IO
+                                                 : save_config(app, text, length, "UI");
+    }
+    if (err != SKIFF_OK) {
         return err;
     }
     if (text != app->config_text) {
@@ -183,8 +199,15 @@ skiff_err app_config_replace(skiff_app *app, const char *text, size_t length) {
     app->config_text[length] = '\0';
     app->config_length = length;
     app->settings = parsed;
-    register_secrets(app);
+    app->preferences_pending = preference;
+    if (!preference) {
+        register_secrets(app);
+    }
     return SKIFF_OK;
+}
+
+skiff_err app_config_replace(skiff_app *app, const char *text, size_t length) {
+    return replace_config(app, text, length, 0);
 }
 
 skiff_err app_config_set(skiff_app *app, const char *section, const char *key, const char *value,
@@ -196,7 +219,32 @@ skiff_err app_config_set(skiff_app *app, const char *section, const char *key, c
     if (err != SKIFF_OK) {
         return err;
     }
-    return app_config_replace(app, app->edit_text, length);
+    return replace_config(app, app->edit_text, length, strcmp(section, "ui") == 0);
+}
+
+/* While the caller is busy, newer edits collapse into one validated document.
+ * The current transaction keeps its own immutable copy until the completion poll. */
+static void start_preferences(skiff_app *app) {
+    if (!app->preferences_pending || app_call_busy(app) || app->launch.pending ||
+        app->edit != EDIT_NONE) {
+        return;
+    }
+    memcpy(app->call.preferences, app->config_text, app->config_length + 1);
+    app->preferences_pending = 0;
+    app_call_start(app, CALL_PREFERENCES);
+}
+
+skiff_err app_preferences_run(skiff_app *app) {
+    const char *text = app->call.preferences;
+    return save_config(app, text, strlen(text), "caller");
+}
+
+void app_preferences_done(skiff_app *app) {
+    memset(app->call.preferences, 0, sizeof app->call.preferences);
+    if (app->call.err != SKIFF_OK && !app->preferences_pending) {
+        app_note(app, app_words(app, "Settings changed but could not be saved",
+                                "Cambios aplicados, pero no se pudieron guardar"));
+    }
 }
 
 /* ---- Startup ---- */
@@ -296,6 +344,7 @@ static void on_downloaded(void *ctx, const skiff_job *job, const skiff_jobs_inst
         }
         err = record_and_save(app, &record, manifest_path);
     }
+    app->install_error = err;
     skiff_log_write(app->log, err == SKIFF_OK ? SKIFF_LOG_INFO : SKIFF_LOG_WARN, SKIFF_APP_LOG_TAG,
                     "job %u installed as %s: %s (%d)", (unsigned)job->id, record.path,
                     skiff_err_name(err), (int)err);
@@ -337,6 +386,7 @@ static void start_manifest(skiff_app *app) {
     if (err == SKIFF_OK && forgotten > 0) {
         err = skiff_install_manifest_save(app->manifest, app->config.storage, path);
     }
+    app->forgotten = forgotten > 0;
     if (result == SKIFF_INSTALL_DAMAGED) {
         skiff_log_write(app->log, SKIFF_LOG_WARN, SKIFF_APP_LOG_TAG,
                         "installed.json could not be read; it is kept as %s%s",
@@ -426,6 +476,19 @@ void app_start_continue(skiff_app *app) {
      * after it still held a frame for 3.3 s). */
     if (!app->free_known && !app->free_pending) {
         app_free_space_start(app);
+    }
+    if (app->forgotten) {
+        app_note(app, app_words(app, "Missing or changed games removed from Installed",
+                                "Se omitieron juegos ausentes o modificados"));
+    }
+    if (!app->config.classic_navigation &&
+        (app->offline_requested || app->config.recover_offline || app->settings.start_offline ||
+         (app->manifest->count && !app->env.switch_on(app->env.ctx)))) {
+        app_offline(app);
+        return;
+    }
+    if (app->config.offline_grace_ms && app->manifest->count) {
+        app->join_retry_ms = app_now(app) + app->config.offline_grace_ms;
     }
     if (app->settings.server_url[0] == '\0') {
         app_set_screen(app, SKIFF_APP_SCREEN_SERVER);
@@ -596,6 +659,12 @@ void skiff_app_destroy(skiff_app *app) {
     if (app == NULL) {
         return;
     }
+    /* HOME can stop the caller before it picks up its last request. Both
+     * threads have joined here. Only shutdown may flush a pending edit inline. */
+    if (app->preferences_pending ||
+        (app->call.kind == CALL_PREFERENCES && app->call.err != SKIFF_OK)) {
+        (void)save_config(app, app->config_text, app->config_length, "shutdown");
+    }
     skiff_romm_pairing_clear(&app->pairing.pairing, NULL);
     skiff_romm_pairing_clear(&app->call.pairing, &app->call.pairing_result);
     app_sends_dropped(app);
@@ -763,6 +832,29 @@ void skiff_app_update(skiff_app *app, unsigned actions) {
     if (app == NULL || app->quit) {
         return;
     }
+    if (app->launch.ready) {
+        return;
+    }
+    if (!app->config.classic_navigation && app->screen == SKIFF_APP_SCREEN_STARTING &&
+        (actions & SKIFF_UI_ACTION_EXTRA)) {
+        app->offline_requested = 1;
+        actions = 0;
+    }
+    /* Input belongs to the waiting panel, even when the response below
+     * opens a choice between two saves or restores the Play button. */
+    if (app->view.save_wait) {
+        actions &= SKIFF_UI_ACTION_BACK;
+    }
+    /* A ROM response can add Play, Download or new options this frame.
+     * Only accept buttons shown before dispatching that response. */
+    if (!app->config.classic_navigation && app->screen == SKIFF_APP_SCREEN_DETAILS &&
+        !app->has_rom && !app->browser.local_detail && app->browser.panel == PANEL_NONE) {
+        unsigned allowed = SKIFF_UI_ACTION_SELECT;
+        for (size_t i = 0; i < app->view.hint_count; ++i) {
+            allowed |= app->view.hints[i].action;
+        }
+        actions &= allowed;
+    }
     app->view.redraw = moving(&app->view);
     if (app->dialog != SKIFF_APP_DIALOG_NONE) {
         actions = 0;
@@ -788,7 +880,31 @@ void skiff_app_update(skiff_app *app, unsigned actions) {
     } else {
         take_events(app);
         app_notice_suspend(app);
+        if (app->call.kind == CALL_LAUNCH) {
+            /* Input predates the validation result. Never dismiss a failure on
+             * the same frame that creates its message. Back still cancels. */
+            if (actions & SKIFF_UI_ACTION_BACK) {
+                app->launch.cancel = 1;
+            }
+            actions = 0;
+        }
         app_call_update(app);
+    }
+    start_preferences(app);
+    if (app->launch.pending) {
+        if (!app->launch.ready) {
+            app_launch_update(app, actions);
+        }
+        if (app->dirty) {
+            app_view_build(app);
+            app->dirty = 0;
+        }
+        app->view.now_ms = app_now(app);
+        return;
+    }
+    if ((actions & SKIFF_UI_ACTION_EXTRA) && app_offline_available(app)) {
+        app_offline(app);
+        actions = 0;
     }
     if (app->edit != EDIT_NONE && (actions & SKIFF_UI_ACTION_BACK)) {
         /* Still waiting for the caller. Nothing has been committed yet. */
@@ -797,9 +913,11 @@ void skiff_app_update(skiff_app *app, unsigned actions) {
         actions = 0;
     }
     if (app->edit == EDIT_NONE) {
-        app_batch_update(app);
-        app_sends_update(app);
-        app_saves_update(app);
+        if (!app->offline) {
+            app_batch_update(app);
+            app_sends_update(app);
+            app_saves_update(app);
+        }
     } else {
         actions &= SKIFF_UI_ACTION_UP | SKIFF_UI_ACTION_DOWN | SKIFF_UI_ACTION_PAGE_UP |
                    SKIFF_UI_ACTION_PAGE_DOWN;
@@ -870,11 +988,12 @@ void skiff_app_update(skiff_app *app, unsigned actions) {
         now - app->last_refresh_ms >= SKIFF_APP_PROGRESS_REFRESH_MS) {
         app->dirty = 1;
     }
-    if (app->free_wanted && app->edit == EDIT_NONE && !app_call_busy(app) &&
+    start_preferences(app);
+    if (!app->launch.pending && app->free_wanted && app->edit == EDIT_NONE && !app_call_busy(app) &&
         app->request == REQUEST_NONE && !app->dialog) {
         app_free_space_start(app);
     }
-    if (!app->config.classic_navigation && app->edit == EDIT_NONE) {
+    if (!app->launch.pending && !app->config.classic_navigation && app->edit == EDIT_NONE) {
         app_browser_idle(app);
     }
     if (app->dirty) {

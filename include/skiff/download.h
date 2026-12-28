@@ -122,6 +122,9 @@ typedef struct skiff_download_spec {
 } skiff_download_spec;
 
 typedef struct skiff_download_result {
+    /* Diagnostic values before validation. Zero if unavailable. */
+    uint64_t saved_offset;
+    uint64_t part_size;
     /* Where this attempt started: 0 for the whole file. */
     uint64_t resumed_from;
     /* Body bytes this attempt received. */

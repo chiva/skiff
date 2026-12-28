@@ -2349,6 +2349,15 @@ static void test_the_downloads_screen_follows_the_worker(void) {
     print_view();
     TEST_ASSERT_TRUE(shows("50.0 MB of 100 MB (50%)"));
     TEST_ASSERT_TRUE(shows("25.0 MB/s, about 2 s left"));
+    app->queue.progress.rate = (uint64_t)512 * 1024;
+    app->dirty = 1;
+    frame(0);
+    TEST_ASSERT_TRUE(shows("512 kB/s"));
+    app->config.language = SKIFF_LANGUAGE_SPANISH;
+    app->dirty = 1;
+    frame(0);
+    TEST_ASSERT_TRUE(shows("512 kB/s"));
+    app->config.language = SKIFF_LANGUAGE_ENGLISH;
     TEST_ASSERT_TRUE(view()->has_progress);
     TEST_ASSERT_EQUAL_UINT(50, view()->percent);
     event.kind = SKIFF_JOBS_EVENT_RECOVERY;
@@ -5173,6 +5182,40 @@ static void test_a_games_details_show_its_save_and_sync_it(void) {
     TEST_ASSERT_TRUE(requested_path(path));
 }
 
+static void test_details_wait_for_a_save_choice_before_accepting_input(void) {
+    put_save(GAME_UP, UP_LOCAL);
+    char ops[OPS_MAX];
+    sync_op(ops, sizeof ops, "conflict", ROM_UP, SAVE_UP, OTHER_HASH, APP_SAVES_SLOT);
+    serve_negotiate(ops);
+    serve_device_of(SAVE_UP, ROM_UP, OTHER_HASH);
+    serve_complete();
+    serve_rom_with_save(ROM_UP, "Game 101", GAME_UP);
+    open_saves_library_with_rom_up();
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    run_until(SKIFF_APP_SCREEN_DETAILS);
+    app->config.classic_navigation = 0;
+    frame(SKIFF_UI_ACTION_MENU);
+    TEST_ASSERT_EQUAL_STRING("Sync save", view()->menu[0]);
+    env_state.hold_calls = 1;
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    TEST_ASSERT_EQUAL_STRING("Checking saves...", view()->save_wait);
+    TEST_ASSERT_EQUAL_UINT(1, view()->hint_count);
+    TEST_ASSERT_EQUAL_UINT(SKIFF_UI_ACTION_BACK, view()->hints[0].action);
+    frame(SKIFF_UI_ACTION_MENU);
+    TEST_ASSERT_EQUAL_UINT(0, view()->menu_count);
+    app->config.language = SKIFF_LANGUAGE_SPANISH;
+    app->dirty = 1;
+    frame(SKIFF_UI_ACTION_EXTRA);
+    TEST_ASSERT_EQUAL_STRING("Comprobando partidas...", view()->save_wait);
+    env_state.hold_calls = 0;
+    for (int i = 0; i < FRAMES_MAX && view()->save_wait; ++i) {
+        frame(SKIFF_UI_ACTION_CONFIRM);
+    }
+    TEST_ASSERT_EQUAL_INT(SKIFF_APP_SCREEN_SAVE_CHOICE, view()->screen);
+    TEST_ASSERT_NULL(view()->save_wait);
+    TEST_ASSERT_FALSE(app->saves->want_apply);
+}
+
 static void test_a_details_sync_that_lands_after_leaving_does_nothing_more(void) {
     put_save(GAME_UP, UP_LOCAL);
     char ops[OPS_MAX];
@@ -5778,11 +5821,15 @@ static void test_a_transfer_that_ends_after_leaving_keeps_the_players_screen(voi
     open_saves_library_with_rom_up();
     frame(SKIFF_UI_ACTION_CONFIRM);
     run_until(SKIFF_APP_SCREEN_DETAILS);
-    frame(SKIFF_UI_ACTION_EXTRA);
+    app->config.classic_navigation = 0;
+    frame(SKIFF_UI_ACTION_MENU);
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    TEST_ASSERT_EQUAL_STRING("Checking saves...", view()->save_wait);
     for (int i = 0; i < FRAMES_MAX && app->call.kind != CALL_SAVES_APPLY; i++) {
         frame(0);
     }
     TEST_ASSERT_EQUAL_INT(CALL_SAVES_APPLY, app->call.kind);
+    TEST_ASSERT_EQUAL_STRING("Syncing save...", view()->save_wait);
     env_state.hold_calls = 1;
     frame(0);
     TEST_ASSERT_TRUE(app_call_busy(app));
@@ -8325,6 +8372,389 @@ static void test_home_mixed_shelf_and_artwork(void) {
     frame(SKIFF_UI_ACTION_START);
     TEST_ASSERT_EQUAL_STRING("Systems", view()->shelf);
 }
+static void local_app(int supported) {
+    const skiff_app_config config = {.storage = &storage.base,
+                                     .roots = roots,
+                                     .clock = fake_utc,
+                                     .launch_psp = supported,
+                                     .launch_ps1 = supported};
+    const skiff_app_env env = make_env();
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_app_create(&config, &env, &app));
+}
+
+static void open_offline_game(int supported) {
+    record_installed(1, body_crc);
+    write_config("[ui]\nstart_offline = on\nlibrary_view = detailed\n");
+    local_app(supported);
+    run_until(SKIFF_APP_SCREEN_LIBRARY);
+    TEST_ASSERT_TRUE(app->offline);
+    TEST_ASSERT_EQUAL_INT(SKIFF_LAYOUT_DETAILED, view()->layout);
+    TEST_ASSERT_EQUAL_INT(0, env_state.opens);
+    TEST_ASSERT_EQUAL_INT(0, env_state.net_starts);
+    TEST_ASSERT_EQUAL_INT(0, env_state.worker_starts);
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    run_until(SKIFF_APP_SCREEN_DETAILS);
+}
+
+static void test_offline_launch_checks_saves_file_and_suspend_then_recovers(void) {
+    open_offline_game(1);
+    TEST_ASSERT_EQUAL_STRING("Play", view()->hints[0].label);
+    app->saves->settle_pending = 1;
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    TEST_ASSERT_EQUAL_INT(SKIFF_APP_SCREEN_MESSAGE, view()->screen);
+    TEST_ASSERT_FALSE(app->launch.pending);
+    app->saves->settle_pending = 0;
+    frame(SKIFF_UI_ACTION_BACK);
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    TEST_ASSERT_TRUE(app->launch.pending);
+    env_state.suspends++;
+    frame(0);
+    TEST_ASSERT_FALSE(app->launch.pending);
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    frame(0);
+    TEST_ASSERT_EQUAL_INT(CALL_LAUNCH, app->call.kind);
+    /* A second press on the completion frame belongs to the loading screen. */
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    TEST_ASSERT_EQUAL_INT(SKIFF_APP_SCREEN_MESSAGE, view()->screen);
+    TEST_ASSERT_TRUE(shows("damaged"));
+    frame(0);
+    TEST_ASSERT_TRUE(shows("damaged"));
+    frame(SKIFF_UI_ACTION_BACK);
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    frame(0);
+    TEST_ASSERT_EQUAL_INT(CALL_LAUNCH, app->call.kind);
+    frame(SKIFF_UI_ACTION_BACK);
+    TEST_ASSERT_FALSE(app->launch.ready);
+    TEST_ASSERT_FALSE(app->launch.pending);
+    char path[TEMP_DIR_PATH_MAX];
+    TEST_ASSERT_TRUE(temp_dir_path(dir, "ISO/Game 1.iso", path, sizeof path));
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_storage_remove(posix, path));
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    run_until(SKIFF_APP_SCREEN_MESSAGE);
+    frame(SKIFF_UI_ACTION_BACK);
+    TEST_ASSERT_EQUAL_INT(PRIMARY_MISSING, app_primary_action(app));
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    TEST_ASSERT_TRUE(shows("Connect"));
+    TEST_ASSERT_EQUAL_INT(0, env_state.opens);
+}
+
+static void test_offline_shortcut_copies_validated_installation(void) {
+    open_offline_game(1);
+    static unsigned char iso[18 * 2048];
+    static const unsigned char header[] = "\1CD001\1\0PSP GAME";
+    memcpy(&iso[(size_t)16 * 2048], header, sizeof header);
+    char path[TEMP_DIR_PATH_MAX];
+    TEST_ASSERT_TRUE(temp_dir_path(dir, "ISO/Game 1.iso", path, sizeof path));
+    write_file(path, (const char *)iso, sizeof iso);
+    app->manifest->records[0].size = sizeof iso;
+    frame(SKIFF_UI_ACTION_BACK);
+    frame(SKIFF_UI_ACTION_MENU);
+    TEST_ASSERT_EQUAL_size_t(3, view()->menu_count);
+    frame(SKIFF_UI_ACTION_DOWN);
+    frame(SKIFF_UI_ACTION_DOWN);
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    skiff_launch_target target;
+    TEST_ASSERT_FALSE(skiff_app_launch_target(app, &target));
+    for (int i = 0; i < 10 && !app->launch.ready; ++i) {
+        frame(0);
+    }
+    TEST_ASSERT_TRUE(skiff_app_launch_target(app, &target));
+    TEST_ASSERT_EQUAL_STRING(path, target.path);
+    TEST_ASSERT_EQUAL_INT(SKIFF_ROMM_FORMAT_ISO, target.format);
+    TEST_ASSERT_EQUAL_INT(0, env_state.opens);
+}
+
+static void test_offline_refuses_unsafe_or_incompatible_paths(void) {
+    open_offline_game(0);
+    TEST_ASSERT_EQUAL_INT(PRIMARY_FIRMWARE, app_primary_action(app));
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    TEST_ASSERT_TRUE(shows("ARK"));
+    frame(SKIFF_UI_ACTION_BACK);
+    app->config.launch_psp = app->config.launch_ps1 = 1;
+    skiff_install_record *r = &app->manifest->records[0];
+    const char *invalid[] = {
+        "app:/EBOOT.PBP",          "games:/../Game.iso",  "games:/tmp/Test.iso",
+        "games:/game.iso.part",    "ps1games:/EBOOT.PBP", "ps1games:/Game/other.pbp",
+        "ps1games:/a/b/EBOOT.PBP", "ms0:/ISO/game.iso",   "https://romm/Game.iso"};
+    for (size_t i = 0; i < sizeof invalid / sizeof *invalid; ++i) {
+        snprintf(r->path, sizeof r->path, "%s", invalid[i]);
+        snprintf(app->browser.location, sizeof app->browser.location, "%s", r->path);
+        TEST_ASSERT_EQUAL_INT(PRIMARY_UNSUPPORTED, app_primary_action(app));
+    }
+    const char *valid[] = {"games:/One.cSo", "games:/Two.ZSO", "ps1games:/Test/EBOOT.PBP"};
+    for (size_t i = 0; i < sizeof valid / sizeof *valid; ++i) {
+        snprintf(r->path, sizeof r->path, "%s", valid[i]);
+        snprintf(app->browser.location, sizeof app->browser.location, "%s", r->path);
+        TEST_ASSERT_EQUAL_INT(PRIMARY_PLAY, app_primary_action(app));
+    }
+    snprintf(r->system, sizeof r->system, "%s", "psp");
+    TEST_ASSERT_EQUAL_INT(PRIMARY_UNSUPPORTED, app_primary_action(app));
+    snprintf(r->system, sizeof r->system, "%s", "nes");
+    snprintf(r->path, sizeof r->path, "%s", "roms:/nes/Game.nes");
+    snprintf(app->browser.location, sizeof app->browser.location, "%s", r->path);
+    TEST_ASSERT_EQUAL_INT(PRIMARY_INFORMATION, app_primary_action(app));
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    TEST_ASSERT_TRUE(shows("roms:/nes"));
+    frame(SKIFF_UI_ACTION_BACK);
+    snprintf(r->system, sizeof r->system, "psp");
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    TEST_ASSERT_TRUE(shows("supported installation"));
+}
+
+static void test_square_during_first_frame_waits_for_manifest(void) {
+    record_installed(1, body_crc);
+    local_app(1);
+    frame(SKIFF_UI_ACTION_EXTRA);
+    run_until(SKIFF_APP_SCREEN_LIBRARY);
+    TEST_ASSERT_TRUE(app->offline);
+    TEST_ASSERT_EQUAL_size_t(1, view()->row_count);
+    TEST_ASSERT_EQUAL_INT(0, env_state.opens);
+}
+
+static void change_view(void) {
+    frame(SKIFF_UI_ACTION_MENU);
+    TEST_ASSERT_EQUAL_INT(PANEL_BROWSER, app->browser.panel);
+    frame(SKIFF_UI_ACTION_CONFIRM);
+}
+
+static void test_preferences_keep_navigation_live_and_coalesce_without_borrowing_edits(void) {
+    open_offline_game(1);
+    frame(SKIFF_UI_ACTION_BACK);
+    env_state.hold_calls = 1;
+    const int started = env_state.calls_started;
+    change_view();
+    TEST_ASSERT_EQUAL_INT(CALL_PREFERENCES, app->call.kind);
+    TEST_ASSERT_EQUAL_INT(SKIFF_LAYOUT_CARDS, view()->layout);
+    char text[512];
+    read_app_file(SKIFF_CONFIG_FILE_NAME, text, sizeof text);
+    TEST_ASSERT_NOT_NULL(strstr(text, "library_view = detailed"));
+    change_view();
+    TEST_ASSERT_EQUAL_INT(SKIFF_LAYOUT_LIST, view()->layout);
+    frame(SKIFF_UI_ACTION_MENU);
+    frame(SKIFF_UI_ACTION_DOWN);
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    TEST_ASSERT_FALSE(app->settings.artwork_prefetch);
+    TEST_ASSERT_TRUE(app->preferences_pending);
+    TEST_ASSERT_EQUAL_INT(started + 1, env_state.calls_started);
+    TEST_ASSERT_EQUAL_INT(0, env_state.cancels);
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    TEST_ASSERT_EQUAL_INT(SKIFF_APP_SCREEN_DETAILS, view()->screen);
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    TEST_ASSERT_TRUE(shows("settings"));
+    TEST_ASSERT_FALSE(app->launch.pending);
+    env_state.hold_calls = 0;
+    frame(0);
+    read_app_file(SKIFF_CONFIG_FILE_NAME, text, sizeof text);
+    TEST_ASSERT_NOT_NULL(strstr(text, "library_view = cards"));
+    finish_call();
+    TEST_ASSERT_EQUAL_INT(started + 2, env_state.calls_started);
+    read_app_file(SKIFF_CONFIG_FILE_NAME, text, sizeof text);
+    TEST_ASSERT_NOT_NULL(strstr(text, "library_view = list"));
+    TEST_ASSERT_NOT_NULL(strstr(text, "artwork_prefetch = off"));
+    TEST_ASSERT_NOT_NULL(strstr(text, "start_offline = on"));
+    TEST_ASSERT_EQUAL_INT(0, env_state.opens);
+}
+
+static void test_preference_failure_keeps_previous_file_and_reports_the_error(void) {
+    open_offline_game(1);
+    frame(SKIFF_UI_ACTION_BACK);
+    storage.sync_error = SKIFF_ERR_STORAGE_IO;
+    change_view();
+    finish_call();
+    TEST_ASSERT_NOT_NULL(strstr(app->note.text, "could not be saved"));
+    char text[512];
+    read_app_file(SKIFF_CONFIG_FILE_NAME, text, sizeof text);
+    TEST_ASSERT_NOT_NULL(strstr(text, "library_view = detailed"));
+    storage.sync_error = SKIFF_OK;
+    change_view();
+    finish_call();
+    read_app_file(SKIFF_CONFIG_FILE_NAME, text, sizeof text);
+    TEST_ASSERT_NOT_NULL(strstr(text, "library_view = list"));
+}
+
+static void test_quit_before_the_caller_starts_saves_the_last_preference(void) {
+    open_offline_game(1);
+    frame(SKIFF_UI_ACTION_BACK);
+    change_view();
+    TEST_ASSERT_EQUAL_INT(CALL_PREFERENCES, app->call.kind);
+    /* Model a joined caller stopped before it consumed the queued request. */
+    env_state.call_pending = 0;
+    skiff_app_destroy(app);
+    app = NULL;
+    char text[512];
+    read_app_file(SKIFF_CONFIG_FILE_NAME, text, sizeof text);
+    TEST_ASSERT_NOT_NULL(strstr(text, "library_view = cards"));
+}
+
+static void test_offline_settings_persist_and_connect(void) {
+    local_app(1);
+    run_until(SKIFF_APP_SCREEN_SERVER);
+    frame(SKIFF_UI_ACTION_EXTRA);
+    run_until(SKIFF_APP_SCREEN_LIBRARY);
+    TEST_ASSERT_TRUE(app->offline);
+    TEST_ASSERT_EQUAL_size_t(0, view()->row_count);
+    frame(SKIFF_UI_ACTION_SELECT);
+    frame(SKIFF_UI_ACTION_DOWN);
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    TEST_ASSERT_EQUAL_INT(SKIFF_APP_SCREEN_SETTINGS, view()->screen);
+    frame(SKIFF_UI_ACTION_UP);
+    TEST_ASSERT_EQUAL_size_t(9, view()->list.selected);
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    TEST_ASSERT_TRUE(app->settings.start_offline);
+    finish_call();
+    skiff_app_destroy(app);
+    local_app(1);
+    run_until(SKIFF_APP_SCREEN_LIBRARY);
+    TEST_ASSERT_TRUE(app->offline);
+    frame(SKIFF_UI_ACTION_EXTRA);
+    TEST_ASSERT_EQUAL_INT(SKIFF_APP_SCREEN_SERVER, view()->screen);
+    TEST_ASSERT_FALSE(app->offline);
+}
+
+static void test_failed_manifest_write_and_timeout_release_launch_hold(void) {
+    open_offline_game(1);
+    app->install_error = SKIFF_ERR_STORAGE_IO;
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    run_until(SKIFF_APP_SCREEN_MESSAGE);
+    TEST_ASSERT_TRUE(shows("storage"));
+    TEST_ASSERT_FALSE(app->launch.ready);
+    app->install_error = SKIFF_OK;
+    frame(SKIFF_UI_ACTION_BACK);
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    TEST_ASSERT_TRUE(app->launch.pending);
+    env_state.now_ms += 16000;
+    frame(0);
+    TEST_ASSERT_FALSE(app->launch.pending);
+    TEST_ASSERT_EQUAL_INT(PRIMARY_PLAY, app_primary_action(app));
+    TEST_ASSERT_TRUE(skiff_jobs_hold(app->jobs, 0));
+    skiff_jobs_release(app->jobs);
+}
+
+static void test_missing_online_game_can_be_downloaded_again(void) {
+    record_installed(1, body_crc);
+    open_home(10, 0);
+    app->config.launch_psp = 1;
+    open_details(1);
+    char path[TEMP_DIR_PATH_MAX];
+    TEST_ASSERT_TRUE(temp_dir_path(dir, "ISO/Game 1.iso", path, sizeof path));
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_storage_remove(posix, path));
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    run_until(SKIFF_APP_SCREEN_MESSAGE);
+    frame(SKIFF_UI_ACTION_BACK);
+    TEST_ASSERT_EQUAL_STRING("Download again", view()->hints[0].label);
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    TEST_ASSERT_EQUAL_INT(SKIFF_APP_SCREEN_CONFIRM, view()->screen);
+}
+
+static void test_same_game_queued_opens_progress_instead_of_launching(void) {
+    record_installed(1, body_crc);
+    skiff_job job = queued_game(1, 1, SKIFF_JOB_QUEUED);
+    write_queue(&job, 1);
+    open_home(10, 0);
+    app->config.launch_psp = 1;
+    open_details(1);
+    TEST_ASSERT_EQUAL_STRING("Progress", view()->hints[0].label);
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    TEST_ASSERT_EQUAL_INT(SKIFF_APP_SCREEN_QUEUE, view()->screen);
+    TEST_ASSERT_FALSE(app->launch.pending);
+}
+
+static void test_wifi_off_opens_installed_before_connecting(void) {
+    record_installed(1, body_crc);
+    write_config("[server]\nurl = " SERVER "\n[network]\nprofile = 1\n");
+    env_state.switch_on = 0;
+    local_app(1);
+    run_until(SKIFF_APP_SCREEN_LIBRARY);
+    TEST_ASSERT_TRUE(app->offline);
+    TEST_ASSERT_EQUAL_INT(0, env_state.net_starts);
+    TEST_ASSERT_EQUAL_INT(0, env_state.opens);
+    frame(SKIFF_UI_ACTION_EXTRA);
+    TEST_ASSERT_EQUAL_INT(SKIFF_APP_SCREEN_CONNECTING, view()->screen);
+    frame(SKIFF_UI_ACTION_EXTRA);
+    TEST_ASSERT_TRUE(app->offline);
+}
+
+static void test_launch_queue_panel_defaults_to_cancel_and_preserves_job(void) {
+    record_installed(1, body_crc);
+    skiff_job job = queued_game(1, 2, SKIFF_JOB_QUEUED);
+    write_queue(&job, 1);
+    open_home(10, 0);
+    app->config.launch_psp = 1;
+    open_details(1);
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    TEST_ASSERT_EQUAL_INT(PANEL_PAUSE, app->browser.panel);
+    TEST_ASSERT_EQUAL_size_t(0, view()->menu_selected);
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    TEST_ASSERT_FALSE(app->launch.pending);
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    frame(SKIFF_UI_ACTION_DOWN);
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    TEST_ASSERT_TRUE(app->launch.pending);
+    frame(SKIFF_UI_ACTION_BACK);
+    TEST_ASSERT_FALSE(app->launch.pending);
+    TEST_ASSERT_EQUAL_size_t(1, skiff_jobs_list(app->jobs, &job, 1));
+    TEST_ASSERT_EQUAL_INT(SKIFF_JOB_QUEUED, job.state);
+    TEST_ASSERT_EQUAL_UINT64(2, job.rom_id);
+}
+
+static void test_details_loading_does_not_accept_new_actions_on_completion(void) {
+    open_home(10, 0);
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    run_until(SKIFF_APP_SCREEN_LIBRARY);
+    serve_rom(1);
+    env_state.hold_calls = 1;
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    TEST_ASSERT_EQUAL_INT(SKIFF_APP_SCREEN_DETAILS, view()->screen);
+    frame(SKIFF_UI_ACTION_MENU);
+    TEST_ASSERT_EQUAL_INT(CALL_ROM, app->call.kind);
+    TEST_ASSERT_EQUAL_INT(PANEL_NONE, app->browser.panel);
+    TEST_ASSERT_EQUAL_size_t(2, view()->hint_count);
+    TEST_ASSERT_TRUE(hints(SKIFF_UI_ACTION_EXTRA, english(SKIFF_TEXT_DOWNLOADS)));
+    TEST_ASSERT_TRUE(hints(SKIFF_UI_ACTION_BACK, english(SKIFF_TEXT_BACK)));
+    env_state.hold_calls = 0;
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    TEST_ASSERT_TRUE(app->has_rom);
+    TEST_ASSERT_EQUAL_INT(SKIFF_APP_SCREEN_DETAILS, view()->screen);
+    TEST_ASSERT_TRUE(hints(SKIFF_UI_ACTION_CONFIRM, english(SKIFF_TEXT_DOWNLOAD)));
+    TEST_ASSERT_TRUE(hints(SKIFF_UI_ACTION_MENU, "Options"));
+    TEST_ASSERT_FALSE(app->launch.pending);
+    TEST_ASSERT_EQUAL_size_t(0, app->queue.count);
+}
+
+static void test_online_details_require_a_fresh_confirm_after_play_appears(void) {
+    record_installed(1, body_crc);
+    open_home(10, 0);
+    app->config.launch_psp = 1;
+    frame(SKIFF_UI_ACTION_START);
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    run_until(SKIFF_APP_SCREEN_LIBRARY);
+    serve_rom(1);
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    frame(0);
+    TEST_ASSERT_EQUAL_INT(CALL_ROM, app->call.kind);
+    TEST_ASSERT_FALSE(hints(SKIFF_UI_ACTION_CONFIRM, "Play"));
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    TEST_ASSERT_TRUE(hints(SKIFF_UI_ACTION_CONFIRM, "Play"));
+    TEST_ASSERT_FALSE(app->launch.pending);
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    TEST_ASSERT_TRUE(app->launch.pending);
+    frame(SKIFF_UI_ACTION_BACK);
+}
+
+static void test_online_update_keeps_play_and_replacement_confirmation(void) {
+    record_installed(1, body_crc ^ 1U);
+    open_home(10, 0);
+    app->config.launch_psp = 1;
+    open_details(1);
+    TEST_ASSERT_EQUAL_INT(PRIMARY_PLAY, app_primary_action(app));
+    frame(SKIFF_UI_ACTION_MENU);
+    TEST_ASSERT_EQUAL_STRING("Update", view()->menu[0]);
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    TEST_ASSERT_EQUAL_INT(SKIFF_APP_SCREEN_CONFIRM, view()->screen);
+    frame(SKIFF_UI_ACTION_BACK);
+    TEST_ASSERT_EQUAL_INT(PRIMARY_PLAY, app_primary_action(app));
+}
+
 static void test_home_recent_local_and_bounded_art(void) {
     record_installed(1, body_crc);
     open_home(10, 0);
@@ -8453,6 +8883,22 @@ int main(void) {
     RUN_TEST(test_home_navigation_and_preferences);
     RUN_TEST(test_filter_restarts_on_the_first_page_of_the_new_system);
     RUN_TEST(test_home_mixed_shelf_and_artwork);
+    RUN_TEST(test_offline_launch_checks_saves_file_and_suspend_then_recovers);
+    RUN_TEST(test_offline_shortcut_copies_validated_installation);
+    RUN_TEST(test_offline_refuses_unsafe_or_incompatible_paths);
+    RUN_TEST(test_square_during_first_frame_waits_for_manifest);
+    RUN_TEST(test_preferences_keep_navigation_live_and_coalesce_without_borrowing_edits);
+    RUN_TEST(test_preference_failure_keeps_previous_file_and_reports_the_error);
+    RUN_TEST(test_quit_before_the_caller_starts_saves_the_last_preference);
+    RUN_TEST(test_offline_settings_persist_and_connect);
+    RUN_TEST(test_failed_manifest_write_and_timeout_release_launch_hold);
+    RUN_TEST(test_missing_online_game_can_be_downloaded_again);
+    RUN_TEST(test_same_game_queued_opens_progress_instead_of_launching);
+    RUN_TEST(test_wifi_off_opens_installed_before_connecting);
+    RUN_TEST(test_launch_queue_panel_defaults_to_cancel_and_preserves_job);
+    RUN_TEST(test_details_loading_does_not_accept_new_actions_on_completion);
+    RUN_TEST(test_online_details_require_a_fresh_confirm_after_play_appears);
+    RUN_TEST(test_online_update_keeps_play_and_replacement_confirmation);
     RUN_TEST(test_home_recent_local_and_bounded_art);
     RUN_TEST(test_a_first_launch_asks_for_the_server_then_pairs);
     RUN_TEST(test_a_slow_down_waits_five_seconds_more);
@@ -8581,6 +9027,7 @@ int main(void) {
     RUN_TEST(test_a_check_that_times_out_says_so_and_retries);
     RUN_TEST(test_a_restore_cut_short_is_settled_before_anything_with_a_notice);
     RUN_TEST(test_a_games_details_show_its_save_and_sync_it);
+    RUN_TEST(test_details_wait_for_a_save_choice_before_accepting_input);
     RUN_TEST(test_a_details_sync_that_lands_after_leaving_does_nothing_more);
     RUN_TEST(test_a_new_server_forgets_every_baseline_and_save_id);
     RUN_TEST(test_the_saves_row_waits_for_the_connection);

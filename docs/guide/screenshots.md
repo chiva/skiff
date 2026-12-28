@@ -1,6 +1,6 @@
 # A screenshot tour of Skiff
 
-[Setup](#connect-to-romm) · [Home](#explore-home) · [Library](#choose-a-library-view) · [Downloads](#install-a-game) · [Saves](#compare-saves) · [Settings](#adjust-skiff) · [Spanish](#skiff-in-spanish)
+[Setup](#connect-to-romm) · [Home](#explore-home) · [Library](#choose-a-library-view) · [Play](#play-without-wi-fi) · [Downloads](#install-a-game) · [Saves](#compare-saves) · [Settings](#adjust-skiff) · [Spanish](#skiff-in-spanish)
 
 These 480 × 272 screenshots show the development build in PPSSPP. The gallery uses
 synthetic games, cover art, transfers and saves. The setup, browser and settings examples
@@ -72,6 +72,15 @@ to cycle through the presentations. Skiff remembers the view across launches.
 scroll faster or use **L** and **R** to move by a page. A title and system illustration
 keep each card identifiable while artwork loads or when a cover is missing.
 
+## Play without Wi-Fi
+
+| Installed offline | Game details |
+| --- | --- |
+| ![Installed games with local covers](../development/home/app-offline.png) | ![Play an installed PSP game](../development/home/app-play.png) |
+
+Press **Square** at startup. Open a title and confirm **Play**. **Square** from Installed
+connects to RomM again. [Offline controls and requirements](04-connect-to-romm.md#play-installed-games)
+
 ## Install a game
 
 | Game details | Downloads |
@@ -117,5 +126,12 @@ views in a 10,000-game test library.
 | ![Tarjetas with Harbor 101 selected](../development/home/app-cards-es.png) | ![Lista with 15 visible games](../development/home/app-list-es.png) |
 | **Detalles** | **Ajustes** |
 | ![Detalles with the selected game's size](../development/home/app-detailed-es.png) | ![Spanish settings and artwork cache controls](../development/home/app-settings-es.png) |
+
+| Jugar | Aviso |
+| --- | --- |
+| ![Play from Spanish game details](../development/home/app-play-es.png) | ![Warning that the installed file changed or is damaged](../development/home/app-damaged-es.png) |
+
+If Skiff shows this warning, it stopped before launching the game. Check
+the installed file or reconnect to RomM to download a fresh copy.
 
 [Back to the user guide](README.md) · [Before and after](../development/home.md#before-and-after) · [Regenerate screenshots](../development/home.md#reproduce)

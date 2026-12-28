@@ -2,6 +2,19 @@
 
 [Screenshot tour](../guide/screenshots.md) · [Open the interactive gallery](home/index.html) · [Controls and setup](../guide/04-connect-to-romm.md#home-and-the-library) · [Hardware checklist](#psp-1000-checklist)
 
+## Installed games
+
+| Installed offline | Browser shortcut |
+| --- | --- |
+| ![Offline Cards](home/app-offline.png) | ![Triangle menu with Play as the last option](home/app-shortcut.png) |
+| ![Play from details](home/app-play.png) | ![Jugar desde Detalles](home/app-play-es.png) |
+
+Square during startup enters the expanded Installed browser. Home still opens details
+on confirm. Triangle expands a shelf or opens the current browser's menu. In the
+expanded browser Play appears last for supported games. Settings adds Start offline.
+The gallery uses the real controller with synthetic rows and the existing resident
+cover slots. It never submits Play. See [Launch Lab](launch-lab.md) for executable fixtures.
+
 ## Before and after
 
 These are PSP frame captures with synthetic games. Both versions use the same nine titles
@@ -436,6 +449,89 @@ Peak heap use held at 2,409 KiB and free system memory at 700 KiB.
 The queue and manifest matched the backups byte for byte. All 36 files
 across seven systems passed size and CRC checks over USB. The test
 completed and both workers shut down cleanly.
+
+### Launcher measurements, 24 December 2026
+
+Using the same `psp-gcc` and `psp-nm` method as below, against `f9b895a` and
+the launcher branch, the app grew from 590,200 to 590,552 bytes and the queue
+from 125,056 to 125,064 bytes. Together they add **360 bytes**. The manifest
+remains 376,848 bytes and the eight cover buffers remain 563,328 bytes.
+The new validation request reuses the caller. The launcher adds no threads,
+changes no clocks and retains the three pages of 25 entries.
+
+The first integrated USB report contained seven complete ten-second intervals
+across the ISO, CSO and PS1 sessions, totalling 4,193 frames. Six intervals
+had a reported maximum of 16 ms. One frame during the PS1 session took
+133 ms (119 ms update, 2 ms draw, 11 ms present, reported in whole ms).
+The diagnostic did not record which button was pressed. The spike occurred
+about 33 seconds before the launch request. The [View timing test](#view-timing-test)
+reproduced a 133 ms frame when saving a preference on the UI thread.
+
+Sampled heap was 2,152 KiB and system free memory was 732 KiB, including a
+512 KiB largest block. The caller had at least 28,532 bytes of stack remaining
+at the samples. No download worker was running. These are periodic samples
+with four local games, no artwork and time spent idle. They cannot establish
+a peak during handoff or a speedup over the automatic 10,000-game sequence.
+
+### View timing test
+
+The probe uses four in-memory records in a separate app folder. It samples
+420 navigation and menu frames, 156 frames closing View with Back, and 156
+frames confirming changes through Cards, List and Detailed. It collects the
+confirm update times in RAM, then writes `result.txt` after teardown. The
+diagnostic log times `skiff_config_save` separately. Slow frame entries include
+the screen before input and the action mask. Screen 4 is Library and `0x40`
+means Confirm.
+
+On 25 December 2026 the PSP-1000 ran the background build first, then the
+original build. Both reported 333 MHz at teardown. The offline probe leaves
+the clock alone. The 222 MHz browsing baseline above uses a different workload.
+
+| PSP-1000, ARK-5 on 6.61 | UI write | Background write |
+| --- | ---: | ---: |
+| Six confirm updates, range | 108.302–155.352 ms | 0.651–0.988 ms |
+| Median confirm update | 109.739 ms | 0.652 ms |
+| Longest frame during change | 166.837 ms | 16.759 ms |
+| Change frames at least 33 ms | 6 / 156 | 0 / 156 |
+| Slow navigation or Back frames | 0 / 576 | 0 / 576 |
+| Write time reported by Skiff | 107–154 ms | 118–176 ms |
+
+All six writes succeeded in each build. Each original write coincided with
+a slow Library Confirm frame, including a 133 ms frame with 115 ms spent
+in the update. That makes a preference write a plausible explanation for
+the earlier spike. The earlier log cannot establish which action caused it.
+The fixed build stayed below 17 ms for all 732 measured frames, including
+the frames while writes finished. Both ten-second samples showed 2,152 KiB
+of heap in use and 732 KiB of free system memory.
+
+The [Field Test](field-test.md) repeated the background run
+on 27 December 2026 with a clock check after each frame. All 732 samples
+reported 222 MHz CPU and 111 MHz bus. None reached 33 ms.
+
+| PSP-1000 at 222 MHz | Frames | Longest frame | Longest update |
+| --- | ---: | ---: | ---: |
+| Navigation and menus | 420 | 16.722 ms | 0.908 ms |
+| Cancel | 156 | 16.707 ms | 0.828 ms |
+| Change view | 156 | 16.738 ms | 1.352 ms |
+
+Confirm updates took 0.970–0.978 ms while the six successful background
+writes took 176–183 ms each. The two memory samples reported 2,152 KiB
+heap and 732 KiB free system memory. The log also recorded a 183 ms gap
+in setup before the first timed trial. This interval included the clock
+adjustment and test data setup. The original probe did not time those
+steps individually. The first write finished about 1.8 seconds later.
+
+| PPSSPPHeadless 2.0 at 222 MHz | UI write | Background write |
+| --- | ---: | ---: |
+| Six confirm updates, range | 37.352–37.410 ms | 0.347–0.348 ms |
+| Longest frame during change | 50.050 ms | 16.684 ms |
+| Change frames at least 33 ms | 6 / 156 | 0 / 156 |
+| Slow navigation or Back frames | 0 / 576 | 0 / 576 |
+| Write time reported by Skiff | 37 ms | 36–37 ms |
+
+The write still completes all three device flushes on the existing browsing
+thread. The [timing probe](testing.md#view-timing-on-a-real-psp) checks the
+fixed path in PPSSPP before installation.
 
 ### Fixed allocation comparison
 

@@ -9,6 +9,243 @@ the decisions they settle. Each number comes from a probe EBOOT in `tests/` that
 All of it comes from one console. Other models and access points will differ, so read the numbers
 as orders of magnitude.
 
+## Native launcher verification
+
+On the PSP-1000 with ARK-5 and 6.61 the tester reported SE 5, HEN 3, Inferno 4 and
+POPS 1. The USB report confirmed exports `FF` on `ms0:` and POPS API `0x144`.
+The standalone [Launch Lab](launch-lab.md) started all three homebrew disc
+formats. The PS1 homebrew ran from the XMB and Launch Lab. The integrated Skiff
+Launcher Test opened the ISO from offline details, the CSO from the Triangle
+menu, ZSO from details and PS1 through POPS. A repeated ZSO run produced a
+matching launch line and fresh 262,144-byte readback. The tester confirmed
+List persistence and return to the XMB. [Integrated measurements](home.md#launcher-measurements-24-december-2026)
+include a 133 ms frame and the 360 byte increase in fixed app and queue sizes.
+Launch latency, ARK-4 and PSP Go internal storage still need separate verification.
+
+The [View timing comparison](home.md#view-timing-test) reproduced a 133 ms
+frame during a synchronous settings write. All six changes stalled the UI.
+Moving the writes to the existing browsing thread reduced the longest frame
+from 166.837 to 16.759 ms. All six writes completed and all 732 measured
+frames stayed below 33 ms in the fixed run. Both probes reported 333 MHz
+at exit. The earlier launcher log lacked input details, so the exact cause
+of that single spike remains uncertain.
+
+On 27 December 2026 the first [Field Test](field-test.md) removed the
+deliberately missing entry and retained four installations. The logs show the
+offline Recovery request, caller shutdown and a second startup. The tester
+confirmed they selected Recovery on the first run. On the repeat run the
+tester saw the XMB titles and Spanish damage warning. Field Invalid
+(ROM 990001) returned error 223 with no cancellation or launch. The tester
+reported missing rows of pixels in `h` and `ñ` in the warning. Separately, a
+host test reproduced an input issue where a second confirm press could
+dismiss a new warning before its first draw. The controller now consumes
+that input before applying the validation result.
+
+With WLAN off and L held at startup, the tester confirmed that Field Update
+offered **Why unavailable?** and explained the firmware requirement in English.
+This checks the UI with both launch capabilities disabled for one session.
+The console still ran ARK-5, so detection on unsupported firmware remains
+untested on hardware.
+
+The first View 222 probe recorded 222/111 MHz at entry and 333 MHz at exit.
+It reported six successful background saves and no slow frames in 732
+samples. The clock check failed, so this is not a 222 MHz measurement.
+That version only lowered the clock if it was already high at entry and
+only attempted restoration if it had lowered the clock itself. The revised
+probe measured 222/111 MHz after two seconds of warmup. Trial one started
+at 222 MHz and trials two through six started at 333 MHz. It restored the
+original clock. The six successful writes took 118–128 ms on the caller.
+All 732 measured frames were below 33 ms with a maximum of 16.718 ms.
+Both runs used mixed clocks. The cause of the clock change is unconfirmed.
+
+A third run used a six-second warmup. The diagnostic found 333/166 MHz
+after warmup, requested 222/111 MHz once and verified both clocks after
+every measured frame. All 732 samples matched and all six settings writes
+succeeded. The [222 MHz results](home.md#view-timing-test) include the
+separate setup gap and memory samples. The clock request is specific to
+the probe.
+
+The same run captured the Spanish warning after the timing trials. At 0.60
+scale the last row of both stems of `ñ` was faint or missing on the integer
+baseline. At a half-pixel offset both stems reached the last row and the
+tilde was distinct. The sample did not reproduce a full gap through `h`.
+The tester still saw gaps in both letters in the actual dialog with
+the half-pixel adjustment. We reverted that adjustment. The standalone
+chart cannot establish that the text renders correctly on first use.
+
+In the Spanish Field Invalid warning, the first presentation differed from
+the ordinary redraw at 513 RGB pixels, all around the two occurrences of
+`h` and the single `ñ`. The ordinary redraw and the redraw after CPU
+writeback and graphics cache flush matched exactly. The tester confirmed
+both letters were clear in the final rendering. This localizes the failure
+to the first draw. It does not isolate a particular cache operation.
+
+The revised build writes newly decoded font pixels through an uncached
+PSP address. It leaves the original draw on screen for hardware verification.
+The two diagnostic redraws exist only in Field Test. The PPSSPP gallery
+reported 1,935,672 bytes of heap with the revised texture, down from
+2,033,976 bytes at the same 10,000-game selection. All 28 gallery frames
+matched. The 96 KiB difference is a steady-state emulator measurement.
+
+On 28 December 2026 the PSP-1000 displayed both letters clearly on the first
+draw. All three 480 × 24 RGBA crops matched byte for byte, including the
+first draw against the previous build’s clear final redraw. The tester
+confirmed the result on the display. Validation still rejected ROM 990001
+with error 223. The offline sample used 2,056 KiB of heap, down 96 KiB
+from 2,152 KiB. Free system memory stayed at 732 KiB. The log recorded
+one 33 ms startup frame and a 100 ms interval during the diagnostic
+capture, which also took 100 ms in the prior build. This short run did
+not measure sustained browsing performance with the revised texture.
+
+The tester paired Field Test with the temporary HTTPS RomM on the LAN,
+reached Home and saw covers load when opening game details. The staged
+installation starts without cached images. Recently installed reads the
+disk cache. The tester also saw a cover load in the PSP system browser
+without opening details. A later offline restart displayed cached covers.
+
+While connected, the tester cancelled **Actualizar** on Field Update and
+selected **Jugar**. The previously installed ISO passed the 262,144-byte
+homebrew check and returned to XMB. Launch latency was not recorded.
+This confirms that cancelling the update left a playable local copy.
+After reopening online, the tester completed the update. **Jugar** remained
+available and **Actualizar** changed to **Reemplazar**. The tester cancelled
+the replacement. Field Download (CSO), Field Missing (ZSO) and Field POPS
+(PS1) all showed **Jugar** after download. The tester launched the CSO from expanded
+Favourites, the ZSO through the Field Tests collection and PS1 from
+Recently installed. All three returned to XMB.
+
+On 28 December 2026 USB readback confirmed seven installation records and
+four completed jobs with one attempt each and no errors. The updated ISO
+(1,841,152 bytes), CSO (630,710), ZSO (863,160) and PBP (1,150,998) matched
+their homebrew originals. The synthetic save was unchanged. All four launch
+requests had TLS and the worker running before shutdown. Fresh ISO, CSO
+and ZSO reports each confirmed 262,144 bytes read back. The ISO report
+corresponds to the earlier 1,843,200-byte copy launched before updating.
+The PS1 result is the tester's observation of the moving bar.
+
+In the next session the tester started the 32 MiB synthetic payload and
+queued a CSO replacement. Cancelling the launch prompt left the transfer
+running. **Pausar descargas y jugar** then launched the updated ISO, which
+passed its homebrew check. On reopening Skiff online, the tester saw the
+payload resume partway through and both jobs finish. USB readback showed
+both jobs complete, with two attempts for the payload and one for the CSO.
+The payload matched the seed size and CRC, and the CSO matched the lab
+image. The queue also retained a cancelled ISO replacement with zero
+attempts. The installed ISO still matched the updated lab image.
+
+During **Skiff Convert Slow**, Play on Field Update displayed the wait
+message. The worker polled again after 30 seconds and installed a 9,007-byte
+CSO. Its decompressed 65,536 bytes matched the seed ISO's SHA-1. Three
+seconds after installation the log recorded another Field Update handoff.
+The fresh ISO report confirmed a 262,144-byte read and the tester returned
+to XMB. Neither synthetic transfer fixture was launched.
+
+On **Skiff Save Disc**, the tester saw **Sincronizada** on the first sync
+and **Ya sincronizada** after quitting, reopening online and syncing again.
+The 512 KiB DATA.BIN in the temporary server's SKIF00002 archive matched
+the staged private save by SHA-256. This checks upload and persistence.
+The first restore after moving the private save to a verified Mac backup
+failed with 309. The 528,658-byte archive also held a 4,096-byte macOS
+AppleDouble file. On PSP the first stage check and recovery both found
+the folder, then sceIoGetstat returned 0x80010002 for `._DATA.BIN`
+before the check reached `DATA.BIN`. The live folder remained absent.
+PPSSPP 2.0 restored the same archive with both files byte-identical to
+the backup.
+
+A separate PSP filename test wrote 4,096 bytes to `._DATA.BIN`. Both
+the PSP directory listing and USB readback showed `._DA`. Reopening
+the requested name failed immediately. A rename to `._MOVE.BIN` produced
+`._MO`, while `._longname.bin` and `.hidden` survived intact. PPSSPP
+preserved all names. Restore now checks for paired AppleDouble metadata
+before creating a file, keeping it in the archive checksum.
+
+The same PSP then restored the original archive in 1,894 ms after a
+1,271 ms download. USB readback found only DATA.BIN, identical to the
+524,288-byte Mac backup. The work directory was empty. A second sync
+reported unchanged despite the distinct local and server hashes.
+
+The tester noticed that choosing **Sincronizar partida** briefly returned
+to ordinary details during negotiation. The updated Field Test displays
+**Comprobando partidas...** immediately. The tester confirmed the transition
+on the PSP with the already-synced save. Host tests separately cover a
+delayed choice, input arriving with its response and an automatic upload.
+
+During a replacement of the 32 MiB payload, sleep interrupted the first
+attempt after 7,327,365 bytes. Skiff detected storage after nine polls and
+rejoined Wi-Fi automatically. The server delivered a full 33,554,432-byte
+HTTP 200 response on retry. USB readback confirmed the final CRC. The first
+build did not record the requested offset, so it cannot distinguish a lost
+checkpoint from a server declining a range. The earlier pause-and-launch
+case received HTTP 206 with 5,222,779 bytes remaining.
+
+After closing and reopening the partial file at periodic checkpoints, the
+repeat sleep test resumed on attempt two. The partial file held 7,343,749
+bytes. Skiff requested the last verified offset of 4,198,021, rewriting
+3 MiB beyond the checkpoint. Both the PSP and RomM recorded HTTP 206
+and 29,356,411 response bytes. The queue reported completion and USB
+readback verified the 33,554,432-byte payload against its seed CRC.
+This confirms resume on this run. The first restart's cause remains open.
+
+In a separate WLAN switch test Skiff received 12,455,557 bytes before
+the connection dropped. It waited for Wi-Fi and rejoined automatically.
+The saved offset, partial file length and next request all matched that
+byte count. Both logs showed HTTP 206 with 21,098,875 bytes remaining.
+The replacement finished on attempt two with no rollback. USB readback
+confirmed the full 32 MiB payload matched the seed CRC.
+
+With the paired Field Test and WLAN disabled, the tester confirmed that
+Installed opened with cached covers and Field Download (CSO) passed its
+homebrew check. With WLAN enabled, Square during startup opened Installed
+offline and a second Square reconnected to the temporary RomM server.
+USB readback confirmed a fresh 262,144-byte CSO check with TLS and the
+download worker both off at handoff.
+
+Field Recovery validated online with TLS and the worker active. After
+the simulated pre-ARK failure the browsing thread stopped and Skiff
+restarted with all nine records intact. Field Update then validated
+with the recovery flag set and TLS and the worker active again. A fresh
+ISO report confirmed the 262,144-byte read. This covers the simulated
+failure path. A real firmware call returning an error remains untested.
+
+With WLAN enabled and the temporary HTTPS proxy stopped, the tester
+confirmed that Square on the connection error opened Installed offline
+with cached covers. Restarting the same proxy restored the HTTPS heartbeat
+without resetting the test server or pairing. The tester pressed Square
+from the offline library and returned to Home in the same session without
+entering another code.
+
+The tester then enabled **Iniciar sin conexión**, quit with HOME and opened
+Field Test with WLAN still enabled. Installed appeared without connecting.
+**Field Retro → Instalación** showed the NES location. Navigation still
+worked after sleeping and waking on the list. The tester disabled the
+setting again before exiting. The temporary server and its volumes were
+removed after the session.
+
+The first four online launch sessions sampled up to 3,279 KiB heap and as little as
+68 KiB free system memory. The slow-frame log recorded 50 library and
+two details frames at 33 ms each. All entries of 50 ms or more occurred
+during connection or pairing, with a maximum of 467 ms on Connecting.
+These are interactive sessions with different workloads from the offline
+benchmark.
+
+The tester reported a single footer flash on opening details. The loading
+view initially laid out secondary actions from the left margin, then moved
+them to insert the primary action. Details now reserve fixed positions.
+Host tests delay the response and press Confirm as Play or Download arrives.
+The gallery compares the pixels of the remaining controls in both languages.
+On 28 December 2026 the tester repeatedly opened Field Update and Field
+Download in the online PSP system browser on the PSP-1000. **Descargas**
+and **Atrás** stayed in place as **Jugar** and **Opciones** appeared.
+The tester saw no flash.
+
+The existing 222 MHz browsing reference remains 7 of 1,218 frames over 33 ms,
+none over 50 ms, about 2,409 KiB peak heap and 700 KiB free system memory.
+The launcher branch's **PPSSPPHeadless 2.0** cold synthetic run measured
+2,259 KiB peak heap across the browsing phases and 3,208 KiB in the download
+phase. The retry phase reached 3,213 KiB. No cold browsing frame exceeded
+33 ms in the emulator. These workloads and clocks differ from the hardware
+reference. Remeasure on the console before drawing performance conclusions.
+
 ## Test setup
 
 | | |

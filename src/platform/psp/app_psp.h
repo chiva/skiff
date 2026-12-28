@@ -138,6 +138,8 @@ skiff_app_env skiff_psp_app_env(skiff_psp_app *platform);
  * worker's stack, and for a frame longer than SKIFF_PSP_APP_SLOW_FRAME_US where its time went.
  */
 const skiff_app_view *skiff_psp_app_step(skiff_psp_app *platform);
+/* The timing probe uses the same frame and rendering path with deterministic input. */
+void skiff_psp_app_scripted_step(skiff_psp_app *platform, unsigned actions);
 
 /* Asks an open dialog to close and runs frames until it has (or is given up on). */
 void skiff_psp_app_close_dialog(skiff_psp_app *platform);

@@ -72,7 +72,10 @@ Under the list, the selected game's state in full and when it last synced ("Last
 - **Backups** lists the selected game's backups.
 
 A game's details in the library show its state too ("Save: Newer in RomM"), and offer **Sync save**
-when RomM has a save ID for the game.
+when RomM has a save ID for the game. Choose **Triangle → Sync save** to see
+**Checking saves...** while Skiff compares the copies. Skiff then syncs automatically,
+confirms the copies are already in sync or asks which one to keep. Back returns to the
+library. An upload or restore already in progress continues there.
 
 ## Which save? (when Skiff asks)
 
@@ -121,6 +124,11 @@ Pairing again, perhaps as another RomM user, makes Skiff forget what it last syn
 check, a game with the same save on both sides is simply recorded, and one with different saves
 says "Differs from RomM's" and asks once. Changing the server forgets the same way. Your saves and
 backups stay.
+
+If a Mac added a metadata file such as `._DATA.BIN` beside `DATA.BIN`,
+Skiff verifies both files in the download. It leaves out the Mac metadata
+when restoring the game on the PSP, whose filesystem can shorten that name
+to `._DA`. The archive in RomM stays intact.
 
 ## If something interrupts a sync
 

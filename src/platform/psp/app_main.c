@@ -11,8 +11,14 @@
 #include "skiff/version.h"
 
 #include "app_psp.h"
+#include "launch_psp.h"
 #include "lifecycle.h"
+#include "storage_psp.h"
 #include "ui_psp.h"
+
+#ifdef SKIFF_FIELD_TEST
+#include "field_test.h"
+#endif
 
 #ifdef SKIFF_APP_SMOKE
 #include "report.h"
@@ -187,6 +193,61 @@ static int smoke_cover(smoke *s, skiff_psp_app *platform) {
 #endif
 
 #ifndef SKIFF_APP_SMOKE
+/* All pointers required by LoadExec now refer to main's stack or static data.
+ * Reopen after teardown to catch removal, replacement or a suspend during shutdown. */
+static int handoff(skiff_launch_target *target, skiff_psp_firmware fw) {
+    skiff_psp_launch plan;
+    skiff_storage *storage = NULL;
+    if (!skiff_psp_launch_prepare(&plan, fw, target->path,
+                                  target->format == SKIFF_ROMM_FORMAT_PBP)) {
+        return SKIFF_ERR_INVALID_ARG;
+    }
+    int err = skiff_psp_storage_create(&storage);
+    if (err == SKIFF_OK) {
+        err = skiff_launch_validate(storage, target);
+#ifdef SKIFF_FIELD_TEST
+        if (err == SKIFF_OK) {
+            err = skiff_field_check(storage, target);
+        }
+#endif
+        skiff_storage_destroy(storage);
+    }
+    if (err != SKIFF_OK) {
+        return err;
+    }
+    if (sceIoSync(target->path[0] == 'e' ? "ef0:" : "ms0:", 0) < 0 ||
+        skiff_psp_resume_pending(NULL) || skiff_psp_exit_requested() ||
+        target->suspends != (uint32_t)skiff_psp_power_events_now().suspends) {
+        return SKIFF_ERR_STORAGE_IO;
+    }
+    return skiff_psp_launch_execute(&plan);
+}
+
+static void launch_failed(int code, int released) {
+    const int es =
+        skiff_language_from_psp(skiff_psp_ui_system_language()) == SKIFF_LANGUAGE_SPANISH;
+    pspDebugScreenInit();
+    pspDebugScreenPrintf(es ? "Skiff\n\nNo se pudo iniciar el juego (0x%08X)\n\n"
+                            : "Skiff\n\nCould not start the game (0x%08X)\n\n",
+                         (unsigned)code);
+    if (released) {
+        pspDebugScreenPrintf(es ? "START  Volver a Instalados\n" : "START  Return to Installed\n");
+    }
+    pspDebugScreenPrintf(es ? "HOME   Salir\n" : "HOME   Quit\n");
+    int armed = 0;
+    while (!skiff_psp_exit_requested()) {
+        SceCtrlData pad;
+        if (released && sceCtrlPeekBufferPositive(&pad, 1) > 0) {
+            if (!(pad.Buttons & PSP_CTRL_START)) {
+                armed = 1;
+            } else if (armed) {
+                return;
+            }
+        }
+        sceDisplayWaitVblankStart();
+    }
+}
+
 /* Without the app there is no GU screen: say why on the debug screen until the player quits. */
 static void show_failure(skiff_err err) {
     char line[SKIFF_TEXT_MAX];
@@ -213,9 +274,43 @@ int main(int argc, char *argv[]) {
     skiff_psp_report_line_offscreen(&s.report, "Skiff app smoke test");
 #endif
 
+#ifndef SKIFF_APP_SMOKE
+    const skiff_psp_firmware fw = skiff_psp_launch_probe();
+#ifdef SKIFF_FIELD_TEST
+    /* Hold L at boot to check the no-launch UI in the other language.
+     * This can only remove capabilities. Entropy detection is independent. */
+    SceCtrlData boot_pad;
+    const int limited =
+        sceCtrlPeekBufferPositive(&boot_pad, 1) > 0 && (boot_pad.Buttons & PSP_CTRL_LTRIGGER);
+#endif
+    skiff_launch_target target;
+    int recover = 0;
+restart:
+    memset(&platform, 0, sizeof platform);
+    memset(&dialog, 0, sizeof dialog);
+    int launching = 0;
+#endif
     skiff_err err = skiff_psp_app_start(&platform, argc > 0 ? argv[0] : NULL, &dialog);
+#ifdef SKIFF_FIELD_TEST
+    if (err == SKIFF_OK) {
+        err = skiff_storage_roots_init(FIELD_DATA, FIELD_APP, &platform.roots);
+    }
+#endif
     if (err == SKIFF_OK) {
         skiff_app_config config = skiff_psp_app_config(&platform);
+#ifndef SKIFF_APP_SMOKE
+        config.launch_psp = fw.inferno != 0;
+        config.launch_ps1 = fw.pops;
+        config.offline_grace_ms = 1200;
+        config.recover_offline = recover;
+#ifdef SKIFF_FIELD_TEST
+        if (limited) {
+            config.launch_psp = config.launch_ps1 = 0;
+            config.language = config.language == SKIFF_LANGUAGE_SPANISH ? SKIFF_LANGUAGE_ENGLISH
+                                                                        : SKIFF_LANGUAGE_SPANISH;
+        }
+#endif
+#endif
 #ifdef SKIFF_DIAGNOSTICS
         config.diagnostics = 1;
 #endif
@@ -244,7 +339,27 @@ int main(int argc, char *argv[]) {
             break;
         }
 #else
+#ifdef SKIFF_FIELD_TEST
+        const skiff_app_view *view = skiff_psp_app_step(&platform);
+        if (view->screen == SKIFF_APP_SCREEN_MESSAGE) {
+            (void)skiff_field_warning(&platform, view);
+        }
+#else
         (void)skiff_psp_app_step(&platform);
+#endif
+        if (skiff_app_launch_target(platform.app, &target)) {
+            launching = 1;
+#ifdef SKIFF_FIELD_TEST
+            skiff_log_write(skiff_app_log(platform.app), SKIFF_LOG_INFO, SKIFF_APP_LOG_TAG,
+                            "field: TLS %d, worker %d, recovery %d", platform.tls_started,
+                            platform.worker.started, recover);
+#endif
+            skiff_log_write(skiff_app_log(platform.app), SKIFF_LOG_INFO, SKIFF_APP_LOG_TAG,
+                            "launch: ARK %d.%d, exports %02X, format %d, %llu bytes", fw.major,
+                            fw.minor, fw.exports, (int)target.format,
+                            (unsigned long long)target.size);
+            break;
+        }
 #endif
     }
 
@@ -267,7 +382,14 @@ int main(int argc, char *argv[]) {
     skiff_psp_report_line(&s.report, s.ok && released ? SMOKE_OK_MARKER : SMOKE_FAIL_MARKER);
     skiff_psp_report_close(&s.report);
 #else
-    (void)released;
+    if (launching && !skiff_psp_exit_requested()) {
+        const int result = released ? handoff(&target, fw) : SKIFF_ERR_STORAGE_IO;
+        launch_failed(result, released);
+        if (released && !skiff_psp_exit_requested()) {
+            recover = 1;
+            goto restart;
+        }
+    }
 #endif
     sceKernelExitGame();
     return 0;

@@ -38,6 +38,9 @@ struct skiff_jobs {
     uint32_t active_id;
     int cancel_active;
     int stop_requested;
+    int held;
+    skiff_err save_error;
+    skiff_err pause_error;
     /* Discrete events, oldest at events[event_head], and the latest progress. */
     skiff_jobs_event events[SKIFF_JOBS_EVENTS_MAX];
     size_t event_head;

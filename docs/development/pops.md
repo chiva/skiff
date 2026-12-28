@@ -99,6 +99,11 @@ flowchart LR
     datapsp --> pops["POPS reads DATA.PSAR<br/>and emulates the PS1"]
 ```
 
+Skiff can also request POPS directly on compatible ARK firmware. It validates
+the locally installed EBOOT, releases the app and passes its device path to
+LoadExec with the `pops` key. See [the launch parameters and hardware
+checks](launch-lab.md#execution-contracts-and-limits).
+
 ### What custom firmware changes
 
 A file built by a converter has no Sony signature, licence or encryption. Custom firmware makes

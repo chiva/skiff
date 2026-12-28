@@ -6,6 +6,7 @@
 #include <pspgu.h>
 #include <pspkernel.h>
 #include <psputility.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define LATIN_FONT_PATH "flash0:/font/ltn0.pgf"
@@ -16,8 +17,8 @@
 #define COLOUR_CROSS 0xFFFFA080U
 #define COLOUR_TRIANGLE 0xFFA0D040U
 #define COLOUR_SQUARE 0xFFD090F0U
-/* Uncached view of VRAM: reading the frame back must not hit stale cache lines. */
-#define VRAM_UNCACHED_BIT 0x40000000U
+/* Uncached PSP aliases for shared texture memory and VRAM readback. */
+#define PSP_UNCACHED_BIT 0x40000000U
 
 /* skiff/ui.h's bits are an anonymous enum, pspctrl.h's a named one: compare them as numbers. */
 #define SAME_BUTTON(ours, sdk) ((unsigned)(ours) == (unsigned)(sdk))
@@ -85,11 +86,32 @@ static void flush_rects(void);
 intraFont *skiff_psp_ui_load_font(void) {
     intraFontInit();
     /* Not INTRAFONT_CACHE_ASCII: that keeps only ASCII glyphs, and accented letters fall back. */
-    return intraFontLoad(LATIN_FONT_PATH, INTRAFONT_CACHE_MED | INTRAFONT_STRING_UTF8);
+    intraFont *font = intraFontLoad(LATIN_FONT_PATH, INTRAFONT_CACHE_MED | INTRAFONT_STRING_UTF8);
+    if (!font) {
+        return NULL;
+    }
+    /* intraFont 4.1 fills its T4 texture on demand during Print, then submits
+     * the draw before we can publish those pixels. Give it an uncached texture
+     * with whole cache lines so neighbouring heap writes cannot clobber it.
+     * CACHE_MED starts empty. Only newly decoded glyphs pay for uncached CPU
+     * access. The GE still uses its texture cache for all draws. */
+    const unsigned bytes = font->texWidth * font->texHeight / 2;
+    unsigned char *texture = aligned_alloc(64, bytes);
+    if (!texture) {
+        intraFontUnload(font);
+        return NULL;
+    }
+    memset(texture, 0, bytes);
+    sceKernelDcacheWritebackInvalidateRange(texture, bytes);
+    free(font->texture);
+    font->texture = (unsigned char *)((uintptr_t)texture | PSP_UNCACHED_BIT);
+    return font;
 }
 
 void skiff_psp_ui_unload_font(intraFont *font) {
     if (font != NULL) {
+        /* intraFontUnload frees the texture through the ordinary heap. */
+        font->texture = (unsigned char *)((uintptr_t)font->texture & ~PSP_UNCACHED_BIT);
         intraFontUnload(font);
     }
     intraFontShutdown();
@@ -164,7 +186,7 @@ void skiff_psp_ui_present(skiff_psp_ui *ui) {
 }
 
 const uint32_t *skiff_psp_ui_drawn_frame(const skiff_psp_ui *ui) {
-    const uintptr_t vram = (uintptr_t)sceGeEdramGetAddr() | VRAM_UNCACHED_BIT;
+    const uintptr_t vram = (uintptr_t)sceGeEdramGetAddr() | PSP_UNCACHED_BIT;
     return (const uint32_t *)(vram + (uintptr_t)ui->draw_buffer * FRAME_BUFFER_BYTES);
 }
 
@@ -465,10 +487,28 @@ void skiff_psp_ui_symbol(const skiff_psp_ui *ui, unsigned action, int x, int y) 
 /* A hint for scrolling, led by both arrows. */
 #define SCROLL_ACTIONS (SKIFF_UI_ACTION_UP | SKIFF_UI_ACTION_DOWN)
 
-void skiff_psp_ui_footer(const skiff_psp_ui *ui, const skiff_psp_ui_hint *hints, size_t count) {
+void skiff_psp_ui_footer(const skiff_psp_ui *ui, const skiff_psp_ui_hint *hints, size_t count,
+                         int details) {
     skiff_psp_ui_rect(ui, 0, FOOTER_RULE_Y, SKIFF_PSP_UI_SCREEN_WIDTH, 1, SKIFF_PSP_UI_COLOUR_RULE);
     float x = (float)SKIFF_PSP_UI_MARGIN;
     for (size_t i = 0; hints != NULL && i < count; i++) {
+        /* Reserve room for the longest Spanish primary label. The remaining
+         * controls stay in place as online details and actions arrive. */
+        if (details && count > 1) {
+            switch (hints[i].action) {
+            case SKIFF_UI_ACTION_MENU:
+                x = 152.0f;
+                break;
+            case SKIFF_UI_ACTION_EXTRA:
+                x = 256.0f;
+                break;
+            case SKIFF_UI_ACTION_BACK:
+                x = 384.0f;
+                break;
+            default:
+                break;
+            }
+        }
         if (hints[i].action == SCROLL_ACTIONS) {
             skiff_psp_ui_symbol(ui, SKIFF_UI_ACTION_UP, (int)x, FOOTER_BASELINE);
             x += (float)SYMBOL_SIZE;

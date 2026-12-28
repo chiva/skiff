@@ -226,6 +226,10 @@ int skiff_ui_progress_eta(const skiff_ui_progress *progress, uint64_t *seconds);
 skiff_err skiff_ui_format_bytes(uint64_t bytes, const char *decimal_separator, char *out,
                                 size_t out_size);
 
+/* Same scale as file sizes, with lowercase k for rates. The translation adds /s. */
+skiff_err skiff_ui_format_rate(uint64_t bytes_per_second, const char *decimal_separator, char *out,
+                               size_t out_size);
+
 /* "45 s", "12 min" (rounded up), "2 h 05 min": symbols both English and Spanish use. Errors as for
  * skiff_ui_format_bytes(). */
 skiff_err skiff_ui_format_duration(uint64_t seconds, char *out, size_t out_size);

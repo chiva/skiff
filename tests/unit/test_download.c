@@ -627,6 +627,23 @@ static void test_handle_lost_to_a_suspend_costs_one_attempt(void) {
     assert_complete();
 }
 
+static void test_a_failed_part_size_query_preserves_the_checkpoint(void) {
+    fake_route *route = serve(ETAG);
+    const uint64_t cut = 5 * MIB + 123;
+    cut_after(route, cut);
+    snapshot before = take_snapshot();
+    storage.fail_suffix = SKIFF_DOWNLOAD_PART_SUFFIX;
+    storage.size_failures = 1;
+    TEST_ASSERT_EQUAL_INT(SKIFF_ERR_STORAGE_IO, attempt());
+    TEST_ASSERT_EQUAL_UINT64(cut, result.saved_offset);
+    assert_unchanged(&before);
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, attempt());
+    TEST_ASSERT_EQUAL_UINT64(cut, result.part_size);
+    TEST_ASSERT_EQUAL_UINT64(cut, result.resumed_from);
+    TEST_ASSERT_EQUAL_INT64(206, result.response.status);
+    assert_complete();
+}
+
 static void test_failing_sync_never_advances_the_saved_offset(void) {
     fake_route *route = serve(ETAG);
     cut_after(route, 1000);
@@ -1102,6 +1119,7 @@ int main(void) {
     RUN_TEST(test_without_an_expected_crc_any_content_is_kept);
     RUN_TEST(test_memory_stick_full_keeps_the_last_durable_checkpoint);
     RUN_TEST(test_handle_lost_to_a_suspend_costs_one_attempt);
+    RUN_TEST(test_a_failed_part_size_query_preserves_the_checkpoint);
     RUN_TEST(test_failing_sync_never_advances_the_saved_offset);
     RUN_TEST(test_untrustworthy_progress_starts_fresh);
     RUN_TEST(test_skiffs_own_copy_is_replaced);

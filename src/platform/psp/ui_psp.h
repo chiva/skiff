@@ -134,7 +134,8 @@ void skiff_psp_ui_backdrop(const skiff_psp_ui *ui);
 /* The title on the left of the header and, when not NULL, status on its right. */
 void skiff_psp_ui_header(const skiff_psp_ui *ui, const char *title, const char *status);
 /* Button hints along the footer, left to right. */
-void skiff_psp_ui_footer(const skiff_psp_ui *ui, const skiff_psp_ui_hint *hints, size_t count);
+void skiff_psp_ui_footer(const skiff_psp_ui *ui, const skiff_psp_ui_hint *hints, size_t count,
+                         int details);
 /* The symbol of the face button action is on (SKIFF_UI_ACTION_CONFIRM, _BACK, _MENU, _EXTRA), or
  * the d-pad's arrow (SKIFF_UI_ACTION_UP, _DOWN, also the marks of a text that scrolls), as the
  * footer draws it, at x for text with its baseline at y: SKIFF_PSP_UI_SYMBOL_WIDTH wide with its

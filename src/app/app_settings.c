@@ -15,9 +15,9 @@ static void open_keyboard(skiff_app *app, skiff_app_screen from) {
 
 void app_settings_update(skiff_app *app, unsigned actions) {
     skiff_ui_list_set_count(&app->settings_list,
-                            SETTINGS_ROWS + (app->config.classic_navigation ? 0U : 5U));
+                            SETTINGS_ROWS + (app->config.classic_navigation ? 0U : 6U));
     if (actions & SKIFF_UI_ACTION_BACK) {
-        if (app->connect == CONNECT_DONE) {
+        if (app->offline || app->connect == CONNECT_DONE) {
             app_set_screen(app, SKIFF_APP_SCREEN_LIBRARY);
         } else if (app->settings.server_url[0] == '\0') {
             app_set_screen(app, SKIFF_APP_SCREEN_SERVER);
@@ -36,6 +36,12 @@ void app_settings_update(skiff_app *app, unsigned actions) {
         }
         return;
     }
+    if (app->offline) {
+        if (actions & SKIFF_UI_ACTION_CONFIRM) {
+            app_note(app, app_words(app, "Connect to RomM first", "Conecta primero a RomM"));
+        }
+        return;
+    }
     /* Saves opens once Skiff is connected, whatever runs. */
     if (app->settings_list.selected == SETTINGS_SAVES) {
         if ((actions & SKIFF_UI_ACTION_CONFIRM) && app->connect == CONNECT_DONE) {
@@ -44,6 +50,10 @@ void app_settings_update(skiff_app *app, unsigned actions) {
         return;
     }
     if (app->settings_list.selected == SETTINGS_SENDS) {
+        if (app->call.kind == CALL_PREFERENCES && (actions & SKIFF_UI_ACTION_CONFIRM)) {
+            app_note(app, app_words(app, "Saving settings...", "Guardando ajustes..."));
+            return;
+        }
         if (actions & SKIFF_UI_ACTION_CONFIRM) {
             app_sends_choose(app);
         }

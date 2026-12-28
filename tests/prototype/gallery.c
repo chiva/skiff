@@ -202,6 +202,112 @@ static int systems_motion(skiff_app *app) {
     return app->view.list.selected == 0;
 }
 
+/* The last two hints must not slide left while the first two are unavailable. */
+static uint32_t details_footer(void) {
+    skiff_psp_ui_begin_frame(&console.ui);
+    skiff_psp_draw_view(&console, &scene);
+    skiff_psp_ui_end_frame(&console.ui);
+    const uint32_t *frame = skiff_psp_ui_drawn_frame(&console.ui);
+    uint32_t pixels = 2166136261U;
+    for (int y = 255; y < SKIFF_PSP_UI_SCREEN_HEIGHT; ++y) {
+        for (int x = 240; x < SKIFF_PSP_UI_SCREEN_WIDTH; ++x) {
+            pixels = (pixels ^ frame[SKIFF_PSP_UI_BUFFER_WIDTH * y + x]) * 16777619U;
+        }
+    }
+    skiff_psp_ui_present(&console.ui);
+    return pixels;
+}
+
+static int stable_details_footer(void) {
+    if (scene.hint_count != 4 || scene.hints[2].action != SKIFF_UI_ACTION_EXTRA ||
+        scene.hints[3].action != SKIFF_UI_ACTION_BACK) {
+        return 0;
+    }
+    const uint32_t ready = details_footer();
+    scene.hints[0] = scene.hints[2];
+    scene.hints[1] = scene.hints[3];
+    scene.hint_count = 2;
+    const uint32_t loading = details_footer();
+    scene.hint_count = 0;
+    return ready == loading && ready != details_footer();
+}
+
+/* Reuse the resident window and the gallery's original landscape prints. Never
+ * create a file or submit Play. Only the firmware capability flags are modelled. */
+static int launcher_frames(skiff_app *app) {
+    app->config.launch_psp = 1;
+    app->settings.library_view = SKIFF_CARDS;
+    snprintf(app->settings.server_url, sizeof app->settings.server_url, "https://gallery.invalid");
+    static const char *names[] = {"Harbor Lights", "New Horizons", "Cape North", "West Wind",
+                                  "Cove"};
+    for (unsigned i = 0; i < 5; ++i) {
+        skiff_install_record r = {.rom_id = 11 + i, .size = 1073741824, .installed_ms = 5 - i};
+        snprintf(r.title, sizeof r.title, "%s", names[i]);
+        snprintf(r.file_name, sizeof r.file_name, "%s.iso", names[i]);
+        snprintf(r.path, sizeof r.path, "games:/%s.iso", names[i]);
+        snprintf(r.cover, sizeof r.cover, SKIFF_ROMM_COVER_PREFIX "art/%u.png?v=1", i + 11);
+        const app_art *slot = app_art_find(app, r.rom_id, r.cover);
+        if (slot) {
+            landscape(slot->image, (int)i);
+        }
+        if (skiff_install_manifest_record(app->manifest, &r) != SKIFF_OK) {
+            return 0;
+        }
+    }
+    app->browser.index_valid = 0;
+    app_offline(app);
+    if (!settle(app)) {
+        return 0;
+    }
+    scene = app->view;
+    if (!capture("app-offline")) {
+        return 0;
+    }
+    skiff_app_update(app, SKIFF_UI_ACTION_MENU);
+    scene = app->view;
+    if (!capture("app-shortcut")) {
+        return 0;
+    }
+    skiff_app_update(app, SKIFF_UI_ACTION_BACK);
+    skiff_app_update(app, SKIFF_UI_ACTION_CONFIRM);
+    scene = app->view;
+    if (app_primary_action(app) != PRIMARY_PLAY || !capture("app-play") ||
+        !stable_details_footer()) {
+        return 0;
+    }
+    app->config.language = SKIFF_LANGUAGE_SPANISH;
+    app_view_build(app);
+    scene = app->view;
+    if (!capture("app-play-es") || !stable_details_footer()) {
+        return 0;
+    }
+    /* Model a delayed online save negotiation without sending a request. */
+    app->offline = 0;
+    app->has_rom = 1;
+    app->browser.local_detail = 0;
+    app->installer = skiff_install_find_installer(SKIFF_APP_PLATFORM_SLUG);
+    app->rom.summary.platform_id = app->platforms[0].id;
+    app->rom.file_count = app->rom.stored_count = 1;
+    app->rom.files[0] =
+        (skiff_romm_file){.id = 1, .file_name = "Harbor Lights.iso", .size = app->rom.summary.size};
+    app->saves->one.rom_id = app->rom.summary.id;
+    app->saves->one_origin = SAVES_FROM_DETAILS;
+    app->saves->want_one = 1;
+    app_view_build(app);
+    scene = app->view;
+    if (!scene.save_wait || scene.hint_count != 1 || !capture("app-save-wait-es")) {
+        return 0;
+    }
+    app->saves->want_one = 0;
+    /* This gallery has no job queue. Show the same warning as the field probe. */
+    app_show_text(app, SKIFF_TEXT_TITLE_NOTICE, "El archivo instalado ha cambiado o está dañado.",
+                  MESSAGE_BACK, SKIFF_APP_SCREEN_DETAILS);
+    app_view_build(app);
+    scene = app->view;
+    return scene.screen == SKIFF_APP_SCREEN_MESSAGE && scene.line_count == 1 &&
+           strstr(scene.lines[0], "dañado") && capture("app-damaged-es");
+}
+
 static int browse(void) {
     static const skiff_transport_ops ops = {.perform = page, .destroy = release};
     static skiff_transport transport = {.ops = &ops};
@@ -365,7 +471,7 @@ static int browse(void) {
     }
     printf("Artwork loads %u disk hits %u evictions %u final selection %u\n", app->browser.loads,
            app->browser.disk_hits, app->browser.evictions, (unsigned)app->library.selected);
-    return app->browser.evictions >= 7 && app->library.selected == 10;
+    return app->browser.evictions >= 7 && app->library.selected == 10 && launcher_frames(app);
 }
 int main(void) {
     static skiff_psp_dialog dialog;
@@ -515,7 +621,7 @@ int main(void) {
     strcpy(v->status, "12.4 GB");
     strcpy(v->lines[0], "Nightfall");
     strcpy(v->lines[1], "Downloading");
-    strcpy(v->lines[3], "47%    412 KB/s    12m left");
+    strcpy(v->lines[3], "47%    412 kB/s    12m left");
     v->line_count = 4;
     v->screen = SKIFF_APP_SCREEN_QUEUE;
     v->cover = &art[1];
@@ -531,7 +637,7 @@ int main(void) {
     strcpy(v->selection, "Nightfall");
     v->line_count = 1;
     v->line_styles[0] = SKIFF_APP_LINE_TEXT;
-    strcpy(v->lines[0], "47%    412 KB/s    12m left");
+    strcpy(v->lines[0], "47%    412 kB/s    12m left");
     v->hint_count = 2;
     v->hints[0] = (skiff_app_hint){SKIFF_UI_ACTION_EXTRA, "Cancel"};
     v->hints[1] = (skiff_app_hint){SKIFF_UI_ACTION_BACK, "Back"};

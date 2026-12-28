@@ -55,6 +55,11 @@ int saves_name_valid(const char *name, size_t length);
 skiff_err saves_resolve(const skiff_storage_roots *roots, const char *root, const char *a,
                         const char *b, char *out, size_t out_size);
 
+/* Restore mode verifies the whole archive but leaves paired Mac metadata out of the stage. */
+skiff_err saves_read_archive(skiff_storage *storage, const skiff_storage_roots *roots,
+                             const char *unit_path, const char *save_target, const char *staging,
+                             skiff_saves_unit *unit, int restoring);
+
 /* Fills unit->content_hash, RomM's hash, from each file's md5: MD5 of "<name>:<md5>" lines taken
  * in the order of the names (RomM sorts the names, then joins the lines), joined by "\n", without a
  * final newline. unit->files must be sorted by name already. */

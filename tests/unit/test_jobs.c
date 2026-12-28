@@ -75,6 +75,9 @@ typedef struct fake_env {
     int switch_off_at;
     int cancel_at;
     int stop_at;
+    int pause_at;
+    int refuse_pause_at;
+    int checkpoint_error;
     /* At this check the test reads the events, as the UI would during the transfer. */
     int peek_at;
     uint32_t cancel_id;
@@ -229,6 +232,17 @@ static uint32_t env_suspends(void *ctx) {
         if (e->refuse_saves_at_cancel) {
             storage.sync_error = SKIFF_ERR_STORAGE_IO;
         }
+    }
+    if (e->checks == e->pause_at) {
+        TEST_ASSERT_FALSE(skiff_jobs_hold(jobs, 0));
+        TEST_ASSERT_TRUE(skiff_jobs_hold(jobs, 1));
+        if (e->checkpoint_error) {
+            storage.sync_error = SKIFF_ERR_STORAGE_IO;
+        }
+    }
+    if (e->checks == e->refuse_pause_at) {
+        TEST_ASSERT_FALSE(skiff_jobs_hold(jobs, 1));
+        e->refuse_pause_at = 0;
     }
     if (e->checks == e->stop_at) {
         skiff_jobs_request_stop(jobs);
@@ -605,7 +619,9 @@ static void test_a_zipped_game_is_unpacked_into_its_target(void) {
     TEST_PRINTF("RomM lists the zip (%zu bytes) with its game's CRC-32 %08lx", zip_size,
                 (unsigned long)body_crc);
     const uint32_t id = add_zip_job(zip_size, body_crc);
+    env_state.refuse_pause_at = 1;
     run();
+    TEST_ASSERT_EQUAL_INT(0, env_state.refuse_pause_at);
     report(id);
     TEST_ASSERT_EQUAL_INT(SKIFF_JOB_DONE, job_with(id).state);
     TEST_PRINTF("the screen was told the game is being unpacked, once");
@@ -1571,7 +1587,9 @@ static void test_a_converted_job_waits_for_romm_then_downloads(void) {
     static const char *const ANSWERS[] = {PENDING_202("Retry-After: 30\r\n")};
     serve_conversion(ANSWERS, 1, 2, 0);
     const uint32_t id = add_converted_job();
+    env_state.refuse_pause_at = 1;
     run();
+    TEST_ASSERT_EQUAL_INT(0, env_state.refuse_pause_at);
     report(id);
     const skiff_job job = job_with(id);
     TEST_ASSERT_EQUAL_INT(SKIFF_JOB_DONE, job.state);
@@ -1903,6 +1921,35 @@ static void test_a_quit_leaves_the_job_queued_and_it_resumes(void) {
     TEST_ASSERT_EQUAL_INT(1, handed_over.calls);
     TEST_ASSERT_TRUE(transport.log[transport.log_count - 1].has_range);
     assert_complete();
+}
+
+static void test_launch_pause_preserves_progress_and_is_reversible(void) {
+    const uint32_t id = add_job();
+    env_state.pause_at = 1200;
+    run();
+    TEST_ASSERT_EQUAL_INT(SKIFF_JOB_QUEUED, job_with(id).state);
+    TEST_ASSERT_TRUE(exists(part));
+    TEST_ASSERT_TRUE(exists(state_file));
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_jobs_barrier(jobs));
+    int ran = 1;
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_jobs_run_one(jobs, &env, &ran));
+    TEST_ASSERT_FALSE(ran);
+    skiff_jobs_release(jobs);
+    run();
+    TEST_ASSERT_EQUAL_INT(SKIFF_JOB_DONE, job_with(id).state);
+    TEST_ASSERT_TRUE(transport.log[transport.log_count - 1].has_range);
+    assert_complete();
+}
+
+static void test_a_failed_checkpoint_blocks_the_handoff(void) {
+    const uint32_t id = add_job();
+    env_state.pause_at = 1200;
+    env_state.checkpoint_error = 1;
+    run();
+    TEST_ASSERT_TRUE(exists(part));
+    TEST_ASSERT_EQUAL_INT(SKIFF_JOB_FAILED, job_with(id).state);
+    TEST_ASSERT_EQUAL_INT(SKIFF_ERR_STORAGE_IO, skiff_jobs_barrier(jobs));
+    skiff_jobs_release(jobs);
 }
 
 static void test_a_stop_asked_for_between_jobs_starts_no_job(void) {
@@ -2594,6 +2641,8 @@ int main(void) {
     RUN_TEST(test_a_file_of_several_is_asked_for_by_its_id);
     RUN_TEST(test_a_queue_file_keeps_the_id_of_a_file_of_several);
     RUN_TEST(test_a_quit_leaves_the_job_queued_and_it_resumes);
+    RUN_TEST(test_launch_pause_preserves_progress_and_is_reversible);
+    RUN_TEST(test_a_failed_checkpoint_blocks_the_handoff);
     RUN_TEST(test_a_stop_asked_for_between_jobs_starts_no_job);
     RUN_TEST(test_a_transport_that_cannot_open_fails_the_job);
     RUN_TEST(test_a_folder_that_cannot_be_made_fails_the_job);

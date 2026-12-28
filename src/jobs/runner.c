@@ -43,7 +43,7 @@ static int env_valid(const skiff_jobs_env *env) {
 /* SKIFF_ERR_CANCELLED once the player cancelled the job or Skiff is quitting. */
 static skiff_err asked_to_stop(run *r) {
     jobs_lock(r->jobs);
-    const int stop = r->jobs->cancel_active || r->jobs->stop_requested;
+    const int stop = r->jobs->cancel_active || r->jobs->stop_requested || r->jobs->held;
     jobs_unlock(r->jobs);
     return stop ? SKIFF_ERR_CANCELLED : SKIFF_OK;
 }
@@ -361,7 +361,7 @@ static skiff_err attempt(run *r, skiff_transport *transport, const skiff_job *jo
 /* Skiff is quitting: no job starts, however late the request came. */
 static int stop_requested(skiff_jobs *jobs) {
     jobs_lock(jobs);
-    const int stop = jobs->stop_requested;
+    const int stop = jobs->stop_requested || jobs->held;
     jobs_unlock(jobs);
     return stop;
 }
@@ -401,7 +401,7 @@ static int take_next(skiff_jobs *jobs, skiff_job *out) {
     jobs_lock(jobs);
     /* A stop asked for during the save still starts nothing. The file may then say active, which a
      * restart reads as queued. */
-    int started = !jobs->stop_requested;
+    int started = !jobs->stop_requested && !jobs->held;
     if (started) {
         jobs_publish(jobs);
         const skiff_job *active = jobs_table_find(&jobs->table, id);
@@ -429,6 +429,9 @@ static void conclude(run *r, const skiff_job *taken, skiff_job_state state, skif
     if (jobs->cancel_active && (state == SKIFF_JOB_QUEUED || state == SKIFF_JOB_FAILED)) {
         state = SKIFF_JOB_CANCELLED;
         error = SKIFF_ERR_CANCELLED;
+    }
+    if (jobs->held && state == SKIFF_JOB_FAILED) {
+        jobs->pause_error = error;
     }
     jobs->active_id = 0;
     jobs->cancel_active = 0;
@@ -505,6 +508,14 @@ skiff_err skiff_jobs_run_one(skiff_jobs *jobs, const skiff_jobs_env *env, int *r
         r.suspends_seen = env->suspends(env->ctx);
         err = attempt(&r, transport, &job, &result);
         attempts++;
+        skiff_log_write(jobs->log, SKIFF_LOG_DEBUG, JOBS_LOG_TAG,
+                        "job %u attempt %u: saved %llu, part %llu, offset %llu, HTTP %ld, "
+                        "restarted %d, received %llu",
+                        (unsigned)job.id, (unsigned)attempts,
+                        (unsigned long long)result.saved_offset,
+                        (unsigned long long)result.part_size,
+                        (unsigned long long)result.resumed_from, (long)result.response.status,
+                        result.restarted, (unsigned long long)result.bytes_received);
         if (err == SKIFF_OK) {
             if (job.format != SKIFF_ROMM_FORMAT_STORED) {
                 skiff_log_write(jobs->log, SKIFF_LOG_INFO, JOBS_LOG_TAG,

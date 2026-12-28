@@ -20,6 +20,7 @@ done
 
 dest=docs/development/home
 frames=(
+  app-offline app-shortcut app-play app-play-es app-damaged-es app-save-wait-es
   app-welcome app-pair home systems favourites collections menu
   cards list detailed app-options details downloads saves app-settings
   app-systems app-handhelds app-library app-menu app-cards-es app-list-es app-detailed-es app-settings-es

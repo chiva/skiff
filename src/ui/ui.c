@@ -576,8 +576,8 @@ static skiff_err fitted(int written, char *out, size_t out_size) {
     return SKIFF_OK;
 }
 
-skiff_err skiff_ui_format_bytes(uint64_t bytes, const char *decimal_separator, char *out,
-                                size_t out_size) {
+static skiff_err format_amount(uint64_t bytes, const char *decimal_separator, char *out,
+                               size_t out_size, const char *kilobyte) {
     if (decimal_separator == NULL || out == NULL || out_size == 0) {
         return SKIFF_ERR_INVALID_ARG;
     }
@@ -585,9 +585,9 @@ skiff_err skiff_ui_format_bytes(uint64_t bytes, const char *decimal_separator, c
         return fitted(snprintf(out, out_size, "%llu B", (unsigned long long)bytes), out, out_size);
     }
     if (bytes < BYTES_PER_MB) {
-        return fitted(
-            snprintf(out, out_size, "%llu KB", (unsigned long long)(bytes / BYTES_PER_KB)), out,
-            out_size);
+        return fitted(snprintf(out, out_size, "%llu %s", (unsigned long long)(bytes / BYTES_PER_KB),
+                               kilobyte),
+                      out, out_size);
     }
     const uint64_t unit = bytes < BYTES_PER_GB ? BYTES_PER_MB : BYTES_PER_GB;
     const char *symbol = bytes < BYTES_PER_GB ? "MB" : "GB";
@@ -600,6 +600,16 @@ skiff_err skiff_ui_format_bytes(uint64_t bytes, const char *decimal_separator, c
     }
     return fitted(snprintf(out, out_size, "%llu %s", (unsigned long long)(bytes / unit), symbol),
                   out, out_size);
+}
+
+skiff_err skiff_ui_format_bytes(uint64_t bytes, const char *decimal_separator, char *out,
+                                size_t out_size) {
+    return format_amount(bytes, decimal_separator, out, out_size, "KB");
+}
+
+skiff_err skiff_ui_format_rate(uint64_t bytes_per_second, const char *decimal_separator, char *out,
+                               size_t out_size) {
+    return format_amount(bytes_per_second, decimal_separator, out, out_size, "kB");
 }
 
 skiff_err skiff_ui_format_duration(uint64_t seconds, char *out, size_t out_size) {

@@ -132,26 +132,35 @@ static skiff_err checkpoint(download *d) {
     if (err != SKIFF_OK) {
         return err;
     }
+    /* Publish a closed file's length at periodic checkpoints. On a PSP, suspend
+     * invalidates open handles even after a device sync. Reopen without truncating
+     * and check that the recorded position is reachable before updating .resume. */
+    if (d->received >= d->next_checkpoint && d->received < d->size) {
+        err = skiff_file_close(d->part);
+        d->part = NULL;
+        if (err == SKIFF_OK) {
+            err = skiff_storage_open(d->storage, d->part_path, SKIFF_FILE_WRITE_AT, d->received,
+                                     &d->part);
+        }
+        if (err != SKIFF_OK) {
+            return storage_step(d, err);
+        }
+    }
     d->state.offset = d->received;
     d->state.crc32 = d->crc32;
     d->next_checkpoint = d->received + SKIFF_DOWNLOAD_CHECKPOINT_BYTES;
     return save_state(d);
 }
 
-/* A durable state for the same file, whose .part file holds at least its offset and no more than
- * the whole file (bytes past the offset are rewritten; bytes past the end would survive). A file
- * whose size comes from the response keeps the size an earlier response gave. */
-static int state_usable(const download *d, const skiff_download_state *state) {
-    uint64_t part_size = 0;
+/* A file whose size comes from the response keeps the size an earlier response gave. */
+static int state_matches(const download *d, const skiff_download_state *state) {
     const int same_size = d->spec->expected_size > 0
                               ? state->size == d->spec->expected_size
                               : state->size > 0 && state->size <= SKIFF_DOWNLOAD_MAX_BYTES;
     return same_size && state->has_expected_crc32 == d->spec->has_expected_crc32 &&
            (!state->has_expected_crc32 || state->expected_crc32 == d->spec->expected_crc32) &&
            /* Resuming needs a strong ETag for If-Range; a complete .part file is only renamed. */
-           (is_strong_etag(state->etag) || state->offset == state->size) &&
-           skiff_storage_size(d->storage, d->part_path, &part_size) == SKIFF_OK &&
-           part_size >= state->offset && part_size <= state->size;
+           (is_strong_etag(state->etag) || state->offset == state->size);
 }
 
 /* The saved progress, or a fresh start (and no stale files) when there is none to trust. Only a
@@ -170,10 +179,22 @@ static skiff_err load_state(download *d) {
         return err;
     }
     skiff_download_state saved;
-    if (err == SKIFF_OK && skiff_download_state_parse(text, length, &saved) == SKIFF_OK &&
-        state_usable(d, &saved)) {
-        d->state = saved;
-        return SKIFF_OK;
+    if (err == SKIFF_OK && skiff_download_state_parse(text, length, &saved) == SKIFF_OK) {
+        d->result->saved_offset = saved.offset;
+        if (state_matches(d, &saved)) {
+            uint64_t size = 0;
+            err = skiff_storage_size(d->storage, d->part_path, &size);
+            /* A transient failure after wake tells us nothing about the bytes on disk.
+             * Leave both files alone so a later attempt can still resume. */
+            if (err != SKIFF_OK && err != SKIFF_ERR_STORAGE_NOT_FOUND) {
+                return err;
+            }
+            d->result->part_size = size;
+            if (err == SKIFF_OK && size >= saved.offset && size <= saved.size) {
+                d->state = saved;
+                return SKIFF_OK;
+            }
+        }
     }
     memset(&d->state, 0, sizeof d->state);
     d->state.size = d->spec->expected_size;
@@ -367,7 +388,10 @@ static skiff_err conclude(download *d, skiff_err err) {
         const int whole = err == SKIFF_OK && d->received == d->size;
         const skiff_err closed = close_part(d, 1);
         if (err != SKIFF_OK || closed != SKIFF_OK) {
-            return err != SKIFF_OK ? err : closed;
+            /* A cooperative pause must surface a failed checkpoint. */
+            return closed != SKIFF_OK && err == SKIFF_ERR_CANCELLED ? closed
+                   : err != SKIFF_OK                                ? err
+                                                                    : closed;
         }
         return whole ? finish(d) : SKIFF_ERR_NET_CONNECTION_LOST;
     }

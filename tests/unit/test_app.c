@@ -8533,7 +8533,7 @@ static void test_playlist_details_through_install_and_offline_play(void) {
     frame(SKIFF_UI_ACTION_CONFIRM);
     run_until(SKIFF_APP_SCREEN_LIBRARY);
     unsigned char pbp[164] = {0};
-    memcpy(pbp + 1, "PBP", 3);
+    memcpy(pbp + 1, "PBP", sizeof "PBP");
     pbp[6] = 1;
     pbp[8] = 40;
     for (size_t offset = 12; offset <= 32; offset += 4) {
@@ -8541,7 +8541,7 @@ static void test_playlist_details_through_install_and_offline_play(void) {
     }
     pbp[36] = 100;
     /* PARAM.SFO with one string field, CATEGORY = ME. */
-    memcpy(pbp + 41, "PSF\1\1", 5);
+    memcpy(pbp + 41, "PSF\1\1", sizeof "PSF\1\1");
     pbp[48] = 36;
     pbp[52] = 48;
     pbp[56] = 1;
@@ -8549,9 +8549,9 @@ static void test_playlist_details_through_install_and_offline_play(void) {
     pbp[63] = 2;
     pbp[64] = 3;
     pbp[68] = 4;
-    memcpy(pbp + 76, "CATEGORY", 8);
-    memcpy(pbp + 88, "ME", 2);
-    memcpy(pbp + 100, "PSTITLEIMG000000", 16);
+    memcpy(pbp + 76, "CATEGORY", sizeof "CATEGORY");
+    memcpy(pbp + 88, "ME", sizeof "ME");
+    memcpy(pbp + 100, "PSTITLEIMG000000", sizeof "PSTITLEIMG000000");
     static char response[512];
     int used =
         snprintf(response, sizeof response,

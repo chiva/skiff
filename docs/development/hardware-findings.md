@@ -246,6 +246,44 @@ phase. The retry phase reached 3,213 KiB. No cold browsing frame exceeded
 33 ms in the emulator. These workloads and clocks differ from the hardware
 reference. Remeasure on the console before drawing performance conclusions.
 
+### Combined branch on the PSP-1000
+
+On 28 December 2026 the tester ran Field Test from `d21d1ad` on ARK-5 and
+6.61. The temporary server added 120 synthetic PSP entries with 80 covers
+in Field Endurance. RomM sent a CSO, a PS1 PBP and a zipped NES fixture.
+All three queue entries finished. USB readback matched the two homebrew
+files and the 32,768-byte extracted cartridge byte for byte. This run
+tested installation only. The PS1 fixture was a single-disc PBP.
+
+The log contained 84,951 sampled frames across the session, including idle
+time and two sleeps. At the last artwork report the seven slots had handled
+96 loads, 50 disk hits and 89 evictions. Sampled heap peaked at 2,256 KiB
+and ended at 2,190 KiB. Free system memory ended at 68 KiB with a 48 KiB
+largest block. One 50 ms library frame occurred outside the wake windows.
+The two wake windows included 266 and 254 ms frames.
+
+After the first sleep, two groups of three Wi-Fi joins failed with
+`sceNetApctlConnect` returning `0x80410106`. Skiff displayed error 110
+twice. A later attempt connected. After the second sleep two attempts
+failed before recovery within the retry limit. The log does not establish
+why those joins failed. Artwork continued loading after recovery.
+
+The offline release check used the packaged executable in a separate
+app folder. Only the XMB title and background differed from the package.
+Skiff opened a v0.7.0-style installation record and launched the homebrew
+ISO. The disc showed the OK marker after reading its test pattern. It
+could not save its optional report because the Launch Lab report directory
+had already been removed.
+
+On 29 December 2026 the tester used the same offline release build to
+launch a two-disc PS1 game on the PSP-1000 with ARK-5 and firmware 6.61.
+rom-converto v0.28.0 converted a local M3U playlist and two CHDs into a
+single EBOOT. USB readback matched the original conversion. Skiff launched
+the game through POPS, the HOME menu listed both discs under **Cambiar el
+Disco**, and quitting returned to the XMB. The combined build still needs a hardware
+check of playlist conversion through RomM and continued play after an
+in-game disc change.
+
 ## Test setup
 
 | | |

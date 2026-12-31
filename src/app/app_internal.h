@@ -627,6 +627,8 @@ void app_call_update(skiff_app *app);
 void app_library_open(skiff_app *app);
 void app_library_update(skiff_app *app, unsigned actions);
 void app_library_refresh_markers(skiff_app *app);
+/* The library lists other games from here on: those loaded for it go, and it starts at its top. */
+void app_library_forget_games(skiff_app *app);
 void app_details_update(skiff_app *app, unsigned actions);
 /* Another game's details: its description is wrapped again and shown from its start. */
 void app_details_forget_description(skiff_app *app);

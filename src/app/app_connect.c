@@ -312,6 +312,18 @@ const skiff_installer *app_installer_for(const skiff_app *app, uint64_t platform
 
 void app_platform_done(skiff_app *app) {
     skiff_err err = app->call.err;
+    skiff_log_write(app->log, SKIFF_LOG_INFO, SKIFF_APP_LOG_TAG,
+                    "platforms: %s (%d), " SKIFF_APP_PLATFORM_SLUG
+                    " %llu, " SKIFF_APP_PS1_PLATFORM_SLUG " %llu",
+                    skiff_err_name(err), (int)err,
+                    (unsigned long long)app->call.platforms[APP_PLATFORM_LIBRARY].id,
+                    (unsigned long long)app->call.platforms[APP_PLATFORM_PS1].id);
+    if (err != SKIFF_OK) {
+        /* The platforms known before stay, with the one listed, for the retry. */
+        connect_failed(app, err);
+        return;
+    }
+    const uint64_t listed_before = app->platform.id;
     memcpy(app->platforms, app->call.platforms, sizeof app->platforms);
     /* The platform listed before (a reconnection) if RomM still has it, else the first it has:
      * PSP, or PS1 for a RomM with PS1 games alone. */
@@ -323,15 +335,8 @@ void app_platform_done(skiff_app *app) {
                 : APP_PLATFORM_LIBRARY;
     }
     app_list_platform(app, listed);
-    skiff_log_write(app->log, SKIFF_LOG_INFO, SKIFF_APP_LOG_TAG,
-                    "platforms: %s (%d), " SKIFF_APP_PLATFORM_SLUG
-                    " %llu, " SKIFF_APP_PS1_PLATFORM_SLUG " %llu",
-                    skiff_err_name(err), (int)err,
-                    (unsigned long long)app->platforms[APP_PLATFORM_LIBRARY].id,
-                    (unsigned long long)app->platforms[APP_PLATFORM_PS1].id);
-    if (err != SKIFF_OK) {
-        connect_failed(app, err);
-        return;
+    if (app->platform.id != listed_before) {
+        app_library_forget_games(app);
     }
     /* No platform of ours in RomM: the library is empty, which is not an error. */
     app->connect = CONNECT_DONE;

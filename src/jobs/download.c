@@ -391,6 +391,7 @@ static skiff_err conclude(download *d, skiff_err err) {
     if (d->part != NULL) {
         const int whole = err == SKIFF_OK && d->received == d->size;
         const skiff_err closed = close_part(d, 1);
+        d->result->checkpoint_error = closed;
         if (err != SKIFF_OK || closed != SKIFF_OK) {
             /* A cooperative pause must surface a failed checkpoint. */
             return closed != SKIFF_OK && err == SKIFF_ERR_CANCELLED ? closed

@@ -249,6 +249,7 @@ static int launcher_frames(skiff_app *app) {
         const app_art *slot = app_art_find(app, r.rom_id, r.cover);
         if (slot) {
             landscape(slot->image, (int)i);
+            skiff_psp_ui_publish(slot->image);
         }
         if (skiff_install_manifest_record(app->manifest, &r) != SKIFF_OK) {
             return 0;

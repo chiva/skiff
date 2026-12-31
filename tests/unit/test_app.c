@@ -5629,6 +5629,63 @@ static void test_a_save_download_cut_by_a_suspend_runs_again_after_joining(void)
     TEST_ASSERT_NOT_NULL(strstr(log_text, GAME_UP " lost to a suspend, again after joining"));
 }
 
+/* A save whose archive carries a macOS sidecar, which the restore leaves out: this PSP's saves then
+ * hash to something else than RomM's although nobody changed them. */
+static void test_a_filtered_restore_romm_did_not_hear_of_is_no_conflict(void) {
+    static const char sidecar[] = "\x00\x05\x16\x07\x00\x02\x00\x00"
+                                  "Mac OS X        "
+                                  "attributes";
+    char path[TEMP_DIR_PATH_MAX];
+    TEST_ASSERT_TRUE(
+        temp_dir_path(dir, "server-side/PSP/SAVEDATA/" GAME_DOWN DATA_FOLDER, path, sizeof path));
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_storage_mkdirs(posix, path));
+    TEST_ASSERT_TRUE(temp_dir_path(
+        dir, "server-side/PSP/SAVEDATA/" GAME_DOWN DATA_FOLDER "/._DATA.BIN", path, sizeof path));
+    write_file(path, sidecar, sizeof sidecar);
+    unsigned char unit[UNIT_BYTES_MAX];
+    char server_hash[HASH_TEXT_MAX];
+    const size_t size = server_unit(GAME_DOWN, DOWN_SERVER, unit, sizeof unit, server_hash);
+    char item[SAVE_JSON_MAX];
+    saves_item(item, sizeof item, ROM_DOWN, "Down Game", GAME_DOWN);
+    serve_saves_list(item, 1);
+    char ops[OPS_MAX];
+    sync_op(ops, sizeof ops, "download", ROM_DOWN, SAVE_DOWN, server_hash, APP_SAVES_SLOT);
+    serve_negotiate(ops);
+    serve_content_of(SAVE_DOWN, unit, size);
+    serve_complete();
+    serve_raw("/api/saves/202/downloaded", "HTTP/1.1 500 Internal Server Error\r\n\r\n")->max_uses =
+        1;
+    serve_downloaded(SAVE_DOWN, ROM_DOWN, server_hash);
+    TEST_PRINTF("the launch restores it, but RomM fails to note that this PSP holds it");
+    open_saves_library(SAVE_SCOPES, SAVES_ROMM);
+    run_saves();
+    char data[64];
+    read_save(GAME_DOWN, data, sizeof data);
+    TEST_ASSERT_EQUAL_STRING(DOWN_SERVER, data);
+    char hash[HASH_TEXT_MAX];
+    local_hash(GAME_DOWN, hash);
+    TEST_ASSERT_TRUE_MESSAGE(strcmp(hash, server_hash) != 0, "the sidecar was left out");
+    TEST_ASSERT_EQUAL_size_t(1, requests_to("/api/saves/202/downloaded"));
+
+    TEST_PRINTF("the next launch finds nothing to ask, tells RomM again and remembers the save");
+    skiff_app_destroy(app);
+    app = NULL;
+    create_app();
+    run_until(SKIFF_APP_SCREEN_LIBRARY);
+    run_saves();
+    TEST_ASSERT_EQUAL_size_t(2, requests_to("/api/saves/202/downloaded"));
+    skiff_saves_baseline *baseline = NULL;
+    read_baseline(&baseline);
+    const skiff_saves_baseline_entry *entry = skiff_saves_baseline_find(baseline, GAME_DOWN);
+    TEST_ASSERT_NOT_NULL(entry);
+    TEST_ASSERT_EQUAL_UINT64(SAVE_DOWN, entry->server_save_id);
+    TEST_ASSERT_EQUAL_STRING(server_hash, entry->server_hash);
+    TEST_ASSERT_EQUAL_STRING(hash, entry->local_hash);
+    skiff_saves_baseline_destroy(baseline);
+    open_saves_screen();
+    TEST_ASSERT_TRUE(shows("Synced"));
+}
+
 /* The PSP sleeps whenever a file whose path ends in sleep_suffix is opened. */
 static const char *sleep_suffix;
 static int sleeps;
@@ -8696,12 +8753,27 @@ static void test_offline_settings_persist_and_connect(void) {
 
 static void test_failed_manifest_write_and_timeout_release_launch_hold(void) {
     open_offline_game(1);
+    char manifest[TEMP_DIR_PATH_MAX];
+    app_file(SKIFF_INSTALL_MANIFEST_NAME, manifest, sizeof manifest);
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_storage_remove(posix, manifest));
+    TEST_PRINTF("a finished download could not be recorded, and the stick still refuses it");
     app->install_error = SKIFF_ERR_STORAGE_IO;
+    storage.fail_suffix = SKIFF_STORAGE_DRAFT_SUFFIX;
+    storage.sync_error = SKIFF_ERR_STORAGE_IO;
     frame(SKIFF_UI_ACTION_CONFIRM);
     run_until(SKIFF_APP_SCREEN_MESSAGE);
     TEST_ASSERT_TRUE(shows("storage"));
     TEST_ASSERT_FALSE(app->launch.ready);
-    app->install_error = SKIFF_OK;
+    TEST_PRINTF("the stick is back: Play records it, and goes on to check the game itself");
+    storage.sync_error = SKIFF_OK;
+    frame(SKIFF_UI_ACTION_BACK);
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    run_until(SKIFF_APP_SCREEN_MESSAGE);
+    TEST_ASSERT_TRUE(shows("damaged"));
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, app->install_error);
+    char saved[TEXT_MAX];
+    read_file(manifest, saved, sizeof saved);
+    TEST_ASSERT_NOT_NULL(strstr(saved, "Game 1.iso"));
     frame(SKIFF_UI_ACTION_BACK);
     frame(SKIFF_UI_ACTION_CONFIRM);
     TEST_ASSERT_TRUE(app->launch.pending);
@@ -8755,6 +8827,49 @@ static void test_wifi_off_opens_installed_before_connecting(void) {
     TEST_ASSERT_EQUAL_INT(SKIFF_APP_SCREEN_CONNECTING, view()->screen);
     frame(SKIFF_UI_ACTION_EXTRA);
     TEST_ASSERT_TRUE(app->offline);
+}
+
+static void test_play_offline_wins_over_a_connection_that_ends_on_the_same_frame(void) {
+    record_installed(1, body_crc);
+    write_config("[server]\nurl = " SERVER "\n[auth]\ntoken = " TOKEN "\n[network]\nprofile = 1\n");
+    serve_library(3);
+    local_app(1);
+    for (int i = 0; i < FRAMES_MAX && app->call.kind != CALL_PLATFORM; i++) {
+        frame(0);
+    }
+    TEST_ASSERT_EQUAL_INT(CALL_PLATFORM, app->call.kind);
+    TEST_ASSERT_TRUE(hints(SKIFF_UI_ACTION_EXTRA, "Play offline"));
+    TEST_PRINTF("Square, as RomM's answer that would open the library arrives");
+    frame(SKIFF_UI_ACTION_EXTRA);
+    TEST_ASSERT_EQUAL_INT(SKIFF_APP_SCREEN_LIBRARY, view()->screen);
+    TEST_ASSERT_TRUE(app->offline);
+    TEST_ASSERT_EQUAL_INT(0, env_state.worker_starts);
+}
+
+static void test_a_download_that_ends_under_options_keeps_the_row_chosen(void) {
+    record_installed(1, body_crc);
+    skiff_job job = queued_game(1, 1, SKIFF_JOB_QUEUED);
+    write_queue(&job, 1);
+    open_home(10, 0);
+    open_details(1);
+    frame(SKIFF_UI_ACTION_MENU);
+    TEST_ASSERT_EQUAL_size_t(1, view()->menu_count);
+    TEST_ASSERT_EQUAL_STRING("Downloads", view()->menu[0]);
+    TEST_PRINTF("the job ends on the frame Downloads is confirmed: Downloads opens, not Replace");
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_jobs_cancel(app->jobs, 1));
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    TEST_ASSERT_EQUAL_INT(SKIFF_APP_SCREEN_QUEUE, view()->screen);
+
+    TEST_PRINTF("Replace joins the menu above the row chosen, which stays chosen");
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_jobs_retry(app->jobs, 1));
+    frame(SKIFF_UI_ACTION_BACK);
+    frame(SKIFF_UI_ACTION_MENU);
+    TEST_ASSERT_EQUAL_size_t(1, view()->menu_count);
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_jobs_cancel(app->jobs, 1));
+    frame(0);
+    TEST_ASSERT_EQUAL_size_t(2, view()->menu_count);
+    TEST_ASSERT_EQUAL_STRING("Replace", view()->menu[0]);
+    TEST_ASSERT_EQUAL_size_t(1, view()->menu_selected);
 }
 
 static void test_launch_queue_panel_defaults_to_cancel_and_preserves_job(void) {
@@ -9243,6 +9358,9 @@ int main(void) {
     RUN_TEST(test_same_game_queued_opens_progress_instead_of_launching);
     RUN_TEST(test_wifi_off_opens_installed_before_connecting);
     RUN_TEST(test_launch_queue_panel_defaults_to_cancel_and_preserves_job);
+    RUN_TEST(test_play_offline_wins_over_a_connection_that_ends_on_the_same_frame);
+    RUN_TEST(test_a_download_that_ends_under_options_keeps_the_row_chosen);
+    RUN_TEST(test_a_filtered_restore_romm_did_not_hear_of_is_no_conflict);
     RUN_TEST(test_details_loading_does_not_accept_new_actions_on_completion);
     RUN_TEST(test_online_details_require_a_fresh_confirm_after_play_appears);
     RUN_TEST(test_online_update_keeps_play_and_replacement_confirmation);

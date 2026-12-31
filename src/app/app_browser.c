@@ -218,6 +218,7 @@ static void panel(skiff_app *app, app_panel kind) {
     app_browser *b = &app->browser;
     b->panel = kind;
     b->choice = 0;
+    b->game_menu_count = 0;
     b->opened = app_now(app);
     app->dirty = 1;
     if (kind != PANEL_NONE) {
@@ -438,6 +439,21 @@ static int shortcut(skiff_app *app, int play) {
     return 1;
 }
 
+/* Does what the row of a game's Options said, or shows the options left when that has gone. */
+static void game_action(skiff_app *app, app_game_choice choice) {
+    if (choice == GAME_CONNECT) {
+        connect_online(app);
+    } else if (choice == GAME_DOWNLOADS) {
+        downloads(app);
+    } else if (choice == GAME_REPLACE && replacement(app)) {
+        app_download(app);
+    } else if (choice == GAME_SYNC_SAVE && app->has_rom && app_saves_details_offered(app)) {
+        app_saves_details_sync(app);
+    } else {
+        panel(app, PANEL_GAME);
+    }
+}
+
 static void panel_input(skiff_app *app, unsigned a) {
     app_browser *b = &app->browser;
     size_t count = app->view.menu_count;
@@ -459,6 +475,7 @@ static void panel_input(skiff_app *app, unsigned a) {
     }
     app_panel kind = b->panel;
     size_t i = b->choice;
+    const app_game_choice game = i < b->game_menu_count ? b->game_menu[i] : GAME_DOWNLOADS;
     panel(app, PANEL_NONE);
     if (kind == PANEL_QUICK) {
         quick_action(app, i);
@@ -474,16 +491,7 @@ static void panel_input(skiff_app *app, unsigned a) {
     } else if (kind == PANEL_PAUSE && i == 1) {
         app_launch_begin(app, 1);
     } else if (kind == PANEL_GAME) {
-        if (app->offline) {
-            connect_online(app);
-        } else if (i == 0 && replacement(app)) {
-            app_download(app);
-        } else if (i == (size_t)(replacement(app) != NULL) && app->has_rom &&
-                   app_saves_details_offered(app)) {
-            app_saves_details_sync(app);
-        } else {
-            downloads(app);
-        }
+        game_action(app, game);
     } else if (kind == PANEL_BROWSER) {
         if (i < 2) {
             app_browser_option(app, i);
@@ -781,6 +789,36 @@ static void preference(const skiff_app *app, size_t i, char *out, size_t size) {
                  app_words(app, "Clear artwork cache", "Borrar caché de carátulas"));
     }
 }
+static void game_option(skiff_app *app, app_game_choice choice, const char *label) {
+    app->browser.game_menu[app->browser.game_menu_count++] = choice;
+    option(app, label);
+}
+
+/* A game's Options; the cursor stays on what it was on when a row joins or leaves. */
+static void game_menu_view(skiff_app *app) {
+    app_browser *b = &app->browser;
+    const int had = b->choice < b->game_menu_count;
+    const app_game_choice chosen = had ? b->game_menu[b->choice] : GAME_DOWNLOADS;
+    b->game_menu_count = 0;
+    if (app->offline) {
+        game_option(app, GAME_CONNECT, app_words(app, "Connect to RomM", "Conectar a RomM"));
+    } else {
+        const char *replace = replacement(app);
+        if (replace) {
+            game_option(app, GAME_REPLACE, replace);
+        }
+        if (app->has_rom && app_saves_details_offered(app)) {
+            game_option(app, GAME_SYNC_SAVE, app_text(app, SKIFF_TEXT_SYNC_SAVE));
+        }
+        game_option(app, GAME_DOWNLOADS, app_text(app, SKIFF_TEXT_DOWNLOADS));
+    }
+    for (size_t i = 0; had && i < b->game_menu_count; i++) {
+        if (b->game_menu[i] == chosen) {
+            app->view.menu_selected = b->choice = i;
+        }
+    }
+}
+
 static void menu_view(skiff_app *app) {
     skiff_app_view *v = &app->view;
     app_browser *b = &app->browser;
@@ -836,17 +874,7 @@ static void menu_view(skiff_app *app) {
         option(app, app_words(app, "Pause downloads & play", "Pausar descargas y jugar"));
         break;
     case PANEL_GAME:
-        if (app->offline) {
-            option(app, app_words(app, "Connect to RomM", "Conectar a RomM"));
-            break;
-        }
-        if (replacement(app)) {
-            option(app, replacement(app));
-        }
-        if (app->has_rom && app_saves_details_offered(app)) {
-            option(app, app_text(app, SKIFF_TEXT_SYNC_SAVE));
-        }
-        option(app, app_text(app, SKIFF_TEXT_DOWNLOADS));
+        game_menu_view(app);
         break;
     case PANEL_CLEAR:
         option(app, app_text(app, SKIFF_TEXT_CANCEL));

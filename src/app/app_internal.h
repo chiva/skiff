@@ -310,6 +310,14 @@ typedef enum app_panel {
     PANEL_PAUSE,
     PANEL_CLEAR
 } app_panel;
+/* What a row of a game's Options does. */
+typedef enum app_game_choice {
+    GAME_CONNECT,
+    GAME_REPLACE,
+    GAME_SYNC_SAVE,
+    GAME_DOWNLOADS,
+    GAME_CHOICE_COUNT
+} app_game_choice;
 #define APP_ART_SLOTS 7
 typedef struct app_art {
     skiff_cover *image;
@@ -333,6 +341,10 @@ typedef struct app_browser {
     int return_details, direct_saves, collection_from_home;
     app_shelf shelf;
     app_panel panel;
+    /* The rows a game's Options showed last: a download that ends meanwhile changes them, never
+     * what the row under the cursor does. */
+    app_game_choice game_menu[GAME_CHOICE_COUNT];
+    size_t game_menu_count;
     size_t choice;
     size_t position[SHELF_COUNT], system_pos[APP_PLATFORM_COUNT];
     size_t resume;
@@ -754,6 +766,8 @@ int app_offline_available(const skiff_app *app);
 void app_launch_begin(skiff_app *app, int pause);
 void app_launch_update(skiff_app *app, unsigned actions);
 skiff_err app_launch_run(skiff_app *app);
+/* Saves installed.json as the manifest is now: from the worker, or a call while it is held. */
+skiff_err app_save_installed(skiff_app *app);
 void app_launch_done(skiff_app *app);
 int app_playable(skiff_app *app, const skiff_romm_rom_summary *rom, const char *path);
 int app_local_system(const char *path);

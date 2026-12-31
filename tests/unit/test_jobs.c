@@ -77,7 +77,10 @@ typedef struct fake_env {
     int stop_at;
     int pause_at;
     int refuse_pause_at;
-    int checkpoint_error;
+    /* From the pause on, the part file cannot be synced: the error it gets, and whether the PSP
+     * slept then too. */
+    skiff_err checkpoint_error;
+    int suspend_at_pause;
     /* At this check the test reads the events, as the UI would during the transfer. */
     int peek_at;
     uint32_t cancel_id;
@@ -239,9 +242,8 @@ static uint32_t env_suspends(void *ctx) {
     if (e->checks == e->pause_at) {
         TEST_ASSERT_FALSE(skiff_jobs_hold(jobs, 0));
         TEST_ASSERT_TRUE(skiff_jobs_hold(jobs, 1));
-        if (e->checkpoint_error) {
-            storage.sync_error = SKIFF_ERR_STORAGE_IO;
-        }
+        storage.sync_error = e->checkpoint_error;
+        e->suspends += (uint32_t)e->suspend_at_pause;
     }
     if (e->checks == e->refuse_pause_at) {
         TEST_ASSERT_FALSE(skiff_jobs_hold(jobs, 1));
@@ -2043,15 +2045,44 @@ static void test_launch_pause_preserves_progress_and_is_reversible(void) {
     assert_complete();
 }
 
-static void test_a_failed_checkpoint_blocks_the_handoff(void) {
+/* A launch pauses the download, whose checkpoint fails with error: the job ends as state, and the
+ * launch must hear of it even though the stick, back by then, saves the queue. */
+static uint32_t pause_with_a_failed_checkpoint(skiff_err error, skiff_job_state state) {
     const uint32_t id = add_job();
     env_state.pause_at = 1200;
-    env_state.checkpoint_error = 1;
+    env_state.checkpoint_error = error;
     run();
+    report(id);
     TEST_ASSERT_TRUE(exists(part));
-    TEST_ASSERT_EQUAL_INT(SKIFF_JOB_FAILED, job_with(id).state);
-    TEST_ASSERT_EQUAL_INT(SKIFF_ERR_STORAGE_IO, skiff_jobs_barrier(jobs));
+    TEST_ASSERT_EQUAL_INT(state, job_with(id).state);
+    storage.sync_error = SKIFF_OK;
+    TEST_ASSERT_EQUAL_INT(error, skiff_jobs_barrier(jobs));
     skiff_jobs_release(jobs);
+    return id;
+}
+
+static void test_a_failed_checkpoint_blocks_the_handoff(void) {
+    TEST_PRINTF("the Memory Stick refuses the write: the job fails, and so does the launch");
+    pause_with_a_failed_checkpoint(SKIFF_ERR_STORAGE_IO, SKIFF_JOB_FAILED);
+}
+
+static void test_a_checkpoint_lost_with_the_stick_blocks_the_handoff(void) {
+    TEST_PRINTF("the stick is out: the job is queued for later, the launch still stops");
+    const uint32_t id =
+        pause_with_a_failed_checkpoint(SKIFF_ERR_STORAGE_NO_MEDIA, SKIFF_JOB_QUEUED);
+    TEST_PRINTF("the next launch finds nothing wrong, and the download finishes after it");
+    TEST_ASSERT_TRUE(skiff_jobs_hold(jobs, 1));
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_jobs_barrier(jobs));
+    skiff_jobs_release(jobs);
+    run();
+    TEST_ASSERT_EQUAL_INT(SKIFF_JOB_DONE, job_with(id).state);
+    assert_complete();
+}
+
+static void test_a_checkpoint_cut_by_a_suspend_blocks_the_handoff(void) {
+    TEST_PRINTF("the PSP slept under the checkpoint");
+    env_state.suspend_at_pause = 1;
+    pause_with_a_failed_checkpoint(SKIFF_ERR_STORAGE_IO, SKIFF_JOB_QUEUED);
 }
 
 static void test_a_stop_asked_for_between_jobs_starts_no_job(void) {
@@ -2748,6 +2779,8 @@ int main(void) {
     RUN_TEST(test_a_quit_leaves_the_job_queued_and_it_resumes);
     RUN_TEST(test_launch_pause_preserves_progress_and_is_reversible);
     RUN_TEST(test_a_failed_checkpoint_blocks_the_handoff);
+    RUN_TEST(test_a_checkpoint_lost_with_the_stick_blocks_the_handoff);
+    RUN_TEST(test_a_checkpoint_cut_by_a_suspend_blocks_the_handoff);
     RUN_TEST(test_a_stop_asked_for_between_jobs_starts_no_job);
     RUN_TEST(test_a_transport_that_cannot_open_fails_the_job);
     RUN_TEST(test_a_folder_that_cannot_be_made_fails_the_job);

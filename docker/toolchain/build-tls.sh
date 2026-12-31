@@ -5,16 +5,18 @@
 # tests (no extra arguments). One script means one copy of the versions, checksums, profile and curl
 # options, so the host tests exercise the same TLS code the EBOOTs link.
 #
-# When bumping a version, verify the new archive first: mbedtls publishes SHA256 sums in its release
-# notes; curl archives are signed by Daniel Stenberg (27EDEAF22F3ABCEB50DB9A125CC908FDB71E12C2), see
-# docs/development/toolchain.md.
+# After a version bump, scripts/bump-tls.sh verifies the new archive and pins its SHA256 here (see
+# docs/development/toolchain.md).
 # Usage: build-tls.sh <prefix> [extra cmake arguments...]
 set -eu
 
 MBEDTLS_VERSION=4.1.2
 MBEDTLS_SHA256=392215e5e4846df04e2f4c4516079303bd73edde837d8f3e68fb4d4d7ddf0126
-CURL_VERSION=8.23.0
-CURL_SHA256=95b22eb32bf6d1fa6e3e9463bdb61cece3efc56d86576a9b3cbd428246a6d854
+CURL_VERSION=8.24.0
+CURL_SHA256=ceb3210eb2fb7b7fe7f461fb128da4eb7e71214717d7418ecfd01149041e7822
+# Daniel Stenberg's key, which signs curl's release archives. Read by scripts/bump-tls.sh only.
+# shellcheck disable=SC2034
+CURL_SIGNER_FINGERPRINT=27EDEAF22F3ABCEB50DB9A125CC908FDB71E12C2
 
 readonly PREFIX="${1:?usage: build-tls.sh <prefix> [extra cmake arguments...]}"
 shift

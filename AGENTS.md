@@ -35,11 +35,12 @@ All builds and checks run in containers. Docker is the only prerequisite.
 | Release zip | `scripts/dev.sh package` → `dist/` |
 | Icon PNGs from `assets/brand/` SVGs | `scripts/dev.sh icons` → `assets/{psp,github}/` (commit them) |
 | Hardware tier without PSPLINK | `scripts/memstick.sh install\|results\|uninstall <mount>` (host only, no Docker) |
+| Verify and pin a TLS library bump (on Renovate's branch) | `scripts/bump-tls.sh [curl] [mbedtls]` (host only; commits, never pushes) |
 
 `scripts/dev.sh` accepts several commands: `scripts/dev.sh test asan lint psp selftest tls-probe kirk-probe`.
 CI runs these same commands, so the compiler matrix lives only in `HOST_COMPILERS` in `dev.sh`.
 PSP builds use the `skiff-toolchain` image (`docker/toolchain.Dockerfile`): pspdev, pinned as
-`tag@digest`, plus Mbed TLS 4.1 and curl 8.23 pinned by SHA256, and Nayuki's QR Code generator
+`tag@digest`, plus Mbed TLS 4.1 LTS and curl pinned by SHA256, and Nayuki's QR Code generator
 (pairing address, `docker/qrcodegen/build-qrcodegen.sh`), also built into the host image. Covers
 use pspdev's libpng 1.6.53; the host image builds the same release, pinned by SHA256. The host
 image builds the same TLS stack from the same script (`docker/toolchain/build-tls.sh`), so versions
@@ -79,7 +80,11 @@ existing ones.
   on hardware with that in mind. `src/saves/md5.c` is built `-O2` there too (`cmake/SkiffPsp.cmake`).
 - `create_pbp_file` defaults to `MEMSIZE=2` (limited memory); `cmake/SkiffPsp.cmake` passes
   `MEMSIZE 1` so 64 MB models get their full RAM.
-- PPSSPPHeadless prints a program's stdout only in its full log (`-l`, `I stdout: ` prefix).
+- PPSSPPHeadless (2.0) writes a program's stdout to its own stdout and its log (`-l`) to stderr;
+  1.x printed the program's output only inside the log, prefixed `I stdout: `. It backs the emulated
+  PSP's memory with a file in `/dev/shm`, more than Docker's default 64 MB: run its image with
+  `--shm-size` (`PPSSPP_SHM_SIZE` in `scripts/dev.sh`, the emulator job's env in CI), or it dies at
+  random with a Bus error (`run_eboot.sh` refuses to start instead).
 - Check EBOOTs report through `src/platform/psp/report.h` (stdout, screen, and `result.txt` next to
   the EBOOT, found from `argv[0]`); a new check EBOOT should use it too.
 - Every package linked into the app's EBOOT goes in `scripts/psp-packages.txt` so its licence ships
@@ -115,8 +120,10 @@ existing ones.
   date-related: read `sceRtcGetCurrentTick` (UTC) instead.
 - ARK custom firmware functions are imported through hand-written stubs in
   `src/platform/psp/ark_sysctrl.S` (pspsdk ships none). A NID is the first four bytes of SHA-1 of the
-  function name, read little-endian; an import from a library that is not loaded returns
-  `0x8002013A`, so check `sctrlHENGetVersion()` before trusting other ARK calls.
+  function name, read little-endian; an unlinked import returns `0x8002013A`, whether its library
+  is missing or only that function is. `sctrlHENGetVersion()` shows that some SystemCtrlForUser is
+  loaded (PPSSPP 2.0 emulates ARK-4's), not that ARK-only functions such as `sctrlKernelRand()` are:
+  `kirk_entropy.c` checks that one is linked before trusting it.
 - `scripts/dev.sh` works from git worktrees (it mounts the main repository's `.git` read-only in the
   containers). Parallel sessions should each work in their own worktree, never switch branches in
   a shared checkout.

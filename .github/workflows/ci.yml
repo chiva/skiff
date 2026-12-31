@@ -90,6 +90,10 @@ jobs:
     name: Emulator self-test (PPSSPPHeadless)
     needs: psp-build
     runs-on: ubuntu-26.04
+    env:
+      # PPSSPP backs the emulated PSP's memory with a file in /dev/shm, more than Docker's default
+      # 64 MB (PPSSPP_SHM_SIZE in scripts/dev.sh).
+      PPSSPP_SHM_SIZE: 256m
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -118,50 +122,50 @@ jobs:
           cache-to: type=gha,mode=max,scope=ppsspp
       - name: Run the self-test EBOOT
         run: >-
-          docker run --rm -v "$PWD":/src -w /src skiff-ppsspp:ci
+          docker run --rm --shm-size="$PPSSPP_SHM_SIZE" -v "$PWD":/src -w /src skiff-ppsspp:ci
           tests/emulator/run_eboot.sh build/psp/pbp/skiff_selftest/EBOOT.PBP SELFTEST
       - name: Run the TLS toolchain probe EBOOT
         run: >-
-          docker run --rm -v "$PWD":/src -w /src skiff-ppsspp:ci
+          docker run --rm --shm-size="$PPSSPP_SHM_SIZE" -v "$PWD":/src -w /src skiff-ppsspp:ci
           tests/emulator/run_eboot.sh build/psp/pbp/skiff_tls_probe/EBOOT.PBP "TLS PROBE"
       # PPSSPP has no ARK, so the KIRK probe checks that Skiff's real entropy hook refuses there.
       - name: Run the KIRK probe EBOOT (no ARK, TLS must refuse)
         run: >-
-          docker run --rm -v "$PWD":/src -w /src skiff-ppsspp:ci
+          docker run --rm --shm-size="$PPSSPP_SHM_SIZE" -v "$PWD":/src -w /src skiff-ppsspp:ci
           tests/emulator/run_eboot.sh build/psp/pbp/skiff_kirk_probe/EBOOT.PBP "KIRK PROBE NO ARK"
       # Same without ARK: the network modules must load and unload, and TLS must refuse to start.
       - name: Run the network probe EBOOT (no ARK, modules load, TLS must refuse)
         run: >-
-          docker run --rm -v "$PWD":/src -w /src skiff-ppsspp:ci
+          docker run --rm --shm-size="$PPSSPP_SHM_SIZE" -v "$PWD":/src -w /src skiff-ppsspp:ci
           tests/emulator/run_eboot.sh build/psp/pbp/skiff_net_probe/EBOOT.PBP "NET PROBE NO ARK"
       # Without ARK the benchmark checks that TLS refuses, then runs its CRC-32 and Memory Stick code.
       - name: Run the benchmark EBOOT (no ARK, CRC-32 and Memory Stick code only)
         run: >-
-          docker run --rm -v "$PWD":/src -w /src skiff-ppsspp:ci
+          docker run --rm --shm-size="$PPSSPP_SHM_SIZE" -v "$PWD":/src -w /src skiff-ppsspp:ci
           tests/emulator/run_eboot.sh build/psp/pbp/skiff_bench/EBOOT.PBP "BENCH NO ARK"
       # Without ARK the resume probe checks the PSP storage downloads write through, then that TLS
       # refuses; the interruptions need a real PSP.
       - name: Run the resume probe EBOOT (no ARK, storage code only)
         run: >-
-          docker run --rm -v "$PWD":/src -w /src skiff-ppsspp:ci
+          docker run --rm --shm-size="$PPSSPP_SHM_SIZE" -v "$PWD":/src -w /src skiff-ppsspp:ci
           tests/emulator/run_eboot.sh build/psp/pbp/skiff_resume_probe/EBOOT.PBP "RESUME PROBE NO ARK"
       # Without ARK the jobs probe runs a job that fails on the worker thread before any network
       # I/O, and checks the queue file and the log; the downloads and interruptions need a real PSP.
       - name: Run the jobs probe EBOOT (no ARK, worker thread and queue only)
         run: >-
-          docker run --rm -v "$PWD":/src -w /src skiff-ppsspp:ci
+          docker run --rm --shm-size="$PPSSPP_SHM_SIZE" -v "$PWD":/src -w /src skiff-ppsspp:ci
           tests/emulator/run_eboot.sh build/psp/pbp/skiff_jobs_probe/EBOOT.PBP "JOBS PROBE NO ARK"
       # Nobody presses a button in PPSSPPHeadless, so the UI prototype checks its fonts and frames, then
       # exits on its own; the keyboard and network picker need a real PSP.
       - name: Run the UI prototype EBOOT (headless, fonts and frames)
         run: >-
-          docker run --rm -v "$PWD":/src -w /src skiff-ppsspp:ci
+          docker run --rm --shm-size="$PPSSPP_SHM_SIZE" -v "$PWD":/src -w /src skiff-ppsspp:ci
           tests/emulator/run_eboot.sh build/psp/pbp/skiff_ui_proto/EBOOT.PBP "UI PROTO HEADLESS" 90
       # The app itself, built with SKIFF_APP_SMOKE: no ARK and no config.ini, so it must reach the
       # screen asking for the server address, draw it, and tear down. Same 90 s as scripts/dev.sh.
       - name: Run the app smoke test EBOOT (headless, boots to the first screen)
         run: >-
-          docker run --rm -v "$PWD":/src -w /src skiff-ppsspp:ci
+          docker run --rm --shm-size="$PPSSPP_SHM_SIZE" -v "$PWD":/src -w /src skiff-ppsspp:ci
           tests/emulator/run_eboot.sh build/psp/pbp/skiff_app_smoke/EBOOT.PBP "APP SMOKE" 90
 
   # The disposable RomM behind a TLS proxy (tests/integration/) that the network probe and the

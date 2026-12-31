@@ -23,12 +23,14 @@
 #define BEARER_PREFIX "Bearer "
 #define HEADER_AUTHORIZATION "Authorization"
 #define CONTENT_TYPE_JSON "application/json"
-/* What a ROM list asks for besides the page: a stable order, and none of the per-library extras
- * RomM adds by default (a character index, filter values, the id of every ROM), which grow with the
- * whole library rather than the page. */
+/* What a ROM list asks for besides the page: a stable order, and none of the extras RomM adds by
+ * default: per-library ones (a character index, filter values, the id of every ROM), which grow
+ * with the whole library rather than the page, and each ROM's raw provider metadata (RomM 5.5+;
+ * older servers ignore it). RetroAchievements' alone makes a page of 25 PS1 or NES games over
+ * SKIFF_ROMM_BODY_MAX; Skiff reads only summary and metadatum, which RomM always sends. */
 #define ROM_LIST_QUERY                                                                             \
     "&order_by=name&order_dir=asc&with_char_index=false&with_filter_values=false"                  \
-    "&with_rom_id_index=false"
+    "&with_rom_id_index=false&with_provider_metadata=false"
 /* What a ROM list adds for each filter, and for with_files. */
 #define ROM_LIST_FAVOURITES "&favorite=true"
 #define ROM_LIST_COLLECTION "&collection_id="
@@ -1109,11 +1111,16 @@ skiff_err skiff_romm_list_roms(skiff_romm_client *client, const skiff_romm_list_
         return SKIFF_ERR_INVALID_ARG;
     }
     const uint64_t platform_id = query->platform_id;
-    char path[SKIFF_ROMM_URL_MAX];
-    snprintf(path, sizeof path,
-             PATH_ROMS "?platform_ids=%llu&limit=%zu&offset=%llu" ROM_LIST_QUERY "%s%s",
-             (unsigned long long)platform_id, limit, (unsigned long long)offset, filter,
-             query->with_files ? ROM_LIST_WITH_FILES : "");
+    char path[SKIFF_ROMM_REQUEST_PATH_MAX];
+    const int written =
+        snprintf(path, sizeof path,
+                 PATH_ROMS "?platform_ids=%llu&limit=%zu&offset=%llu" ROM_LIST_QUERY "%s%s",
+                 (unsigned long long)platform_id, limit, (unsigned long long)offset, filter,
+                 query->with_files ? ROM_LIST_WITH_FILES : "");
+    /* A path cut short would ask for another list. */
+    if (written < 0 || (size_t)written >= sizeof path) {
+        return SKIFF_ERR_INVALID_ARG;
+    }
     cJSON *root = NULL;
     skiff_err err = get_json(client, path, 1, &root);
     /* The page must be the one asked for: never show another page's ROMs under this offset. */

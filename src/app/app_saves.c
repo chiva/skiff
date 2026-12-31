@@ -340,7 +340,8 @@ static void start_check(skiff_app *app) {
     call->lookup_cursor = saves->lookup_cursor;
     /* Saves are PSP games' alone, whichever platform the library lists: a PS1 game's memory
      * cards are not synced, so neither its platform nor its installed copies are looked at. */
-    call->platform_id = app->platforms[APP_PLATFORM_LIBRARY].id;
+    const int psp = app_platform_index(SKIFF_APP_PLATFORM_SLUG);
+    call->platform_id = psp < 0 ? 0 : app->platforms[psp].id;
     call->has_platform = call->platform_id != 0;
     app_lock_manifest(app);
     call->installed_count = 0;

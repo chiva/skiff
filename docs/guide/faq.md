@@ -77,8 +77,9 @@ On the PSP, as the game's memory cards in `PSP/SAVEDATA/<disc ID>`. Skiff syncs 
 
 ## Can it install NES, SNES or Game Boy games?
 
-Not in the first release. The design leaves room for it: each system needs a PSP emulator and the
-folder it reads games from. You can
+Yes, from the release after the one that adds PS1 games: NES, SNES, Game Boy, Game Boy Color and
+Game Boy Advance games go into `ROMS/<system>` on the Memory Stick, for the emulator of your choice.
+See [NES, SNES and Game Boy games](08-retro-games.md). For another system, you can
 [request a platform](https://github.com/chiva/skiff/issues/new?template=new_platform.yml).
 
 ## Why "Skiff"?

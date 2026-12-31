@@ -32,7 +32,7 @@
 
 #define FAKE_TRANSPORT_MAX_ROUTES 32
 #define FAKE_TRANSPORT_MAX_LOG 96
-#define FAKE_TRANSPORT_URL_MAX 256
+#define FAKE_TRANSPORT_URL_MAX 512
 /* Largest recorded response file a fixture route loads (the recorded fixtures are under 10 KB). */
 #define FAKE_TRANSPORT_FIXTURE_MAX ((size_t)64 * 1024)
 #define FAKE_TRANSPORT_HEADERS_MAX 512

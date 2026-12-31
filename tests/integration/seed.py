@@ -123,9 +123,10 @@ ISO_ROOT_SECTOR = 20
 ISO_FILE_SECTOR = 21
 ISO_ROOT_RECORD_AT = 156
 ISO_DIRECTORY_FLAG = 2
-# The game of another platform (SKIFF_FOREIGN_ROM): synthetic bytes under a name of that platform.
-FOREIGN_SLUG = "gba"
-FOREIGN_NAME = "Skiff Foreign Game.gba"
+# The game of another platform (SKIFF_FOREIGN_ROM): synthetic bytes under a name of that platform,
+# one the PSP can never play (PS2), so no installer Skiff adds takes it.
+FOREIGN_SLUG = "ps2"
+FOREIGN_NAME = "Skiff Foreign Game.iso"
 FOREIGN_BYTES = 2048
 FOREIGN_SEED = b"skiff-integration-foreign"
 # The discs RomM converts on download (SKIFF_CONVERT_DISCS): file, game ID. The slow one's name is the

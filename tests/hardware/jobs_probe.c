@@ -506,6 +506,8 @@ static const char *recovery_name(skiff_jobs_recovery step) {
         return "retrying";
     case SKIFF_JOBS_CONVERTING:
         return "waiting for RomM to convert";
+    case SKIFF_JOBS_UNPACKING:
+        return "unpacking the game";
     }
     return "?";
 }
@@ -532,7 +534,8 @@ static void on_recovery(probe *p, watch *w, const skiff_jobs_event *event) {
         w->retries++;
         break;
     case SKIFF_JOBS_CONVERTING:
-        /* The probe downloads stored files only: RomM never converts them. */
+    case SKIFF_JOBS_UNPACKING:
+        /* The probe downloads stored files only: RomM never converts them, nor are they zips. */
         break;
     }
     char text[TEXT_LINE_MAX];

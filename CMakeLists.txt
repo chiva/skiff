@@ -85,6 +85,7 @@ add_library(
   src/install/install.c
   src/install/manifest.c
   src/jobs/disc_image.c
+  src/jobs/unpack.c
   src/jobs/download.c
   src/jobs/download_state.c
   src/jobs/queue.c

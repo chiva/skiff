@@ -163,7 +163,8 @@ typedef struct skiff_download_result {
  *     .part file and the progress are deleted, so the next attempt starts over;
  *   - SKIFF_ERR_STORAGE_IO also when the finished .part file is not exactly the expected size; it
  * is deleted with the progress, so the next attempt starts over;
- *   - the check hook's refusal, with the .part file and the progress deleted;
+ *   - the check hook's refusal, with the .part file and the progress deleted, or its
+ *     SKIFF_ERR_CANCELLED, with both kept: the next attempt checks the file again;
  *   - SKIFF_ERR_STORAGE_NAME_TAKEN: the whole file arrived and checked out, but a file is already
  *     at the target and replace_target is 0, or it is not replace_size bytes; the progress is
  *     kept;

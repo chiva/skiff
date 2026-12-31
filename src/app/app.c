@@ -281,7 +281,9 @@ static void on_downloaded(void *ctx, const skiff_job *job, const skiff_jobs_inst
         record.size = file->size;
         record.has_crc32 = 1;
         record.crc32 = file->crc32;
-        if (job->format != SKIFF_ROMM_FORMAT_STORED) {
+        /* RomM's file is not what is on the Memory Stick: converted, or unpacked from its
+         * archive. */
+        if (job->format != SKIFF_ROMM_FORMAT_STORED || job->unpack_extensions[0] != '\0') {
             record.has_source = 1;
             record.source_size = job->size;
             record.has_source_crc32 = job->has_crc32;
@@ -490,7 +492,7 @@ skiff_err app_reset_server(skiff_app *app) {
     app_drop_client(app);
     app->has_server = 0;
     memset(app->platforms, 0, sizeof app->platforms);
-    app_list_platform(app, APP_PLATFORM_LIBRARY);
+    app_list_platform(app, APP_PLATFORM_FIRST);
     app->total_known = 0;
     app->has_rom = 0;
     /* A cover of the old server's: a ROM of the new one may have the same id. */
@@ -512,10 +514,10 @@ skiff_err app_reset_server(skiff_app *app) {
 static int env_valid(const skiff_app_env *env) {
     return env->now_ms != NULL && env->measure != NULL && env->switch_on != NULL &&
            env->net_start != NULL && env->net_poll != NULL && env->net_online != NULL &&
-           env->net_profile != NULL && env->net_profile_name != NULL && env->tls_start != NULL &&
-           env->open_transport != NULL && env->random != NULL && env->start_worker != NULL &&
-           env->stop_worker != NULL && env->call_start != NULL && env->call_done != NULL &&
-           env->call_cancel != NULL && env->suspends != NULL;
+           env->net_failed != NULL && env->net_profile != NULL && env->net_profile_name != NULL &&
+           env->tls_start != NULL && env->open_transport != NULL && env->random != NULL &&
+           env->start_worker != NULL && env->stop_worker != NULL && env->call_start != NULL &&
+           env->call_done != NULL && env->call_cancel != NULL && env->suspends != NULL;
 }
 
 static int locks_valid(const skiff_app_config *config) {

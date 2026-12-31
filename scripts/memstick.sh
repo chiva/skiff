@@ -39,8 +39,9 @@ readonly APP_MANIFEST="installed.json"
 readonly APP_FILES=("$APP_MANIFEST" "$APP_QUEUE")
 # The app's cover cache (src/cover/cache.c): decoded covers, one file per slot.
 readonly APP_COVERS="covers"
-# A download in progress keeps these next to its target (include/skiff/download.h).
-readonly DOWNLOAD_SUFFIXES=(.part .resume)
+# A download in progress keeps these next to its target (include/skiff/download.h), and a zipped
+# cartridge the game it is unpacking (include/skiff/unpack.h).
+readonly DOWNLOAD_SUFFIXES=(.part .resume .unpack)
 # A save cut short leaves the file's next version beside it, which the app's next load finishes
 # (include/skiff/storage.h: SKIFF_STORAGE_PENDING_SUFFIX, SKIFF_STORAGE_DRAFT_SUFFIX).
 readonly SAVE_SUFFIXES=("" .new .tmp)

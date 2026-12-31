@@ -19,7 +19,7 @@ enum {
     CAPTURE_MAX_LINES = 32,
     /* storage-list, saves-unit, saves-restore and disc-image: what fails without a usable
      * storage. */
-    STORAGE_CHECKS = 4,
+    STORAGE_CHECKS = 5,
 };
 
 typedef struct capture {
@@ -80,6 +80,18 @@ static void assert_scratch_folder_gone(void) {
                                   "the scratch folder is removed after the check");
 }
 
+/* The unpack check removes its zip and the cartridge it unpacked. */
+static void assert_cartridge_files_gone(void) {
+    static const char *const FILES[] = {SKIFF_SELFTEST_ZIP_FILE, SKIFF_SELFTEST_UNPACKED_FILE};
+    for (size_t i = 0; i < sizeof FILES / sizeof FILES[0]; i++) {
+        char file[SKIFF_STORAGE_PATH_MAX];
+        skiff_storage_info info;
+        TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_storage_resolve(&roots, FILES[i], file, sizeof file));
+        TEST_ASSERT_EQUAL_INT_MESSAGE(SKIFF_ERR_STORAGE_NOT_FOUND,
+                                      skiff_storage_stat(storage, file, &info), FILES[i]);
+    }
+}
+
 static void assert_disc_file_gone(void) {
     char file[SKIFF_STORAGE_PATH_MAX];
     skiff_storage_info info;
@@ -125,8 +137,10 @@ static void test_all_checks_pass_on_host(void) {
     TEST_ASSERT_EQUAL_STRING("PASS saves-unit", line_of("saves-unit"));
     TEST_ASSERT_EQUAL_STRING("PASS saves-restore", line_of("saves-restore"));
     TEST_ASSERT_EQUAL_STRING("PASS disc-image", line_of("disc-image"));
+    TEST_ASSERT_EQUAL_STRING("PASS unpack", line_of("unpack"));
     assert_scratch_folder_gone();
     assert_disc_file_gone();
+    assert_cartridge_files_gone();
     assert_saves_folder_gone();
     assert_restore_folder_gone();
     assert_real_saves_untouched();
@@ -141,6 +155,7 @@ static void test_storage_checks_fail_without_a_storage(void) {
     TEST_ASSERT_EQUAL_STRING("FAIL saves-unit: no storage to check", line_of("saves-unit"));
     TEST_ASSERT_EQUAL_STRING("FAIL saves-restore: no storage to check", line_of("saves-restore"));
     TEST_ASSERT_EQUAL_STRING("FAIL disc-image: no storage to check", line_of("disc-image"));
+    TEST_ASSERT_EQUAL_STRING("FAIL unpack: no storage to check", line_of("unpack"));
     memset(&captured, 0, sizeof captured);
     TEST_ASSERT_EQUAL_INT(STORAGE_CHECKS,
                           skiff_selftest_run(&none, capture_line, &captured).failed);
@@ -260,6 +275,9 @@ static void test_storage_list_fails_when_the_scratch_folder_does_not_fit(void) {
     TEST_PRINTF("%s", line_of("disc-image"));
     TEST_ASSERT_EQUAL_INT(0, strncmp(line_of("disc-image"),
                                      "FAIL disc-image: could not write the scratch CSO (", 49));
+    TEST_PRINTF("%s", line_of("unpack"));
+    TEST_ASSERT_EQUAL_INT(
+        0, strncmp(line_of("unpack"), "FAIL unpack: could not write the scratch zip (", 46));
 }
 
 /* The disc-image check names a Memory Stick that cannot write or read its scratch CSO. */

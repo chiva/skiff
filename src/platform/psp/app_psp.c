@@ -183,14 +183,21 @@ static skiff_err begin_join(skiff_psp_app *platform, int *joined) {
         return err;
     }
     const int suspend_count = skiff_psp_power_events_now().suspends;
-    if (platform->net.joined_suspends == suspend_count &&
-        skiff_psp_net_online(&platform->net) == SKIFF_OK) {
+    const int standing = !platform->net_failed && platform->net.joined_suspends == suspend_count &&
+                         skiff_psp_net_online(&platform->net) == SKIFF_OK;
+    /* What the join saw: whether a connection was kept is not visible otherwise, and a stale one
+     * fails only on the next request. */
+    skiff_log_write(skiff_app_log(platform->app), SKIFF_LOG_INFO, SKIFF_APP_LOG_TAG,
+                    "join: %s, suspends %d (joined at %d), request failed %d, access point %d",
+                    standing ? "kept the connection" : "joining afresh", suspend_count,
+                    platform->net.joined_suspends, platform->net_failed, platform->net.apctl_state);
+    if (standing) {
         give_network(platform);
         *joined = 1;
         return SKIFF_OK;
     }
-    /* A connection half gone (out of range, or one a suspend took although the access point still
-     * reads as joined) is dropped before joining again. */
+    /* A connection half gone (out of range, one a suspend took, or one a request just failed over,
+     * although the access point still reads as joined) is dropped before joining again. */
     platform->join_suspends = suspend_count;
     (void)skiff_psp_net_disconnect(&platform->net, SKIFF_PSP_APP_DROP_TIMEOUT_US);
     err = skiff_psp_net_connect_start(&platform->net, platform->join_profile,
@@ -216,6 +223,8 @@ static int net_online(void *ctx) {
     return online;
 }
 
+static void net_failed(void *ctx) { ((skiff_psp_app *)ctx)->net_failed = 1; }
+
 static skiff_err net_start(void *ctx, int profile) {
     skiff_psp_app *platform = ctx;
     platform->join_profile = profile;
@@ -238,6 +247,7 @@ static skiff_err net_poll(void *ctx, int *joined) {
     const int sce_result = platform->net.sce_result;
     if (result == SKIFF_OK) {
         platform->net.joined_suspends = platform->join_suspends;
+        platform->net_failed = 0;
     }
     /* A join that spans a suspend may report the address it had before it: not joined, so the
      * app's retry joins again from scratch (begin_join() drops it first). */
@@ -452,6 +462,7 @@ skiff_app_env skiff_psp_app_env(skiff_psp_app *platform) {
         .net_start = net_start,
         .net_poll = net_poll,
         .net_online = net_online,
+        .net_failed = net_failed,
         .net_profile = net_profile,
         .net_profile_name = net_profile_name,
         .tls_start = tls_start,
@@ -725,6 +736,7 @@ static void dialog_ended(skiff_psp_app *platform, skiff_psp_dialog_state state) 
                 : SKIFF_ERR_NET_UNAVAILABLE;
         if (platform->picked_error == SKIFF_OK) {
             platform->net.joined_suspends = platform->join_suspends;
+            platform->net_failed = 0;
         }
         give_network(platform);
     }
@@ -778,6 +790,9 @@ static int open_dialog(skiff_psp_app *platform, const skiff_app_view *view) {
         }
         err = load_network(platform);
         if (err == SKIFF_OK) {
+            /* The picker refuses to open over a connection the access point still reads as joined
+             * (0x80110405 after a router dropped an idle PSP): it joins afresh anyway. */
+            (void)skiff_psp_net_disconnect(&platform->net, SKIFF_PSP_APP_DROP_TIMEOUT_US);
             platform->join_suspends = skiff_psp_power_events_now().suspends;
             err = skiff_psp_dialog_start_network(dialog);
         }

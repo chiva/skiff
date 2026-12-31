@@ -165,8 +165,11 @@ void app_page_done(skiff_app *app) {
     }
     if (err != SKIFF_OK) {
         app_network_failed(app, err);
-        app->failed_request = REQUEST_PAGE;
         app->failed_page = call->page_index;
+        if (app_rejoin_and_retry(app, err, REQUEST_PAGE)) {
+            return;
+        }
+        app->failed_request = REQUEST_PAGE;
         const int network = app_is_network_error(err);
         app_show_error(app, err, NULL, MESSAGE_RETRY_REQUEST,
                        network ? MESSAGE_PICK_NETWORK : MESSAGE_SETTINGS,
@@ -174,6 +177,7 @@ void app_page_done(skiff_app *app) {
                        SKIFF_APP_SCREEN_LIBRARY);
         return;
     }
+    app->network_retried = 0;
     app_page *page = page_to_replace(app);
     memset(page, 0, sizeof *page);
     page->page = call->page;
@@ -202,11 +206,15 @@ void app_rom_done(skiff_app *app) {
     if (err != SKIFF_OK) {
         app->has_rom = 0;
         app_network_failed(app, err);
+        if (app_rejoin_and_retry(app, err, REQUEST_ROM)) {
+            return;
+        }
         app->failed_request = REQUEST_ROM;
         app_show_error(app, err, NULL, MESSAGE_RETRY_REQUEST, MESSAGE_BACK, SKIFF_TEXT_BACK,
                        SKIFF_APP_SCREEN_LIBRARY);
         return;
     }
+    app->network_retried = 0;
     app->rom = *fetched;
     app->has_rom = 1;
     app_details_forget_description(app);
@@ -364,7 +372,8 @@ int app_rom_downloadable(const skiff_app *app, const skiff_romm_rom_summary *rom
         support == SKIFF_INSTALL_NEEDS_CONVERSION ||
         (support == SKIFF_INSTALL_MULTIPLE_FILES && app->installer != NULL &&
          app->installer->sheet_extensions != NULL && rom->name_status == SKIFF_ROMM_NAME_OK);
-    return support == SKIFF_INSTALL_SUPPORTED || (may_convert && app->server.conversion_enabled);
+    return support == SKIFF_INSTALL_SUPPORTED || support == SKIFF_INSTALL_NEEDS_UNPACKING ||
+           (may_convert && app->server.conversion_enabled);
 }
 
 void app_rom_detail(skiff_app *app, const skiff_romm_rom_summary *rom, char *out, size_t size) {
@@ -435,11 +444,19 @@ static void show_source(skiff_app *app, app_source source) {
     (void)request_missing_page(app);
 }
 
+int app_platform_beside(const skiff_app *app, int step) {
+    for (int i = app->listed_platform + step; i >= 0 && i < APP_PLATFORM_COUNT; i += step) {
+        if (app->platforms[i].id != 0) {
+            return i;
+        }
+    }
+    return app->listed_platform;
+}
+
 /* Left or right on the d-pad: the library lists the platform on that side, in the list it was
- * showing, when RomM has both and it is not the one listed already (so a held button stops at
- * the last one). */
+ * showing, when RomM has several and there is one on that side. */
 static void show_platform(skiff_app *app, int index) {
-    if (!app_platforms_both(app) || index == app->listed_platform) {
+    if (!app_platforms_several(app) || index == app->listed_platform) {
         return;
     }
     app_list_platform(app, index);
@@ -501,8 +518,8 @@ void app_library_update(skiff_app *app, unsigned actions) {
         return;
     }
     if (actions & (SKIFF_UI_ACTION_LEFT | SKIFF_UI_ACTION_RIGHT)) {
-        show_platform(app, (actions & SKIFF_UI_ACTION_RIGHT) != 0 ? APP_PLATFORM_PS1
-                                                                  : APP_PLATFORM_LIBRARY);
+        show_platform(app,
+                      app_platform_beside(app, (actions & SKIFF_UI_ACTION_RIGHT) != 0 ? 1 : -1));
         return;
     }
     /* Back walks out of the collections: from a collection's games to the list, from the list on
@@ -563,6 +580,7 @@ skiff_text_id app_install_support_text(skiff_install_support support) {
         return SKIFF_TEXT_INSTALL_NO_CONVERSION;
     case SKIFF_INSTALL_UNKNOWN_EXTENSION:
     case SKIFF_INSTALL_SUPPORTED:
+    case SKIFF_INSTALL_NEEDS_UNPACKING:
         break;
     }
     return SKIFF_TEXT_INSTALL_UNKNOWN_EXTENSION;
@@ -596,7 +614,7 @@ skiff_text_id app_details_refusal(const skiff_app *app) {
         app_details_format(app) != SKIFF_ROMM_FORMAT_STORED) {
         return SKIFF_TEXT_COUNT;
     }
-    return support == SKIFF_INSTALL_SUPPORTED
+    return support == SKIFF_INSTALL_SUPPORTED || support == SKIFF_INSTALL_NEEDS_UNPACKING
                ? SKIFF_TEXT_COUNT
                : app_platform_text(app, platform_id, app_install_support_text(support));
 }
@@ -637,6 +655,11 @@ static void queue_download(skiff_app *app) {
     if (err == SKIFF_OK) {
         err = skiff_storage_mkdirs(app->config.storage, games);
     }
+    char unpack_extensions[SKIFF_JOBS_EXTENSIONS_MAX];
+    if (err == SKIFF_OK) {
+        err = skiff_install_unpack_extensions(app->installer, file->file_name, unpack_extensions,
+                                              sizeof unpack_extensions);
+    }
     uint32_t id = 0;
     if (err == SKIFF_OK) {
         const skiff_job_request request = {
@@ -652,6 +675,7 @@ static void queue_download(skiff_app *app) {
             .replace_target = plan.replaces_own,
             .own_folder = app->installer->folder_file_name != NULL,
             .replace_size = plan.own_size,
+            .unpack_extensions = unpack_extensions,
         };
         err = skiff_jobs_add(app->jobs, &request, &id);
     }

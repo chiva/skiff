@@ -149,7 +149,8 @@ emulators, nor handles BIOS files. See [Adding a platform](adding-a-platform.md)
 
 Built: the platforms the app lists come from one table, the d-pad steps through every platform RomM
 has, and NES, SNES, Game Boy, Game Boy Color and Game Boy Advance games (one file, as stored or in
-a `.zip` Skiff unpacks on the PSP, checked against RomM's CRC-32 of its largest file) install from
+a `.zip` Skiff unpacks on the PSP, checked against RomM's CRC-32 of its largest file when it has
+one) install from
 the library, Download all and RomM's web UI, with the [guide](../guide/08-retro-games.md). Hardware
 run R1 (2026-12-10) played every system from `ROMS/` and picked the guide's emulators
 ([findings](hardware-findings.md#emulated-systems-r1)); GBA plays only slowly from there (no

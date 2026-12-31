@@ -270,6 +270,9 @@ typedef struct app_sends {
     skiff_err last_error;
     /* When the platform may next be asked whether the Wi-Fi is joined again (app_now()). */
     int64_t next_probe_ms;
+    /* The platform says the Wi-Fi is joined, after a request failed over it: claims try it, while
+     * the player's requests still join afresh (net_joined stays 0) until a claim gets through. */
+    int link_up;
     /* remote_install true was sent on this connection. */
     int registered;
     /* Switched off: remote_install false was sent, or tried, on this connection (once per

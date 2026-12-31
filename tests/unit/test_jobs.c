@@ -679,6 +679,40 @@ static void test_a_cancel_while_unpacking_installs_nothing(void) {
     free(zip);
 }
 
+/* Skiff is told to quit as the game starts to be unpacked. */
+static void quit_on_unpack(void *ctx, const char *call, const char *path) {
+    (void)ctx;
+    if (strcmp(call, "open") == 0 && strstr(path, SKIFF_UNPACK_SUFFIX) != NULL) {
+        skiff_jobs_request_stop(jobs);
+    }
+}
+
+static void test_a_quit_while_unpacking_keeps_the_archive_for_the_next_launch(void) {
+    unsigned char *zip = NULL;
+    const size_t zip_size = serve_zip(&zip);
+    const uint32_t id = add_zip_job(zip_size, body_crc);
+    storage.on_call = quit_on_unpack;
+    run();
+    report(id);
+    TEST_ASSERT_EQUAL_INT(SKIFF_JOB_QUEUED, job_with(id).state);
+    TEST_ASSERT_FALSE(exists(target));
+    TEST_ASSERT_TRUE(exists(part));
+    TEST_ASSERT_TRUE(exists(state_file));
+    TEST_PRINTF("the next launch unpacks what it has, without asking RomM again");
+    storage.on_call = NULL;
+    skiff_jobs_destroy(jobs);
+    create_jobs();
+    const size_t requests = transport.request_count;
+    run();
+    report(id);
+    TEST_ASSERT_EQUAL_INT(SKIFF_JOB_DONE, job_with(id).state);
+    TEST_ASSERT_EQUAL_size_t(requests, transport.request_count);
+    TEST_ASSERT_EQUAL_UINT64(BODY_BYTES, handed_over.file.size);
+    TEST_ASSERT_EQUAL_HEX32(body_crc, handed_over.file.crc32);
+    assert_nothing_unpacking();
+    free(zip);
+}
+
 static void test_an_unpack_list_survives_a_restart_and_bad_ones_are_refused(void) {
     const uint32_t id = add_zip_job(4096, body_crc);
     skiff_jobs_destroy(jobs);
@@ -2469,6 +2503,7 @@ int main(void) {
     RUN_TEST(test_a_zip_repacked_since_romm_s_scan_still_installs_its_game);
     RUN_TEST(test_a_zip_holding_another_game_fails_and_leaves_nothing);
     RUN_TEST(test_a_cancel_while_unpacking_installs_nothing);
+    RUN_TEST(test_a_quit_while_unpacking_keeps_the_archive_for_the_next_launch);
     RUN_TEST(test_an_unpack_list_survives_a_restart_and_bad_ones_are_refused);
     RUN_TEST(test_jobs_are_saved_and_survive_a_restart);
     RUN_TEST(test_the_same_file_is_not_queued_twice);

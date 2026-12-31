@@ -32,7 +32,8 @@ straight into an `EBOOT.PBP` on a computer, and can put several discs into one `
 When RomM has both PSP and PS1 games, the library's title says which it is listing, **Library
 (PSP) >** or **< Library (PS1)**, and the d-pad switches between them: **right** for PS1, **left**
 for PSP; the `<` and `>` show which way the other is. Favourites and collections follow the same
-switch. With games of one of the two only, there is nothing to switch, and the title is just
+switch. Other systems join them the same way ([Retro games](08-retro-games.md#in-the-library)).
+When RomM has games of one system only, there is nothing to switch, and the title is just
 **Library**.
 
 A PS1 game's details and download work as a PSP game's do. The details of a game Skiff cannot

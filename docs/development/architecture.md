@@ -228,7 +228,8 @@ dialogs and the network, and reaches it through `skiff_app_env`.
   never joins the Wi-Fi: claims wait for the next join, whoever makes it. Meanwhile the app asks the
   platform at most once a second (`skiff_app_env.net_online`) whether the Wi-Fi was joined again
   since the last suspend, so the download worker's rejoin counts and a PSP left on Downloads
-  overnight keeps receiving. A round is three calls on the browsing thread, with the sorting on the
+  overnight keeps receiving, also after RomM was out of reach for a while. Only claims try that
+  connection: the player's next request still joins afresh until a claim has got through. A round is three calls on the browsing thread, with the sorting on the
   screen's:
   1. `CALL_SENDS_CLAIM`: `remote_install: true` once per connection, the claim (the first 64
      sends; the rest wait for the next one), `skiff_romm_get_rom()` per send and the free space;

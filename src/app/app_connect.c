@@ -27,6 +27,7 @@ void app_notice_suspend(skiff_app *app) {
                     "woke from a suspend: the Wi-Fi joins again before the next request%s",
                     app->net_joined ? "" : " (not joined)");
     app->net_joined = 0;
+    app->sends.link_up = 0;
     /* A call that ran across it keeps its client until its result is taken: one that worked (a
      * pairing approved just before) still reads it. The connection goes after (app_call.c). */
     if (app_call_busy(app)) {
@@ -42,6 +43,7 @@ void app_network_failed(skiff_app *app, skiff_err err) {
     }
     /* A connection kept from before is likely dead too, whatever the access point reads. */
     app->net_joined = 0;
+    app->sends.link_up = 0;
     app->env.net_failed(app->env.ctx);
     app_drop_client(app);
 }

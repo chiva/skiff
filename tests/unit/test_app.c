@@ -7674,6 +7674,25 @@ static void test_an_unreachable_romm_on_a_joined_wifi_keeps_the_claim_interval(v
     TEST_ASSERT_NULL(strstr(first + 1, "send: claim: SKIFF_ERR_NET_CONNECT"));
 }
 
+static void test_the_players_request_joins_afresh_while_claims_try_a_failed_connection(void) {
+    serve_register(1);
+    fake_route *lost = serve_empty_claim();
+    lost->fail_before_response = SKIFF_ERR_NET_TIMEOUT;
+    lost->max_uses = 1;
+    serve_empty_claim();
+    TEST_PRINTF("a router dropped the idle PSP: the access point still reads as joined");
+    env_state.online = 1;
+    open_sends_library();
+    TEST_ASSERT_EQUAL_size_t(1, requests_to(CLAIM_PATH));
+    const int joins = env_state.net_starts;
+    wait_ms(2 * APP_SENDS_JOIN_PROBE_MS);
+    TEST_ASSERT_GREATER_THAN_INT(0, env_state.online_asks);
+    TEST_ASSERT_FALSE_MESSAGE(app->net_joined, "no request has got through yet");
+    open_details(1);
+    TEST_ASSERT_EQUAL_INT(joins + 1, env_state.net_starts);
+    TEST_ASSERT_TRUE(app->net_joined);
+}
+
 static void test_claims_go_on_once_something_else_joins_the_wifi_again(void) {
     serve_register(1);
     fake_route *lost = serve_empty_claim();
@@ -8332,6 +8351,7 @@ int main(void) {
     RUN_TEST(test_switching_games_from_romm_off_tells_romm_and_stops_claims);
     RUN_TEST(test_a_failed_switch_off_is_tried_again_on_the_next_connection);
     RUN_TEST(test_switched_off_tells_romm_once_per_connection_and_never_claims);
+    RUN_TEST(test_the_players_request_joins_afresh_while_claims_try_a_failed_connection);
     RUN_TEST(test_claims_go_on_once_something_else_joins_the_wifi_again);
     RUN_TEST(test_an_unreachable_romm_on_a_joined_wifi_keeps_the_claim_interval);
     RUN_TEST(test_download_all_waits_for_a_round_that_may_take_its_room);

@@ -209,12 +209,11 @@ static skiff_err begin_join(skiff_psp_app *platform, int *joined) {
 }
 
 /* Read under the network lock without waiting for it: while the worker holds it (a rejoin under
- * way) or the app's own join does, the answer is "not yet". A join from before the last suspend,
- * or one a request failed over since, never counts, though the access point may still read as
- * joined. */
+ * way) or the app's own join does, the answer is "not yet". A join from before the last suspend
+ * never counts, though the access point may still read as joined. */
 static int net_online(void *ctx) {
     skiff_psp_app *platform = ctx;
-    if (platform->net_failed || platform->join_wanted || platform->holds_net ||
+    if (platform->join_wanted || platform->holds_net ||
         !skiff_psp_mutex_try_lock(&platform->net_lock)) {
         return 0;
     }

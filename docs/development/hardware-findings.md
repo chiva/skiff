@@ -759,14 +759,14 @@ zipped (no-intro sets); debug EBOOTs of `feat/retro-systems` from 7e5f96b on. De
 [Adding a platform](adding-a-platform.md),
 [Architecture](architecture.md#installers-the-platform-plugin-seam).
 
-| System | Game | Zip → game | Unpacking | Played in |
-|---|---|---|---|---|
-| NES | Adventure Island 3 (USA) | 139 KB → 256 KB | 355 ms | RetroArch |
-| SNES | Alien 3 (USA) (Rev 1) | 599 KB → 1 MB | 672 ms | RetroArch |
-| SNES | The Adventures of Batman & Robin (USA) | 1.4 MB → 2 MB | 1,636 ms | (not played) |
-| GB | Balloon Kid (USA, Europe) | 73 KB → 128 KB | 195 ms | Homer's RIN |
-| GBC | Asterix & Obelix (Europe) | 291 KB → 1 MB | 635 ms | Homer's RIN |
-| GBA | Alien Hominid (Europe) | 2.4 MB → 8 MB | 3,904 ms | RetroArch's mGBA core: plays, but slowly |
+| System | Zip → game | Unpacking | Played in |
+|---|---|---|---|
+| NES | 139 KB → 256 KB | 355 ms | RetroArch |
+| SNES | 599 KB → 1 MB | 672 ms | RetroArch |
+| SNES | 1.4 MB → 2 MB | 1,636 ms | (not played) |
+| GB | 73 KB → 128 KB | 195 ms | Homer's RIN |
+| GBC | 291 KB → 1 MB | 635 ms | Homer's RIN |
+| GBA | 2.4 MB → 8 MB | 3,904 ms | RetroArch's mGBA core: plays, but slowly |
 
 Unpacking runs at about 2 MB/s of game on the debug (`-O0`) EBOOT: the largest GBA game (32 MB)
 would take about 15 s, under the "Unpacking the game" line on the Downloads screen (5e14b87). Each

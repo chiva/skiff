@@ -278,6 +278,7 @@ static void test_a_pbp_whose_segments_do_not_fit_is_refused(void) {
         put_u32(image + PBP_OFFSET_AT(segment),
                 (uint32_t)(PBP_SFO_AT + SKIFF_DISC_IMAGE_PBP_SFO_MAX + 1));
     }
+    put_text(image + PBP_SFO_AT + SKIFF_DISC_IMAGE_PBP_SFO_MAX + 1, "PSISOIMG0000");
     TEST_ASSERT_EQUAL_INT(
         SKIFF_ERR_ROMM_CONVERTED_DAMAGED,
         check(PBP_SFO_AT + SKIFF_DISC_IMAGE_PBP_SFO_MAX + 64, SKIFF_ROMM_FORMAT_PBP));

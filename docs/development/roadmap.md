@@ -128,8 +128,9 @@ the screen; claims every 20 s were too slow to wait for, so #108 made it 10 s. S
 
 In progress. A PS1 disc becomes an `EBOOT.PBP` on the server: RomM converts it as Skiff downloads
 it, through rom-converto, as it already does for PSP games stored as CHD. rom-converto builds PS1
-EBOOTs since 0.25.0 (`psx to-pbp`); RomM does not offer the conversion yet, so nothing below works
-against a released RomM.
+EBOOTs since 0.25.0 (`psx to-pbp`); no RomM release offers the conversion yet, so `.chd` and `.cue`
+games cannot be downloaded from one. Browsing PS1 games and downloading a stored `.pbp` need no
+conversion.
 
 Built: the `pbp` download format and the check of a converted EBOOT, the PS1 installer (a folder
 per game in `PSP/GAME`, never one Skiff did not make), PS1 games sent from RomM's web UI
@@ -151,7 +152,8 @@ emulators, nor handles BIOS files. See [Adding a platform](adding-a-platform.md)
 
 Built: the platforms the app lists come from one table, the d-pad steps through every platform RomM
 has, and NES, SNES, Game Boy, Game Boy Color and Game Boy Advance games (one file, as stored or in
-a `.zip` Skiff unpacks on the PSP, checked against RomM's CRC-32 of its largest file) install from
+a `.zip` Skiff unpacks on the PSP, checked against RomM's CRC-32 of its largest file when it has
+one) install from
 the library, Download all and RomM's web UI, with the [guide](../guide/08-retro-games.md). Hardware
 run R1 (2026-12-10) played every system from `ROMS/` and picked the guide's emulators
 ([findings](hardware-findings.md#emulated-systems-r1)); GBA plays only slowly from there (no

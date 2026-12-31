@@ -27,6 +27,7 @@ void app_notice_suspend(skiff_app *app) {
                     "woke from a suspend: the Wi-Fi joins again before the next request%s",
                     app->net_joined ? "" : " (not joined)");
     app->net_joined = 0;
+    app->sends.link_up = 0;
     /* A call that ran across it keeps its client until its result is taken: one that worked (a
      * pairing approved just before) still reads it. The connection goes after (app_call.c). */
     if (app_call_busy(app)) {
@@ -42,6 +43,7 @@ void app_network_failed(skiff_app *app, skiff_err err) {
     }
     /* A connection kept from before is likely dead too, whatever the access point reads. */
     app->net_joined = 0;
+    app->sends.link_up = 0;
     app->env.net_failed(app->env.ctx);
     app_drop_client(app);
 }
@@ -374,14 +376,13 @@ const skiff_installer *app_installer_for(const skiff_app *app, uint64_t platform
 /* One platform's part of the log line below: ", ", a slug, a blank and up to 20 digits. */
 #define PLATFORM_ID_LOG_MAX 40
 
-/* "psp 3, psx 0": each platform's RomM id, for the log. */
-static void platform_ids_line(const skiff_app *app, char *out, size_t out_size) {
+/* "psp 3, psx 0": the RomM id of each of the APP_PLATFORM_COUNT platforms, for the log. */
+static void platform_ids_line(const skiff_romm_platform *platforms, char *out, size_t out_size) {
     size_t used = 0;
     out[0] = '\0';
     for (int i = 0; i < APP_PLATFORM_COUNT && used < out_size; i++) {
-        const int written =
-            snprintf(out + used, out_size - used, "%s%s %llu", i > 0 ? ", " : "",
-                     APP_PLATFORMS[i].slug, (unsigned long long)app->platforms[i].id);
+        const int written = snprintf(out + used, out_size - used, "%s%s %llu", i > 0 ? ", " : "",
+                                     APP_PLATFORMS[i].slug, (unsigned long long)platforms[i].id);
         if (written < 0) {
             break;
         }
@@ -391,7 +392,18 @@ static void platform_ids_line(const skiff_app *app, char *out, size_t out_size) 
 
 void app_platform_done(skiff_app *app) {
     skiff_err err = app->call.err;
-    if (memcmp(app->platforms, app->call.platforms, sizeof app->platforms) != 0) {
+    char ids[APP_PLATFORM_COUNT * PLATFORM_ID_LOG_MAX];
+    platform_ids_line(app->call.platforms, ids, sizeof ids);
+    skiff_log_write(app->log, SKIFF_LOG_INFO, SKIFF_APP_LOG_TAG, "platforms: %s (%d), %s",
+                    skiff_err_name(err), (int)err, ids);
+    if (err != SKIFF_OK) {
+        /* The platforms known before stay, with the one listed, for the retry. */
+        connect_failed(app, err);
+        return;
+    }
+    const uint64_t listed_before = app->platform.id;
+    const int changed = memcmp(app->platforms, app->call.platforms, sizeof app->platforms) != 0;
+    if (changed) {
         memset(app->pages, 0, sizeof app->pages);
         memset(app->browser.previews, 0, sizeof app->browser.previews);
         app->browser.preloaded = 0;
@@ -411,13 +423,10 @@ void app_platform_done(skiff_app *app) {
         }
     }
     app_list_platform(app, listed);
-    char ids[APP_PLATFORM_COUNT * PLATFORM_ID_LOG_MAX];
-    platform_ids_line(app, ids, sizeof ids);
-    skiff_log_write(app->log, SKIFF_LOG_INFO, SKIFF_APP_LOG_TAG, "platforms: %s (%d), %s",
-                    skiff_err_name(err), (int)err, ids);
-    if (err != SKIFF_OK) {
-        connect_failed(app, err);
-        return;
+    /* Without its pages the list's length is not known either: games may have gone from RomM, and a
+     * page past the new end would be refused. */
+    if (changed || app->platform.id != listed_before) {
+        app_browser_relist(app, app->browser.mixed || app->platform.id == listed_before);
     }
     /* No platform of ours in RomM: the library is empty, which is not an error. */
     app->connect = CONNECT_DONE;

@@ -782,6 +782,16 @@ static void test_skiffs_own_ps1_eboot_is_replaced_in_its_folder(void) {
     assert_planned(PS1_EBOOT_WITH_ID, 1, 0);
 }
 
+static void test_a_recorded_ps1_eboot_deleted_meanwhile_leaves_its_folder_to_the_player(void) {
+    a_ps1_disc();
+    add_record(ROM_ID, PS1_DISC, PS1_EBOOT);
+    TEST_PRINTF("the whole folder deleted: the game goes back to its place");
+    assert_planned(PS1_EBOOT, 0, 0);
+    TEST_PRINTF("only the EBOOT deleted: what the folder still holds is not Skiff's");
+    put_file("ps1games:/Game (USA)/NOTES.TXT");
+    assert_planned(PS1_EBOOT_WITH_ID, 1, 0);
+}
+
 static void test_a_record_never_sends_a_ps1_game_outside_a_game_folder(void) {
     a_ps1_disc();
     TEST_PRINTF("Skiff's own EBOOT, a file straight in PSP/GAME, a file deeper, another name");
@@ -1514,6 +1524,7 @@ int main(void) {
     RUN_TEST(test_a_ps1_game_never_goes_into_a_folder_that_exists);
     RUN_TEST(test_a_ps1_folder_promised_to_a_download_is_taken);
     RUN_TEST(test_skiffs_own_ps1_eboot_is_replaced_in_its_folder);
+    RUN_TEST(test_a_recorded_ps1_eboot_deleted_meanwhile_leaves_its_folder_to_the_player);
     RUN_TEST(test_a_record_never_sends_a_ps1_game_outside_a_game_folder);
     RUN_TEST(test_a_ps1_file_without_a_name_before_its_extension_is_refused);
     RUN_TEST(test_a_ps1_record_survives_the_manifest_and_reconcile);

@@ -45,6 +45,8 @@ void app_settings_update(skiff_app *app, unsigned actions) {
     /* Saves opens once Skiff is connected, whatever runs. */
     if (app->settings_list.selected == SETTINGS_SAVES) {
         if ((actions & SKIFF_UI_ACTION_CONFIRM) && app->connect == CONNECT_DONE) {
+            /* Back returns here, even if a visit from SELECT ended in a pairing. */
+            app->browser.direct_saves = 0;
             app_saves_open(app);
         }
         return;

@@ -355,8 +355,8 @@ static int folder_of(const char *path, char *out, size_t out_size) {
 }
 
 /* Whether the game folder that path (a file in it) names is one Skiff must not write into: its own
- * (app:) always, and any other that exists unless it holds Skiff's own copy of this ROM file
- * (ours). */
+ * (app:) always, and any other that exists unless Skiff recorded this ROM file at path (ours) and
+ * its copy is still there. */
 static skiff_err game_folder_taken(const planner *p, const char *path, int ours, int *is_taken) {
     char folder[SKIFF_STORAGE_PATH_MAX];
     if (!folder_of(path, folder, sizeof folder)) {
@@ -368,7 +368,11 @@ static skiff_err game_folder_taken(const planner *p, const char *path, int ours,
     }
     *is_taken = 0;
     if (ours) {
-        return SKIFF_OK;
+        uint64_t size = 0;
+        const skiff_err copy_err = skiff_storage_size(p->storage, path, &size);
+        if (copy_err != SKIFF_ERR_STORAGE_NOT_FOUND) {
+            return copy_err;
+        }
     }
     skiff_storage_info info;
     const skiff_err err = skiff_storage_stat(p->storage, folder, &info);

@@ -35,7 +35,7 @@
 #define SKIFF_ROMM_MIN_MINOR 3
 /* The newest RomM release line Skiff was tested against; a newer one gets a one-time notice. */
 #define SKIFF_ROMM_TESTED_MAJOR 5
-#define SKIFF_ROMM_TESTED_MINOR 4
+#define SKIFF_ROMM_TESTED_MINOR 6
 /* The oldest RomM that syncs saves (skiff/romm_saves.h): RomM's record of what each device synced,
  * the content_hash an upload carries and the save ID its scans read from PSP discs arrived in 5.4.
  * Browsing and downloading keep SKIFF_ROMM_MIN_*. */

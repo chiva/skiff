@@ -562,11 +562,11 @@ proxy access schemes the PSP cannot otherwise satisfy — notably Cloudflare Acc
 a few lines in the transport and a cheaper alternative to mTLS for users already behind such a
 proxy. Header values are secrets: redacted in logs, same caveats as the token.
 
-Version policy (`skiff_romm_check_version()`): below 5.3, the release that brought device-code
-pairing and per-file hashes, Skiff refuses to run (`SKIFF_ERR_ROMM_UNSUPPORTED_VERSION`, 205). A
-newer release line than the one tested (5.4) is allowed with a one-time notice, because refusing
-every untested release would break Skiff with each RomM update; a patch release gets no notice. A
-version that does not start with a number (a development build) is allowed with the notice too.
+Skiff checks the server version in `skiff_romm_check_version()`. It requires RomM 5.3
+for device-code pairing and per-file hashes. Older versions get error 205.
+The latest tested release line is 5.6, verified with 5.6.0-alpha.1. Skiff shows a
+one-time notice for newer release lines and unrecognised development versions,
+then lets the player continue. Patch releases within a tested line get no notice.
 
 The client (`include/skiff/romm.h`) reads each response into a buffer of at most 512 KiB and parses
 it with cJSON 1.7.16 (pspdev's package; the host image builds the same version). A larger response

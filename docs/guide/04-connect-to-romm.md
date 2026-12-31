@@ -6,7 +6,10 @@
 ## Prepare the RomM server
 
 - RomM **5.3 or newer** (shown under your profile → About in the RomM web UI). Syncing saves, and
-  getting games sent from RomM's web UI, need 5.4 or newer.
+  getting games sent from RomM's web UI, need 5.4 or newer. Skiff has been tested through
+  **5.6** using **5.6.0-alpha.1**. A newer release line shows a one-time notice.
+- For PS1 discs, see [PS1 games](07-ps1-games.md) and the
+  [multi-disc server setup](07-ps1-games.md#multi-disc-server-setup).
 - The PSP must be able to reach the server's address. If RomM is only on your home network, the PSP
   must be on a network that can reach it (see [Wi-Fi](02-wifi.md#extra-safety-optional-for-people-with-a-capable-router)).
 - A RomM user that can see your PSP games. A dedicated user that can read the library and keep

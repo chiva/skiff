@@ -363,6 +363,26 @@ commit them, and do not reuse them anywhere else. The proxy container only gets 
 and the CA certificate. With `romm-lan` the server is reachable by anyone on your network until
 `romm-down`.
 
+### RomM 5.6.0-alpha.1 compatibility check
+
+A separate run used the official alpha image with rom-converto 0.29.0.
+The normal suite remains pinned to 5.4.0. Of 42 integration cases, 38 passed
+unchanged. The version check and three Home cases passed after the test harness
+expected the newer-server warning and dismissed it before browsing. Skiff now
+recognises 5.6 as tested. The unit tests check that 5.6.0-alpha.1 opens the
+library directly and 5.7 shows the warning once. Pairing, remote installs,
+save upload and restore ran against the disposable server.
+
+For the PS1 check, use a homebrew CHD, a CUE with its BIN and a separate folder
+containing two discs and their M3U. With conversion enabled and no `psp.keys`,
+both single-disc downloads passed Skiff's validator. The playlist returned HTTP
+406 and left no installed game. After [configuring the server](../guide/07-ps1-games.md#multi-disc-server-setup),
+two downloads from game details produced identical 2,256,314-byte EBOOTs.
+Each had one PSTITLEIMG header pointing to two PSISOIMG sections. The host app
+found the game in Recently installed after restart. The [PSP-1000 run](hardware-findings.md#combined-branch-on-the-psp-1000)
+confirmed the live download, launch and both entries in the POPS disc menu.
+The homebrew demo never requests a disc change.
+
 ## Hardware tier
 
 Run before merging changes to `src/net/`, `src/storage/`, `src/platform/psp/`, or a toolchain

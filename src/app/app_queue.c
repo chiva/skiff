@@ -153,6 +153,8 @@ skiff_err app_edit_run(skiff_app *app) {
 void app_edit_done(skiff_app *app) {
     const app_edit edit = app->edit;
     const skiff_err err = app->call.err;
+    /* An error shown while the edit waited (a save sync's) stays until the player answers it. */
+    const int answering = app->screen == SKIFF_APP_SCREEN_MESSAGE;
     app->edit = EDIT_NONE;
     app_queue_refresh(app);
     if (err != SKIFF_OK) {
@@ -160,8 +162,10 @@ void app_edit_done(skiff_app *app) {
                        edit == EDIT_DOWNLOAD ? SKIFF_APP_SCREEN_DETAILS : SKIFF_APP_SCREEN_QUEUE);
     } else if (edit == EDIT_DOWNLOAD) {
         app_note_named(app, SKIFF_TEXT_QUEUE_ADDED, app_rom_name(&app->rom.summary));
-        app_set_screen(app, SKIFF_APP_SCREEN_LIBRARY);
-    } else if (edit == EDIT_CANCEL) {
+        if (!answering) {
+            app_set_screen(app, SKIFF_APP_SCREEN_LIBRARY);
+        }
+    } else if (edit == EDIT_CANCEL && !answering) {
         app_set_screen(app, SKIFF_APP_SCREEN_QUEUE);
     }
 }

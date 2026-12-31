@@ -23,7 +23,7 @@ pick a game from your RomM library and it lands on the Memory Stick, ready to pl
 
 The development build opens on [Home](docs/guide/04-connect-to-romm.md#home-and-the-library).
 Press **START** for Systems, **SELECT** for the menu and **Square** for Downloads.
-In a library, press **Triangle** to switch between Cards, List and Detailed.
+In a library, press **Triangle**, then confirm **View** to switch between Cards, List and Detailed.
 
 | Home · Recently installed | Systems |
 | --- | --- |

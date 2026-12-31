@@ -48,6 +48,17 @@ void app_format_fit_name(const skiff_app *app, skiff_text_id id, const char *nam
     app_fit(app, text, width, out, out_size);
 }
 
+/* FNV-1a of a title: tells whether a label kept was fitted from it. */
+#define TITLE_HASH_START 2166136261U
+#define TITLE_HASH_PRIME 16777619U
+static uint32_t title_hash(const char *title) {
+    uint32_t hash = TITLE_HASH_START;
+    for (; *title != '\0'; title++) {
+        hash = (hash ^ (unsigned char)*title) * TITLE_HASH_PRIME;
+    }
+    return hash;
+}
+
 static int is_continuation(char c) { return ((unsigned char)c & 0xC0U) == 0x80U; }
 
 /* The longest start of text, at most length bytes and ending between UTF-8 characters, whose
@@ -1238,10 +1249,11 @@ static void queue_view(skiff_app *app) {
          i < app->queue_list.rows && app->queue_list.first + i < app->queue_list.count; i++) {
         const size_t index = app->queue_list.first + i;
         skiff_app_row *row = &view->rows[view->row_count++];
-        if (queue->label_ids[index] != queue->jobs[index].id) {
+        const uint32_t title = title_hash(queue->jobs[index].title);
+        if (queue->label_titles[index] != title) {
             app_fit(app, queue->jobs[index].title, SKIFF_APP_LABEL_WIDTH, app->queue.labels[index],
                     sizeof app->queue.labels[index]);
-            app->queue.label_ids[index] = queue->jobs[index].id;
+            app->queue.label_titles[index] = title;
         }
         snprintf(row->label, sizeof row->label, "%s", queue->labels[index]);
         job_detail(app, &queue->jobs[index], row->detail, sizeof row->detail);

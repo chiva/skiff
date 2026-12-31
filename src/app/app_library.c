@@ -10,6 +10,7 @@ void app_scope(skiff_app *app) {
     app_call *call = &app->call;
     call->system_count = 0;
     call->speculative = 0;
+    call->refresh = 0;
     call->platform_id = app->platform.id;
     if (app->browser.mixed) {
         call->platform_id = 0;
@@ -20,13 +21,15 @@ void app_scope(skiff_app *app) {
         }
     }
 }
-static int same_page(const skiff_app *app, const app_page *page, uint64_t index) {
+static int in_listed_games(const skiff_app *app, const app_page *page) {
     skiff_romm_list_filter filter;
     uint64_t collection;
     app_current_list(app, &filter, &collection);
-    return page->valid && page->index == index && page->filter == filter &&
-           page->collection_id == collection &&
+    return page->valid && page->filter == filter && page->collection_id == collection &&
            page->platform_id == (app->browser.mixed ? 0 : app->platform.id);
+}
+static int same_page(const skiff_app *app, const app_page *page, uint64_t index) {
+    return page->index == index && in_listed_games(app, page);
 }
 const app_page *app_visible_page(const skiff_app *app, size_t index) {
     for (size_t i = 0; i < SKIFF_APP_CACHED_PAGES; i++) {
@@ -44,6 +47,30 @@ static app_page *cached_page(skiff_app *app, uint64_t index) {
         }
     }
     return NULL;
+}
+
+/* The list's first page as RomM has it now, against the one kept: 0 when it holds other games, or
+ * the list is longer or shorter. */
+static int first_page_unchanged(skiff_app *app, const skiff_romm_rom_page *now) {
+    const app_page *kept = cached_page(app, 0);
+    if (kept == NULL || kept->page.total != now->total || kept->page.count != now->count) {
+        return 0;
+    }
+    for (size_t i = 0; i < now->count; i++) {
+        if (kept->page.items[i].id != now->items[i].id) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* Every page kept of the list goes: its games may have moved between them. */
+static void forget_listed_pages(skiff_app *app) {
+    for (size_t i = 0; i < SKIFF_APP_CACHED_PAGES; i++) {
+        if (in_listed_games(app, &app->pages[i])) {
+            app->pages[i].valid = 0;
+        }
+    }
 }
 
 static app_page *page_to_replace(skiff_app *app) {
@@ -205,6 +232,12 @@ void app_page_done(skiff_app *app) {
         app_network_failed(app, err);
         return;
     }
+    if (call->page_index == 0) {
+        app->browser.refresh = 0;
+    }
+    if (err != SKIFF_OK && call->refresh) {
+        return; /* The list kept stays on screen. */
+    }
     if (err != SKIFF_OK && call->speculative) {
         app->browser.missed = 1;
         app->browser.missed_page = call->page_index;
@@ -230,6 +263,9 @@ void app_page_done(skiff_app *app) {
         return;
     }
     app->network_retried = 0;
+    if (!app->total_known || (call->refresh && !first_page_unchanged(app, &call->page))) {
+        forget_listed_pages(app);
+    }
     app_page *page = cached_page(app, call->page_index);
     if (!page) {
         page = page_to_replace(app);
@@ -271,7 +307,7 @@ void app_page_done(skiff_app *app) {
         }
         app_unlock_manifest(app);
     }
-    if (call->speculative) {
+    if (call->speculative && !call->refresh) {
         return;
     }
     /* The library may have grown or shrunk since the first page. */
@@ -285,6 +321,9 @@ void app_page_done(skiff_app *app) {
         }
     } else {
         skiff_ui_list_set_count(&app->library, (size_t)app->total);
+        if (!app->config.classic_navigation) {
+            app_browser_lists(app);
+        }
     }
 }
 
@@ -465,6 +504,12 @@ void app_cover_done(skiff_app *app) {
         }
         return;
     }
+    /* It loads now: once its slot is reused, browsing may read it from the Memory Stick again. */
+    for (size_t i = 0; i < APP_ART_SLOTS; i++) {
+        if (same_cover(&b->failed[i], &call->cover_key)) {
+            memset(&b->failed[i], 0, sizeof b->failed[i]);
+        }
+    }
     app_art *slot = &b->art[0];
     for (size_t i = 1; i < b->slots; i++) {
         if (b->art[i].used < slot->used) {
@@ -496,6 +541,15 @@ void app_cover_done(skiff_app *app) {
     }
     slot->tint = 0xff000000U | (blue / 16 << 16) | (green / 16 << 8) | (red / 16);
     (void)app_art_find(app, call->rom_id, call->cover_path);
+}
+void app_refresh_list(skiff_app *app) {
+    app_scope(app);
+    app_current_list(app, &app->call.filter, &app->call.collection_id);
+    app->call.with_files = 0;
+    app->call.page_index = 0;
+    app->call.speculative = 1;
+    app->call.refresh = 1;
+    app_call_start(app, CALL_PAGE);
 }
 void app_prefetch_page(skiff_app *app) {
     size_t selected = app->library.selected;
@@ -644,6 +698,7 @@ void app_library_forget_games(skiff_app *app) {
         memset(app->pages, 0, sizeof app->pages);
     }
     app->browser.missed = 0;
+    app->browser.refresh = 0;
     app->browser.shelf_error = SKIFF_OK;
     app->total = 0;
     app->total_known = 0;
@@ -677,6 +732,7 @@ void app_select_source(skiff_app *app, app_source source) {
     } else if (!app->config.classic_navigation && !app->browser.shelf_error) {
         const app_page *cached = cached_page(app, app->browser.resume / SKIFF_ROMM_PAGE_SIZE);
         if (cached) {
+            app->browser.refresh = 1;
             app->total_known = 1;
             app->total = cached->page.total;
             skiff_ui_list_init(&app->library, (size_t)app->total, 5);

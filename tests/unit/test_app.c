@@ -8525,8 +8525,272 @@ static void test_home_collection_returns_to_focused_shelf(void) {
     TEST_ASSERT_EQUAL_INT(SKIFF_LAYOUT_HOME, view()->layout);
     TEST_ASSERT_EQUAL_STRING("Skiff Shelf", view()->selection);
 }
+/* Opens SELECT's menu and confirms its row. */
+static void choose_quick(int row) {
+    frame(SKIFF_UI_ACTION_SELECT);
+    for (int i = 0; i < row; i++) {
+        frame(SKIFF_UI_ACTION_DOWN);
+    }
+    frame(SKIFF_UI_ACTION_CONFIRM);
+}
+
+/* Opens the browser's options (Triangle) and confirms its row. */
+static void choose_option(int row) {
+    frame(SKIFF_UI_ACTION_MENU);
+    for (int i = 0; i < row; i++) {
+        frame(SKIFF_UI_ACTION_DOWN);
+    }
+    frame(SKIFF_UI_ACTION_CONFIRM);
+}
+enum { QUICK_FAVOURITES = 3, QUICK_SAVES = 6, OPTION_SYSTEM = 2, OPTION_SOURCE = 3 };
+
+/* Long enough for the list shown from the pages kept to be asked for again, and answered. */
+static void rest_on_the_list(void) {
+    wait_ms(1000);
+    finish_call();
+}
+
+static void test_the_system_filter_without_systems_changes_nothing(void) {
+    open_home(0, 1);
+    TEST_PRINTF("RomM has none of the systems Skiff installs");
+    memset(app->platforms, 0, sizeof app->platforms);
+    app_list_platform(app, APP_PLATFORM_FIRST);
+    choose_quick(QUICK_FAVOURITES);
+    choose_option(OPTION_SOURCE);
+    choose_option(OPTION_SOURCE);
+    TEST_ASSERT_EQUAL_INT(SOURCE_ALL, app->source);
+    TEST_ASSERT_FALSE(app->browser.mixed);
+    choose_option(OPTION_SYSTEM);
+    TEST_PRINTF("listed platform after System: %d", app->listed_platform);
+    TEST_ASSERT_EQUAL_INT(APP_PLATFORM_FIRST, app->listed_platform);
+    TEST_ASSERT_FALSE(app->browser.mixed);
+}
+
+#define PSP_PAGE_PATH(offset) "/api/roms?platform_ids=1&limit=25&offset=" #offset LIST_QUERY
+
+static void test_a_platform_that_shrank_across_a_reconnection_lists_what_is_left(void) {
+    open_home(0, 1);
+    serve_page(0, 25, 75);
+    serve_page(25, 25, 75);
+    serve_page(50, 25, 75);
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    run_until(SKIFF_APP_SCREEN_LIBRARY);
+    frame(SKIFF_UI_ACTION_LEFT);
+    run_until(SKIFF_APP_SCREEN_LIBRARY);
+    rest_on_the_list();
+    TEST_ASSERT_EQUAL_STRING("Game 75", view()->selection);
+
+    TEST_PRINTF("ten games are left once a suspend has made Skiff ask for the platforms again");
+    retire_routes("/api/platforms");
+    retire_routes(PSP_PAGE_PATH(0));
+    retire_routes(PSP_PAGE_PATH(25));
+    retire_routes(PSP_PAGE_PATH(50));
+    serve_raw("/api/platforms", JSON_OK "[{\"id\":1,\"slug\":\"psp\",\"rom_count\":10}]");
+    serve_page(0, 10, 10);
+    serve_page(50, 0, 10);
+    env_state.suspends++;
+    serve_rom(75);
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    run_until(SKIFF_APP_SCREEN_DETAILS);
+    frame(SKIFF_UI_ACTION_BACK);
+    run_until(SKIFF_APP_SCREEN_LIBRARY);
+    rest_on_the_list();
+    print_view();
+    TEST_ASSERT_EQUAL_INT(SKIFF_APP_SCREEN_LIBRARY, view()->screen);
+    TEST_ASSERT_EQUAL_size_t(10, view()->list.count);
+    TEST_ASSERT_EQUAL_STRING("Game 10", view()->selection);
+}
+
+static void test_the_systems_shelf_follows_romms_platforms_across_a_reconnection(void) {
+    open_home(0, 1);
+    frame(SKIFF_UI_ACTION_RIGHT);
+    TEST_ASSERT_EQUAL_size_t(1, view()->list.selected);
+    TEST_PRINTF("RomM gained SNES games: their card joins the shelf, the row stays");
+    finish_call();
+    memcpy(app->call.platforms, app->platforms, sizeof app->call.platforms);
+    const int snes = app_platform_index("snes");
+    TEST_ASSERT_TRUE(snes > 0);
+    app->call.platforms[snes].id = 12;
+    app->call.err = SKIFF_OK;
+    app_platform_done(app);
+    frame(0);
+    TEST_ASSERT_EQUAL_STRING("Systems", view()->shelf);
+    TEST_ASSERT_EQUAL_size_t(3, view()->row_count);
+    TEST_ASSERT_EQUAL_size_t(1, view()->list.selected);
+}
+
+static void test_favourites_marked_meanwhile_appear_when_the_shelf_is_shown_again(void) {
+    static const char path[] = MIXED_REQUEST FAVOURITES_FILTER;
+    open_home(0, 1);
+    serve_raw(path, JSON_OK "{\"items\":[],\"total\":0,\"offset\":0}");
+    frame(SKIFF_UI_ACTION_DOWN);
+    rest_on_the_list();
+    TEST_ASSERT_EQUAL_STRING("Favourites", view()->shelf);
+    TEST_ASSERT_EQUAL_size_t(0, view()->row_count);
+
+    TEST_PRINTF("a game is marked in RomM while the player looks at Systems");
+    retire_routes(path);
+    serve_raw(path, JSON_OK "{\"items\":[{\"id\":1,\"name\":\"One\",\"fs_name\":\"A.iso\","
+                            "\"platform_id\":1,\"fs_size_bytes\":4}],\"total\":1,\"offset\":0}");
+    frame(SKIFF_UI_ACTION_START);
+    frame(SKIFF_UI_ACTION_DOWN);
+    rest_on_the_list();
+    TEST_ASSERT_EQUAL_size_t(1, view()->row_count);
+    TEST_ASSERT_EQUAL_STRING("One", view()->selection);
+
+    TEST_PRINTF("RomM fails the next time: the list kept stays, asked for once and without error");
+    retire_routes(path);
+    serve_raw(path, "HTTP/1.1 500 Internal Server Error\r\n\r\n");
+    frame(SKIFF_UI_ACTION_START);
+    const size_t before = requests_to(path);
+    frame(SKIFF_UI_ACTION_DOWN);
+    TEST_ASSERT_EQUAL_STRING("One", view()->selection);
+    rest_on_the_list();
+    rest_on_the_list();
+    TEST_ASSERT_EQUAL_size_t(before + 1, requests_to(path));
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, app->browser.shelf_error);
+    TEST_ASSERT_EQUAL_INT(SKIFF_APP_SCREEN_LIBRARY, view()->screen);
+    TEST_ASSERT_EQUAL_STRING("One", view()->selection);
+}
+
+static void test_a_list_shown_again_keeps_its_row_or_the_last_one_left(void) {
+    open_home(0, 1);
+    serve_page(0, 25, 27);
+    serve_page(25, 2, 27);
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    run_until(SKIFF_APP_SCREEN_LIBRARY);
+    frame(SKIFF_UI_ACTION_LEFT);
+    rest_on_the_list();
+    TEST_ASSERT_EQUAL_STRING("Game 27", view()->selection);
+    TEST_PRINTF("nothing changed: the row and its page stay, and only the first page is read");
+    frame(SKIFF_UI_ACTION_BACK);
+    const size_t last_page = requests_to(PSP_PAGE_PATH(25));
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    rest_on_the_list();
+    TEST_ASSERT_EQUAL_STRING("Game 27", view()->selection);
+    TEST_ASSERT_EQUAL_size_t(last_page, requests_to(PSP_PAGE_PATH(25)));
+    TEST_PRINTF("ten games are left: the last of them is selected");
+    frame(SKIFF_UI_ACTION_BACK);
+    retire_routes(PSP_PAGE_PATH(0));
+    retire_routes(PSP_PAGE_PATH(25));
+    serve_page(0, 10, 10);
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    rest_on_the_list();
+    TEST_ASSERT_EQUAL_size_t(10, view()->list.count);
+    TEST_ASSERT_EQUAL_STRING("Game 10", view()->selection);
+}
+
+/* A cover request for game id ends with err, as the browsing worker leaves it. */
+static void end_cover(unsigned id, skiff_err err, int cache_only) {
+    app_call *call = &app->call;
+    snprintf(call->cover_path, sizeof call->cover_path, "/assets/romm/resources/%u.png", id);
+    call->rom_id = id;
+    call->cover = app->cover_spare;
+    memset(call->cover, 0, sizeof *call->cover);
+    call->cover->width = call->cover->height = 1;
+    call->cover_key = skiff_cover_key_of(app->romm.base_url, id, call->cover_path);
+    call->cache_only = cache_only;
+    call->speculative = cache_only;
+    call->err = err;
+    app_cover_done(app);
+}
+
+static void test_a_cover_that_loads_after_a_miss_is_read_from_the_stick_again(void) {
+    static const char path[] = "/assets/romm/resources/1.png";
+    record_installed(1, body_crc);
+    open_home(10, 0);
+    rest_on_the_list();
+    end_cover(1, SKIFF_ERR_STORAGE_NOT_FOUND, 1);
+    env_state.hold_calls = 1;
+    app_art_load(app, 1, path, 1);
+    TEST_ASSERT_FALSE_MESSAGE(app_call_busy(app), "a miss is not asked for again");
+    TEST_PRINTF("details fetched the cover, then %d others took its slot", APP_ART_SLOTS);
+    end_cover(1, SKIFF_OK, 0);
+    for (unsigned id = 2; id < 2 + APP_ART_SLOTS; id++) {
+        end_cover(id, SKIFF_OK, 0);
+    }
+    TEST_ASSERT_NULL(app_art_find(app, 1, path));
+    app_art_load(app, 1, path, 1);
+    TEST_ASSERT_TRUE(app_call_busy(app));
+    TEST_ASSERT_EQUAL_INT(CALL_COVER, app->call.kind);
+    env_state.hold_calls = 0;
+    finish_call();
+}
+
+static void test_an_error_shown_while_a_download_waits_to_be_queued_stays(void) {
+    open_paired_library(3);
+    open_details(1);
+    wait_ms(200);
+    finish_call();
+    TEST_PRINTF("a save sync fails while the download waits for its call to end");
+    app_show_error(app, SKIFF_ERR_NET_TIMEOUT, NULL, MESSAGE_BACK, MESSAGE_NONE, SKIFF_TEXT_OK,
+                   SKIFF_APP_SCREEN_DETAILS);
+    app_queue_edit(app, EDIT_DOWNLOAD, 0);
+    for (int i = 0; i < FRAMES_MAX && app->edit != EDIT_NONE; i++) {
+        frame(0);
+    }
+    TEST_ASSERT_EQUAL_size_t(1, list_jobs(NULL));
+    print_view();
+    TEST_ASSERT_EQUAL_INT(SKIFF_APP_SCREEN_MESSAGE, view()->screen);
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    TEST_ASSERT_EQUAL_INT(SKIFF_APP_SCREEN_DETAILS, view()->screen);
+}
+
+static void test_saves_opened_from_settings_goes_back_there_after_a_cancelled_pairing(void) {
+    serve_heartbeat(SAVES_ROMM);
+    open_home(3, 0);
+    TEST_ASSERT_NOT_NULL(
+        fake_transport_add_fixture(&transport, PATH_INIT, "romm/device-init.http"));
+    TEST_PRINTF("SELECT -> Saves asks to pair again; the player backs out of the pairing");
+    choose_quick(QUICK_SAVES);
+    TEST_ASSERT_EQUAL_INT(SKIFF_APP_SCREEN_SAVES, view()->screen);
+    TEST_ASSERT_EQUAL_INT(SAVES_NEEDS_PAIRING, app_saves_blocked(app));
+    finish_call();
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    TEST_ASSERT_EQUAL_INT(SKIFF_APP_SCREEN_PAIR, view()->screen);
+    frame(SKIFF_UI_ACTION_BACK);
+    TEST_ASSERT_EQUAL_INT(SKIFF_APP_SCREEN_SETTINGS, view()->screen);
+    frame(SKIFF_UI_ACTION_DOWN);
+    frame(SKIFF_UI_ACTION_DOWN);
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    TEST_ASSERT_EQUAL_INT(SKIFF_APP_SCREEN_SAVES, view()->screen);
+    frame(SKIFF_UI_ACTION_BACK);
+    TEST_ASSERT_EQUAL_INT(SKIFF_APP_SCREEN_SETTINGS, view()->screen);
+}
+
+static void test_a_game_queued_again_under_a_new_title_shows_it(void) {
+    open_paired_library(3);
+    char target[TEMP_DIR_PATH_MAX];
+    TEST_ASSERT_TRUE(temp_dir_path(dir, "ISO/Game 1.iso", target, sizeof target));
+    skiff_job_request request = {.rom_id = 1,
+                                 .title = "Old title",
+                                 .file_name = "Game 1.iso",
+                                 .target = target,
+                                 .size = BODY_BYTES};
+    uint32_t first = 0, again = 0;
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_jobs_add(app->jobs, &request, &first));
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_jobs_cancel(app->jobs, first));
+    frame(SKIFF_UI_ACTION_EXTRA);
+    TEST_ASSERT_EQUAL_STRING("Old title", view()->rows[0].label);
+    request.title = "New title";
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_jobs_add(app->jobs, &request, &again));
+    TEST_PRINTF("job %u is queued again as job %u, renamed in RomM", (unsigned)first,
+                (unsigned)again);
+    TEST_ASSERT_EQUAL_UINT32(first, again);
+    frame(0);
+    TEST_ASSERT_EQUAL_STRING("New title", view()->rows[0].label);
+}
 int main(void) {
     UNITY_BEGIN();
+    RUN_TEST(test_the_system_filter_without_systems_changes_nothing);
+    RUN_TEST(test_a_platform_that_shrank_across_a_reconnection_lists_what_is_left);
+    RUN_TEST(test_the_systems_shelf_follows_romms_platforms_across_a_reconnection);
+    RUN_TEST(test_favourites_marked_meanwhile_appear_when_the_shelf_is_shown_again);
+    RUN_TEST(test_a_list_shown_again_keeps_its_row_or_the_last_one_left);
+    RUN_TEST(test_a_cover_that_loads_after_a_miss_is_read_from_the_stick_again);
+    RUN_TEST(test_an_error_shown_while_a_download_waits_to_be_queued_stays);
+    RUN_TEST(test_saves_opened_from_settings_goes_back_there_after_a_cancelled_pairing);
+    RUN_TEST(test_a_game_queued_again_under_a_new_title_shows_it);
     RUN_TEST(test_home_batch_resolves_every_installer);
     RUN_TEST(test_home_rejects_foreign_game_and_keeps_systems);
     RUN_TEST(test_collections_drains_a_nearly_full_log_before_the_ui_takes_the_result);

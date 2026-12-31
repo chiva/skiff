@@ -337,8 +337,22 @@ static skiff_err partial_files_present(const planner *p, const char *path, int *
     return SKIFF_OK;
 }
 
-static int is_this_file(const planner *p, const skiff_install_record *record) {
-    return record->rom_id == p->rom->id && strcmp(record->file_name, p->file->file_name) == 0;
+/* Whether record is an earlier copy of what p downloads. A game folder holds the whole game, so
+ * there the ROM alone tells: the file that stands for a PS1 game changes when RomM renames it, or
+ * when a disc and a playlist join a cue sheet. */
+static int is_own_copy(const planner *p, const skiff_install_record *record) {
+    return record->rom_id == p->rom->id && (p->installer->folder_file_name != NULL ||
+                                            strcmp(record->file_name, p->file->file_name) == 0);
+}
+
+/* The record of Skiff's earlier copy of what p downloads: this file's, or for a game folder any of
+ * its ROM's (is_own_copy()); NULL when there is none. */
+static const skiff_install_record *own_record(const planner *p) {
+    const skiff_install_record *exact =
+        skiff_install_manifest_find(p->manifest, p->rom->id, p->file->file_name);
+    return exact != NULL || p->installer->folder_file_name == NULL
+               ? exact
+               : skiff_install_manifest_find_rom(p->manifest, p->rom->id);
 }
 
 /* The folder path is in ("ms0:/PSP/GAME/Game" for "ms0:/PSP/GAME/Game/EBOOT.PBP"); 0 when it
@@ -355,7 +369,7 @@ static int folder_of(const char *path, char *out, size_t out_size) {
 }
 
 /* Whether the game folder that path (a file in it) names is one Skiff must not write into: its own
- * (app:) always, and any other that exists unless Skiff recorded this ROM file at path (ours) and
+ * (app:) always, and any other that exists unless Skiff recorded this game at path (ours) and
  * its copy is still there. */
 static skiff_err game_folder_taken(const planner *p, const char *path, int ours, int *is_taken) {
     char folder[SKIFF_STORAGE_PATH_MAX];
@@ -390,7 +404,7 @@ static skiff_err judge(const planner *p, const char *logical, char *path, size_t
         return err;
     }
     const skiff_install_record *record = skiff_install_manifest_find_path(p->manifest, logical);
-    const int ours = record != NULL && is_this_file(p, record);
+    const int ours = record != NULL && is_own_copy(p, record);
     if ((record != NULL && !ours) || (p->taken != NULL && p->taken(p->taken_ctx, logical))) {
         *use = CANDIDATE_TAKEN;
         return SKIFF_OK;
@@ -522,8 +536,7 @@ static int target_path(const skiff_installer *installer, const char *name, char 
 static skiff_err plan(const skiff_installer *installer, const planner *p, skiff_install_plan *out) {
     int placed = 0;
     /* Skiff's own recorded copy keeps its place, whatever RomM's name cleans to today. */
-    const skiff_install_record *own =
-        skiff_install_manifest_find(p->manifest, p->rom->id, p->file->file_name);
+    const skiff_install_record *own = own_record(p);
     /* ...as long as it is a file of the format asked for (a game folder's file always is). */
     if (own != NULL && in_target(installer, own->path) &&
         (installer->folder_file_name != NULL ||

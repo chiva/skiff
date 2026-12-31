@@ -280,9 +280,15 @@ launch a two-disc PS1 game on the PSP-1000 with ARK-5 and firmware 6.61.
 rom-converto v0.28.0 converted a local M3U playlist and two CHDs into a
 single EBOOT. USB readback matched the original conversion. Skiff launched
 the game through POPS, the HOME menu listed both discs under **Cambiar el
-Disco**, and quitting returned to the XMB. The combined build still needs a hardware
-check of playlist conversion through RomM and continued play after an
-in-game disc change.
+Disco**, and quitting returned to the XMB.
+
+On 31 December 2026 the tester paired Skiff Alpha Test with a disposable
+RomM 5.6.0-alpha.1 server over HTTPS and downloaded a two-disc homebrew
+playlist from game details. The server used its bundled rom-converto 0.29.0
+with the multi-disc table configured. Skiff installed one EBOOT and launched
+it through POPS on the PSP-1000. The sailboat animated and the HOME menu
+listed both discs. The demo never requests a disc change, so this run could
+not verify continued play after switching discs.
 
 ## Test setup
 

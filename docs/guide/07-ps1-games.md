@@ -6,8 +6,8 @@ looks for it: a folder of its own in `PSP/GAME`, which the XMB lists under **Gam
 
 > [!NOTE]
 > PS1 games arrive with the release after Skiff 0.7.0. A game stored as an `EBOOT.PBP` works with
-> RomM 5.4 or newer. A game stored as a `.chd` or a `.cue` needs a RomM that can convert PS1 discs for the PSP,
-> which no RomM release does yet (December 2026). EBOOTs made by RomM's converter have been played
+> RomM 5.4 or newer. A game stored as a `.chd` or a `.cue` needs a RomM that can convert PS1 discs for the PSP:
+> the prerelease 5.6.0-alpha.1 can, and no stable release does yet (December 2026). EBOOTs made by RomM's converter have been played
 > on a PSP-1000 with ARK custom firmware, and Skiff's own PS1 downloads have been through a test on
 > a real PSP with ARK, against a RomM built with that conversion.
 
@@ -36,8 +36,8 @@ menu (**Switch Discs**) when the game asks for the next one. For RomM to build i
 - The discs and their `.m3u` playlist must share a folder of their own in RomM's `psx` folder,
   such as `psx/Final Fantasy VII (USA)/`. RomM refuses to convert a playlist that sits at the top
   of `psx` among other games.
-- The RomM server needs a release that converts playlists (none does yet, December 2026), and its
-  admin must put a `psp.keys` file holding `psp_pops_multidisc_table` in RomM's `bios/psx` folder.
+- The RomM server needs a release that converts playlists (the prerelease 5.6.0-alpha.1 does; no
+  stable release yet, December 2026), and its admin must put a `psp.keys` file holding `psp_pops_multidisc_table` in RomM's `bios/psx` folder.
   The PSP's PS1 emulator needs that table to show its disc menu, and RomM ships without it.
 - One `EBOOT.PBP` holds at most five discs, and no more than 4 GB, the largest file the PSP stores.
 
@@ -90,7 +90,7 @@ on compatible ARK firmware. Skiff starts the PSP's built-in POPS emulator with t
 |---|---|
 | No **PS1** card in Systems | RomM has no PlayStation platform. Check the folder is named `psx` or `ps` and scan it in RomM |
 | "PS1 games must be .pbp, .chd or .cue files" | The game is stored another way; see the table above |
-| "Its folder must hold one .cue file with its tracks, or one .m3u playlist with its discs" | The game's folder holds several files without exactly one `.cue` or, for a game of several discs, exactly one `.m3u` |
+| "Its folder must hold one .cue file with its tracks, or one .m3u playlist with its discs" | The game's folder holds several files without exactly one `.cue` or, for a game of several discs, exactly one `.m3u`. One `.cue` beside another disc's `.chd` needs a playlist too: add an `.m3u` that lists both discs, then scan the platform in RomM |
 | "RomM converts one only from a folder with its discs" | The `.m3u` sits at the top of RomM's `psx` folder: move it and its discs into a folder of their own, then scan the platform in RomM |
 | "This RomM doesn't convert this file for the PSP", or error 221 once the download starts | RomM does not convert downloads, or its converter cannot build PS1 EBOOTs: ask the server's admin, or store the game as an `EBOOT.PBP`. For a game of several discs, also check [what RomM needs](#games-of-several-discs) |
 | Error 223, "The game RomM converted arrived damaged" | What arrived is not a PS1 `EBOOT.PBP`; retry, then check RomM's logs |

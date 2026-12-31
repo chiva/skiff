@@ -128,20 +128,22 @@ the screen; claims every 20 s were too slow to wait for, so #108 made it 10 s. S
 
 In progress. A PS1 disc becomes an `EBOOT.PBP` on the server: RomM converts it as Skiff downloads
 it, through rom-converto, as it already does for PSP games stored as CHD. rom-converto builds PS1
-EBOOTs since 0.25.0 (`psx to-pbp`); no RomM release offers the conversion yet, so `.chd` and `.cue`
-games cannot be downloaded from one. Browsing PS1 games and downloading a stored `.pbp` need no
-conversion.
+EBOOTs since 0.25.0 (`psx to-pbp`). [RomM 5.6.0-alpha.1](https://github.com/rommapp/romm/releases/tag/5.6.0-alpha.1)
+includes both single-disc and playlist conversion; no stable release does yet. Browsing PS1 games
+and downloading a stored `.pbp` need no conversion.
 
 Built: the `pbp` download format and the check of a converted EBOOT, the PS1 installer (a folder
 per game in `PSP/GAME`, never one Skiff did not make), PS1 games sent from RomM's web UI
 (**Install on device**), PS1 games in the library (the d-pad's left and right switch between PSP
 and PS1 when RomM has both), games stored as a `.cue` with its tracks (from their details or sent
 from RomM; **Download all** leaves them out), games of several discs from a folder with their
-`.m3u` playlist (one EBOOT for every disc; needs RomM's playlist conversion, rommapp/romm#5966, and
+`.m3u` playlist (one EBOOT containing all discs; needs RomM's playlist conversion, rommapp/romm#5966, and
 the multi-disc table in RomM's `bios/psx/psp.keys`), and the [guide](../guide/07-ps1-games.md).
-Single-disc downloads have run on a PSP against a RomM that converts. Still to do: a hardware run
-of a multi-disc download through Skiff (keyless multi-disc EBOOTs have booted and switched discs on
-a PSP). PS1 saves are not planned for this phase. The format and the hardware tests behind it are in
+Earlier hardware tests covered single-disc downloads from a conversion-capable RomM build.
+[PSP-1000 tests](hardware-findings.md#combined-branch-on-the-psp-1000) confirmed that
+two-disc EBOOTs made locally and downloaded through Skiff from the alpha both booted
+and listed both discs in POPS. Continued play after an in-game disc change remains unverified.
+PS1 saves are not planned for this phase. The format and the hardware tests behind it are in
 [PS1 games on PSP](pops.md).
 
 ## Phase 6: More systems

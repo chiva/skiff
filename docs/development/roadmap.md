@@ -128,8 +128,9 @@ the screen; claims every 20 s were too slow to wait for, so #108 made it 10 s. S
 
 In progress. A PS1 disc becomes an `EBOOT.PBP` on the server: RomM converts it as Skiff downloads
 it, through rom-converto, as it already does for PSP games stored as CHD. rom-converto builds PS1
-EBOOTs since 0.25.0 (`psx to-pbp`); RomM does not offer the conversion yet, so nothing below works
-against a released RomM.
+EBOOTs since 0.25.0 (`psx to-pbp`); no RomM release offers the conversion yet, so `.chd` and `.cue`
+games cannot be downloaded from one. Browsing PS1 games and downloading a stored `.pbp` need no
+conversion.
 
 Built: the `pbp` download format and the check of a converted EBOOT, the PS1 installer (a folder
 per game in `PSP/GAME`, never one Skiff did not make), PS1 games sent from RomM's web UI

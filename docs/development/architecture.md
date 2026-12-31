@@ -1063,7 +1063,7 @@ from pspdev's packages is explained in [TLS on the PSP](tls.md).
 
 pspdev's packages are too old to ship: curl 7.64.1 (2019) and mbedtls 2.28, out of support since
 the end of 2024 and TLS 1.2 only. Skiff's toolchain image (`docker/toolchain.Dockerfile`, see
-[Toolchain](toolchain.md#the-skiff-toolchain-image)) removes them and builds curl 8.23 and
+[Toolchain](toolchain.md#the-skiff-toolchain-image)) removes them and builds current curl and
 Mbed TLS 4.1 LTS (TLS 1.3, supported until March 2029) from checksum-pinned archives. Mbed TLS 3.6
 LTS was the original plan, but its support ends in March 2027, before Skiff's first networking
 release would have had a meaningful life. The image is built from source in every build rather
@@ -1164,7 +1164,9 @@ tests, which turn TLS off for the session if the generator repeats a word, alter
 There is no fallback. Without ARK, or after a health failure, the hook refuses and TLS
 initialisation fails. `skiff_psp_entropy_status()` tells the two apart, so the player sees what to
 do: `SKIFF_ERR_NET_NEEDS_ARK` (install ARK) or `SKIFF_ERR_NET_ENTROPY` (generator failure, report a
-bug). The KIRK probe checks the no-ARK path in CI, where PPSSPP has no ARK. Skiff does not fall back
+bug). ARK counts as present only when `sctrlKernelRand()` is linked: `sctrlHENGetVersion()` alone
+also answers on custom firmware without it, and on PPSSPP 2.0, which emulates ARK-4's SystemCtrl
+but not `sctrlKernelRand()`. The KIRK probe checks that no-ARK path in CI. Skiff does not fall back
 to the toolchain's default source, which derives its output from the clock
 ([TLS](tls.md#what-pspdev-provides)). The refusal covers plain HTTP too: since curl 7.57,
 `curl_global_init()` always initialises TLS, so without entropy no connection of any kind can be

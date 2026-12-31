@@ -37,7 +37,7 @@ static int system_of(const skiff_app *app, uint64_t id) {
     }
     return -1;
 }
-static int local_system(const char *path) {
+int app_local_system(const char *path) {
     for (int i = 0; i < APP_PLATFORM_COUNT; i++) {
         const skiff_installer *installer = skiff_install_find_installer(app_platform_slug(i));
         if (!installer) {
@@ -89,7 +89,7 @@ static void local_open(skiff_app *app) {
     if (!installed_at(app, app->library.selected, &r)) {
         return;
     }
-    int system = local_system(r.path);
+    int system = app_local_system(r.path);
     skiff_romm_rom_summary rom = {.id = r.rom_id, .size = r.size};
     if (system >= 0) {
         rom.platform_id = app->platforms[system].id;
@@ -150,7 +150,7 @@ void app_browser_relist(skiff_app *app, int same_list) {
 void app_home(skiff_app *app, app_shelf shelf) {
     app_browser *b = &app->browser;
     installed_index(app);
-    if (shelf == RECENT && !b->installed_count) {
+    if (!app->offline && shelf == RECENT && !b->installed_count) {
         shelf = SYSTEMS;
     }
     if (app->call.kind == CALL_PREVIEW || app->call.kind == CALL_PAGE ||
@@ -218,6 +218,7 @@ static void panel(skiff_app *app, app_panel kind) {
     app_browser *b = &app->browser;
     b->panel = kind;
     b->choice = 0;
+    b->game_menu_count = 0;
     b->opened = app_now(app);
     app->dirty = 1;
     if (kind != PANEL_NONE) {
@@ -240,6 +241,10 @@ void app_browser_option(skiff_app *app, size_t choice) {
     case 2:
         key = "dynamic_backgrounds";
         value = s->dynamic_backgrounds ? "off" : "on";
+        break;
+    case 5:
+        key = "start_offline";
+        value = s->start_offline ? "off" : "on";
         break;
     case 3:
         key = "reduced_motion";
@@ -271,8 +276,83 @@ static void downloads(skiff_app *app) {
     }
     app_set_screen(app, SKIFF_APP_SCREEN_QUEUE);
 }
+void app_pause_panel(skiff_app *app) { panel(app, PANEL_PAUSE); }
+
+int app_offline_available(const skiff_app *app) {
+    if (app->config.classic_navigation || app->offline || app->worker_running || app->dialog) {
+        return 0;
+    }
+    return app->screen == SKIFF_APP_SCREEN_STARTING || app->screen == SKIFF_APP_SCREEN_SERVER ||
+           app->screen == SKIFF_APP_SCREEN_CONNECTING || app->screen == SKIFF_APP_SCREEN_PAIR ||
+           (app->screen == SKIFF_APP_SCREEN_MESSAGE && app->manifest &&
+            (app->message.back == SKIFF_APP_SCREEN_CONNECTING ||
+             app->message.back == SKIFF_APP_SCREEN_PAIR));
+}
+
+void app_offline(skiff_app *app) {
+    if (app->connect == CONNECT_JOINING && app->env.leave_network) {
+        app->env.leave_network(app->env.ctx);
+    }
+    app->offline = 1;
+    app->offline_requested = 0;
+    app->net_joined = 0;
+    app->has_server = 0;
+    app->failed_request = REQUEST_NONE;
+    app->pairing_requested = 0;
+    app->pairing.active = 0;
+    skiff_romm_pairing_clear(&app->pairing.pairing, NULL);
+    app_call_abandon(app);
+    app_drop_client(app);
+    app->browser.started = 0;
+    app_home(app, RECENT);
+    expand(app);
+}
+
+static void connect_online(skiff_app *app) {
+    if (app_call_busy(app)) {
+        app_note(app, app_words(app, "Please wait and retry", "Espera y vuelve a intentarlo"));
+        return;
+    }
+    app->offline = 0;
+    app->request = REQUEST_NONE;
+    app->browser.return_details = 0;
+    app->browser.installed = 0;
+    app->browser.local_detail = 0;
+    app->join_retry_ms = 0;
+    if (app->settings.server_url[0]) {
+        app_connect_begin(app, CONNECT_NETWORK);
+    } else {
+        app_set_screen(app, SKIFF_APP_SCREEN_SERVER);
+    }
+}
+
+static const char *replacement(skiff_app *app) {
+    if (!app->has_rom || app->offline || app_queue_job_for(app, app->rom.summary.id) ||
+        app_details_refusal(app) != SKIFF_TEXT_COUNT) {
+        return NULL;
+    }
+    app_lock_manifest(app);
+    const skiff_install_state state = skiff_install_state_of(app->manifest, &app->rom.summary);
+    app_unlock_manifest(app);
+    return state == SKIFF_INSTALL_INSTALLED ? app_words(app, "Replace", "Reemplazar")
+           : state == SKIFF_INSTALL_CHANGED ? app_words(app, "Update", "Actualizar")
+                                            : NULL;
+}
+
 static void quick_action(skiff_app *app, size_t i) {
     app_browser *b = &app->browser;
+    if (app->offline) {
+        if (i == 0) {
+            b->return_details = 0;
+            app_set_screen(app, SKIFF_APP_SCREEN_LIBRARY);
+        } else if (i == 1) {
+            b->return_details = app->screen == SKIFF_APP_SCREEN_DETAILS;
+            app_set_screen(app, SKIFF_APP_SCREEN_SETTINGS);
+        } else {
+            connect_online(app);
+        }
+        return;
+    }
     if (i < 5) {
         app_home(app, i == 0   ? (b->installed_count ? RECENT : SYSTEMS)
                       : i == 1 ? SYSTEMS
@@ -322,6 +402,58 @@ static void filter_next(skiff_app *app) {
         app->request = REQUEST_PAGE;
     }
 }
+/* Resolve the focused game again on Confirm. An in-flight page or a completed
+ * install can change the menu while it is open. Never use a rendered filename. */
+static int shortcut(skiff_app *app, int play) {
+    const size_t index = app->library.selected;
+    if (!app->manifest || !app_games_listed(app) || index >= app->library.count) {
+        return 0;
+    }
+    if (app->browser.installed) {
+        skiff_install_record r;
+        if (!installed_at(app, index, &r)) {
+            return 0;
+        }
+        const skiff_romm_rom_summary local = {.id = r.rom_id};
+        if (!app_playable(app, &local, r.path)) {
+            return 0;
+        }
+        if (play) {
+            local_open(app);
+        }
+    } else {
+        const app_page *page = app_visible_page(app, index);
+        size_t at = index % SKIFF_ROMM_PAGE_SIZE;
+        if (!page || at >= page->page.count || !app_playable(app, &page->page.items[at], NULL)) {
+            return 0;
+        }
+        if (play) {
+            app_open_game(app, &page->page.items[at], page->page.covers[at]);
+            app->browser.local_detail = 1;
+            app->request = REQUEST_NONE;
+        }
+    }
+    if (play) {
+        app_launch_begin(app, 0);
+    }
+    return 1;
+}
+
+/* Does what the row of a game's Options said, or shows the options left when that has gone. */
+static void game_action(skiff_app *app, app_game_choice choice) {
+    if (choice == GAME_CONNECT) {
+        connect_online(app);
+    } else if (choice == GAME_DOWNLOADS) {
+        downloads(app);
+    } else if (choice == GAME_REPLACE && replacement(app)) {
+        app_download(app);
+    } else if (choice == GAME_SYNC_SAVE && app->has_rom && app_saves_details_offered(app)) {
+        app_saves_details_sync(app);
+    } else {
+        panel(app, PANEL_GAME);
+    }
+}
+
 static void panel_input(skiff_app *app, unsigned a) {
     app_browser *b = &app->browser;
     size_t count = app->view.menu_count;
@@ -343,6 +475,7 @@ static void panel_input(skiff_app *app, unsigned a) {
     }
     app_panel kind = b->panel;
     size_t i = b->choice;
+    const app_game_choice game = i < b->game_menu_count ? b->game_menu[i] : GAME_DOWNLOADS;
     panel(app, PANEL_NONE);
     if (kind == PANEL_QUICK) {
         quick_action(app, i);
@@ -355,15 +488,15 @@ static void panel_input(skiff_app *app, unsigned a) {
         app->call.storage = app->config.storage;
         app->call.roots = app->config.roots;
         app_call_start(app, CALL_CLEAR_ART);
+    } else if (kind == PANEL_PAUSE && i == 1) {
+        app_launch_begin(app, 1);
     } else if (kind == PANEL_GAME) {
-        if (i == 0 && app->has_rom && app_saves_details_offered(app)) {
-            app_saves_details_sync(app);
-        } else {
-            downloads(app);
-        }
+        game_action(app, game);
     } else if (kind == PANEL_BROWSER) {
         if (i < 2) {
             app_browser_option(app, i);
+        } else if (i == (b->installed ? 2U : 4U)) {
+            (void)shortcut(app, 1);
         } else if (i == 2) {
             filter_next(app);
         } else {
@@ -403,6 +536,10 @@ int app_browser_input(skiff_app *app, unsigned a) {
         return 1;
     }
     if (a & SKIFF_UI_ACTION_EXTRA) {
+        if (app->offline) {
+            connect_online(app);
+            return 1;
+        }
         downloads(app);
         return 1;
     }
@@ -411,7 +548,7 @@ int app_browser_input(skiff_app *app, unsigned a) {
             panel(app, PANEL_GAME);
             return 1;
         }
-        if ((a & SKIFF_UI_ACTION_CONFIRM) && app_queue_job_for(app, app->rom.summary.id)) {
+        if ((a & SKIFF_UI_ACTION_CONFIRM) && app_primary_action(app) == PRIMARY_PROGRESS) {
             downloads(app);
             return 1;
         }
@@ -432,6 +569,10 @@ int app_browser_input(skiff_app *app, unsigned a) {
         return 1;
     }
     if (a & SKIFF_UI_ACTION_BACK) {
+        if (app->offline) {
+            panel(app, PANEL_QUICK);
+            return 1;
+        }
         if (b->home) {
             return 1;
         }
@@ -640,11 +781,44 @@ static void preference(const skiff_app *app, size_t i, char *out, size_t size) {
                                 enabled(app, app->settings.dynamic_backgrounds),
                                 enabled(app, app->settings.reduced_motion)};
         snprintf(out, size, "%s  /  %s", names[i], values[i]);
+    } else if (i == 5) {
+        snprintf(out, size, "%s  /  %s", app_words(app, "Start offline", "Iniciar sin conexión"),
+                 enabled(app, app->settings.start_offline));
     } else {
         snprintf(out, size, "%s",
                  app_words(app, "Clear artwork cache", "Borrar caché de carátulas"));
     }
 }
+static void game_option(skiff_app *app, app_game_choice choice, const char *label) {
+    app->browser.game_menu[app->browser.game_menu_count++] = choice;
+    option(app, label);
+}
+
+/* A game's Options; the cursor stays on what it was on when a row joins or leaves. */
+static void game_menu_view(skiff_app *app) {
+    app_browser *b = &app->browser;
+    const int had = b->choice < b->game_menu_count;
+    const app_game_choice chosen = had ? b->game_menu[b->choice] : GAME_DOWNLOADS;
+    b->game_menu_count = 0;
+    if (app->offline) {
+        game_option(app, GAME_CONNECT, app_words(app, "Connect to RomM", "Conectar a RomM"));
+    } else {
+        const char *replace = replacement(app);
+        if (replace) {
+            game_option(app, GAME_REPLACE, replace);
+        }
+        if (app->has_rom && app_saves_details_offered(app)) {
+            game_option(app, GAME_SYNC_SAVE, app_text(app, SKIFF_TEXT_SYNC_SAVE));
+        }
+        game_option(app, GAME_DOWNLOADS, app_text(app, SKIFF_TEXT_DOWNLOADS));
+    }
+    for (size_t i = 0; had && i < b->game_menu_count; i++) {
+        if (b->game_menu[i] == chosen) {
+            app->view.menu_selected = b->choice = i;
+        }
+    }
+}
+
 static void menu_view(skiff_app *app) {
     skiff_app_view *v = &app->view;
     app_browser *b = &app->browser;
@@ -654,6 +828,12 @@ static void menu_view(skiff_app *app) {
     case PANEL_NONE:
         return;
     case PANEL_QUICK:
+        if (app->offline) {
+            option(app, app_words(app, "Installed", "Instalados"));
+            option(app, app_text(app, SKIFF_TEXT_SETTINGS));
+            option(app, app_words(app, "Connect to RomM", "Conectar a RomM"));
+            break;
+        }
         option(app, app_words(app, "Home", "Inicio"));
         option(app, shelf_name(app, SYSTEMS));
         option(app, app_words(app, "Installed", "Instalados"));
@@ -684,13 +864,17 @@ static void menu_view(skiff_app *app) {
             snprintf(line, sizeof line, "%s  /  %s", app_words(app, "Source", "Origen"), source);
             option(app, line);
         }
+        if (shortcut(app, 0)) {
+            option(app, app_words(app, "Play", "Jugar"));
+        }
         break;
     }
+    case PANEL_PAUSE:
+        option(app, app_text(app, SKIFF_TEXT_CANCEL));
+        option(app, app_words(app, "Pause downloads & play", "Pausar descargas y jugar"));
+        break;
     case PANEL_GAME:
-        if (app->has_rom && app_saves_details_offered(app)) {
-            option(app, app_text(app, SKIFF_TEXT_SYNC_SAVE));
-        }
-        option(app, app_text(app, SKIFF_TEXT_DOWNLOADS));
+        game_menu_view(app);
         break;
     case PANEL_CLEAR:
         option(app, app_text(app, SKIFF_TEXT_CANCEL));
@@ -725,7 +909,7 @@ static void tile(skiff_app *app, skiff_app_row *r, size_t index) {
             return;
         }
         title = local.title[0] ? local.title : local.file_name;
-        r->system = local_system(local.path);
+        r->system = app_local_system(local.path);
         id = local.rom_id;
         bytes = local.size;
         path = local.cover;
@@ -816,7 +1000,9 @@ static void shelf_view(skiff_app *app) {
     v->list = *active_list(app);
     if (b->home || b->installed) {
         snprintf(v->title, sizeof v->title, "%s",
-                 b->home ? "Skiff" : app_words(app, "Installed", "Instalados"));
+                 app->offline ? app_words(app, "Installed · Offline", "Instalados · Sin conexión")
+                 : b->home    ? "Skiff"
+                              : app_words(app, "Installed", "Instalados"));
         snprintf(v->shelf, sizeof v->shelf, "%s", shelf_name(app, b->shelf));
         if (b->home && b->shelf == SYSTEMS) {
             memcpy(v->preview, b->previews, sizeof v->preview);
@@ -845,8 +1031,11 @@ static void shelf_view(skiff_app *app) {
         v->row_count = 0;
         if (!v->list.count) {
             snprintf(v->lines[v->line_count++], SKIFF_TEXT_MAX, "%s",
-                     app_words(app, "No supported systems found in RomM.",
-                               "No hay sistemas compatibles en RomM."));
+                     app->offline
+                         ? app_words(app, "No installed games. Connect to RomM to download.",
+                                     "No hay juegos instalados. Conecta a RomM para descargar.")
+                         : app_words(app, "No supported systems found in RomM.",
+                                     "No hay sistemas compatibles en RomM."));
         } else {
             size_t left = v->list.count - v->list.first;
             v->row_count = left < v->list.rows ? left : v->list.rows;
@@ -900,7 +1089,9 @@ static void shelf_view(skiff_app *app) {
     if (!b->home && !b->installed && app_batch_offered(app)) {
         hint(v, SKIFF_UI_ACTION_START, app_text(app, SKIFF_TEXT_DOWNLOAD_ALL));
     } else {
-        hint(v, SKIFF_UI_ACTION_EXTRA, app_text(app, SKIFF_TEXT_DOWNLOADS));
+        hint(v, SKIFF_UI_ACTION_EXTRA,
+             app->offline ? app_words(app, "Connect", "Conectar")
+                          : app_text(app, SKIFF_TEXT_DOWNLOADS));
     }
     hint(v, SKIFF_UI_ACTION_SELECT, app_words(app, "Menu", "Menú"));
     if (!b->home) {
@@ -913,6 +1104,9 @@ void app_browser_view(skiff_app *app) {
     v->motion = !app->settings.reduced_motion;
     if (app->settings.dynamic_backgrounds && app->browser.slots) {
         v->tint = 0xff997040U;
+    }
+    if (app_offline_available(app)) {
+        hint(v, SKIFF_UI_ACTION_EXTRA, app_words(app, "Play offline", "Jugar sin conexión"));
     }
     if (v->screen == SKIFF_APP_SCREEN_LIBRARY) {
         shelf_view(app);
@@ -934,7 +1128,7 @@ void app_browser_view(skiff_app *app) {
         snprintf(v->title, sizeof v->title, "%s", app_words(app, "PSP Saves", "Partidas PSP"));
     }
     if (v->screen == SKIFF_APP_SCREEN_SETTINGS) {
-        for (size_t i = 0; i < 5; i++) {
+        for (size_t i = 0; i < 6; i++) {
             skiff_app_row *r = &v->rows[v->row_count++];
             preference(app, i, r->label, sizeof r->label);
             r->new_group = i == 0 || i == 2 || i == 4;
@@ -945,7 +1139,7 @@ void app_browser_view(skiff_app *app) {
             app_words(app, "Saves", "Partidas"),        app_words(app, "Downloads", "Descargas"),
             app_words(app, "Library", "Biblioteca"),    "",
             app_words(app, "Appearance", "Apariencia"), "",
-            app_words(app, "Storage", "Espacio")};
+            app_words(app, "Storage", "Espacio"),       app_words(app, "Startup", "Inicio")};
         for (size_t i = 0; i < sizeof sections / sizeof sections[0]; i++) {
             snprintf(v->rows[i].badge, sizeof v->rows[i].badge, "%s", sections[i]);
         }
@@ -962,21 +1156,22 @@ void app_browser_view(skiff_app *app) {
                      app_platform_slug(system_of(app, app->rom.summary.platform_id)));
         }
         snprintf(v->status, sizeof v->status, "%s",
-                 app_platform_label(system_of(app, app->rom.summary.platform_id)));
+                 app_platform_label(app->browser.installed
+                                        ? app_local_system(app->browser.location)
+                                        : system_of(app, app->rom.summary.platform_id)));
         v->hint_count = 0;
-        if (app_queue_job_for(app, app->rom.summary.id)) {
-            hint(v, SKIFF_UI_ACTION_CONFIRM, app_text(app, SKIFF_TEXT_DOWNLOADS));
-        } else if (app->has_rom && app_details_refusal(app) == SKIFF_TEXT_COUNT) {
-            app_lock_manifest(app);
-            skiff_install_state state = skiff_install_state_of(app->manifest, &app->rom.summary);
-            app_unlock_manifest(app);
-            hint(v, SKIFF_UI_ACTION_CONFIRM,
-                 state == SKIFF_INSTALL_NOT_INSTALLED ? app_text(app, SKIFF_TEXT_DOWNLOAD)
-                 : state == SKIFF_INSTALL_INSTALLED   ? app_words(app, "Replace", "Reemplazar")
-                                                      : app_words(app, "Update", "Actualizar"));
+        app_primary action = app_primary_action(app);
+        if (action != PRIMARY_NONE) {
+            hint(v, SKIFF_UI_ACTION_CONFIRM, app_primary_label(app, action));
         }
-        hint(v, SKIFF_UI_ACTION_MENU, app_words(app, "Options", "Opciones"));
-        hint(v, SKIFF_UI_ACTION_EXTRA, app_text(app, SKIFF_TEXT_DOWNLOADS));
+        /* Wait for the complete menu so an incoming Update or Sync save
+         * cannot replace Downloads under the player's cursor. */
+        if (app->has_rom || app->browser.local_detail) {
+            hint(v, SKIFF_UI_ACTION_MENU, app_words(app, "Options", "Opciones"));
+        }
+        hint(v, SKIFF_UI_ACTION_EXTRA,
+             app->offline ? app_words(app, "Connect", "Conectar")
+                          : app_text(app, SKIFF_TEXT_DOWNLOADS));
         hint(v, SKIFF_UI_ACTION_BACK, app_text(app, SKIFF_TEXT_BACK));
     }
     app_browser *b = &app->browser;
@@ -989,4 +1184,11 @@ void app_browser_view(skiff_app *app) {
     v->tinted_ms = b->tinted_ms;
     v->shelf_ms = b->shelf_ms;
     menu_view(app);
+    if (v->menu_count && b->choice >= v->menu_count) {
+        v->menu_selected = b->choice = 0;
+    }
+    if (app->launch.pending) {
+        v->hint_count = 0;
+        hint(v, SKIFF_UI_ACTION_BACK, app_text(app, SKIFF_TEXT_CANCEL));
+    }
 }

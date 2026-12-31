@@ -936,7 +936,9 @@ static const char *check_ps1_eboot(const char *path) {
     if (err != SKIFF_OK) {
         return storage_failure("could not write the scratch EBOOT", err);
     }
-    err = skiff_disc_image_check(run_env->storage, path, sizeof pbp, SKIFF_ROMM_FORMAT_PBP);
+    skiff_launch_target target = {.size = sizeof pbp, .format = SKIFF_ROMM_FORMAT_PBP};
+    snprintf(target.path, sizeof target.path, "%s", path);
+    err = skiff_launch_validate(run_env->storage, &target);
     if (err != SKIFF_OK) {
         return storage_failure("a whole PS1 EBOOT did not pass", err);
     }

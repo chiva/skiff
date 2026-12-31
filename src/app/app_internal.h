@@ -158,6 +158,8 @@ typedef enum app_call_kind {
     /* The Memory Stick's free space at startup: its first count reads the whole FAT (3 s on a
      * PSP-1000, S1), so it runs off the screen while the Wi-Fi joins. */
     CALL_FREE_SPACE,
+    CALL_LAUNCH,
+    CALL_PREFERENCES,
     CALL_STARTUP,
     CALL_QUEUE_EDIT,
 } app_call_kind;
@@ -305,8 +307,17 @@ typedef enum app_panel {
     PANEL_QUICK,
     PANEL_BROWSER,
     PANEL_GAME,
+    PANEL_PAUSE,
     PANEL_CLEAR
 } app_panel;
+/* What a row of a game's Options does. */
+typedef enum app_game_choice {
+    GAME_CONNECT,
+    GAME_REPLACE,
+    GAME_SYNC_SAVE,
+    GAME_DOWNLOADS,
+    GAME_CHOICE_COUNT
+} app_game_choice;
 #define APP_ART_SLOTS 7
 typedef struct app_art {
     skiff_cover *image;
@@ -330,6 +341,10 @@ typedef struct app_browser {
     int return_details, direct_saves, collection_from_home;
     app_shelf shelf;
     app_panel panel;
+    /* The rows a game's Options showed last: a download that ends meanwhile changes them, never
+     * what the row under the cursor does. */
+    app_game_choice game_menu[GAME_CHOICE_COUNT];
+    size_t game_menu_count;
     size_t choice;
     size_t position[SHELF_COUNT], system_pos[APP_PLATFORM_COUNT];
     size_t resume;
@@ -372,7 +387,12 @@ typedef struct app_call {
     /* Out: what the request returned. */
     skiff_romm_server server;
     skiff_romm_platform platforms[APP_PLATFORM_COUNT];
-    skiff_romm_rom_page page;
+    /* The caller can either fetch a page or persist a private copy of config.ini.
+     * Never borrow the UI's text buffers while the player can still edit them. */
+    union {
+        skiff_romm_rom_page page;
+        char preferences[SKIFF_CONFIG_TEXT_MAX + 1];
+    };
     skiff_romm_rom rom;
     skiff_romm_collection_list collections;
     /* In and out: a poll reads the pairing and may lengthen its interval; the approval's token.
@@ -489,6 +509,13 @@ struct skiff_app {
     skiff_app_env env;
     skiff_app_view view;
     app_browser browser;
+    int offline, offline_requested, forgotten;
+    skiff_err install_error;
+    struct {
+        skiff_launch_target target;
+        int pending, ready, missing, cancel;
+        int64_t started;
+    } launch;
     int64_t last_refresh_ms;
 
     /* config.ini: its text as on the Memory Stick, and parsed. */
@@ -618,6 +645,7 @@ struct skiff_app {
     app_header_text note;
     /* An address waiting for the player to confirm that downloads will be cancelled. */
     char pending_url[SKIFF_CONFIG_URL_MAX];
+    int preferences_pending;
     char config_text[SKIFF_CONFIG_TEXT_MAX + 1];
     char edit_text[SKIFF_CONFIG_TEXT_MAX + 1];
 };
@@ -634,10 +662,13 @@ void app_show_text(skiff_app *app, skiff_text_id title, const char *text, app_me
 void app_confirm(skiff_app *app, skiff_text_id question, app_confirm_action action, uint32_t job);
 /* Adds text, wrapped, under the message on screen. */
 void app_message_add(skiff_app *app, const char *text);
-/* Sets key in section of config.ini, saves the file and parses it again. */
+/* Validate a config.ini edit. UI preferences take effect immediately and save on
+ * the caller thread. Other changes must be saved before taking effect. */
 skiff_err app_config_set(skiff_app *app, const char *section, const char *key, const char *value,
                          skiff_config_issue *issue);
 skiff_err app_config_replace(skiff_app *app, const char *text, size_t length);
+skiff_err app_preferences_run(skiff_app *app);
+void app_preferences_done(skiff_app *app);
 void app_note(skiff_app *app, const char *text);
 /* A note the name fills: id with {1}, the name shortened to fit the header (app_header_text). */
 void app_note_named(skiff_app *app, skiff_text_id id, const char *name);
@@ -730,6 +761,31 @@ void app_home(skiff_app *app, app_shelf shelf);
 int app_browser_input(skiff_app *app, unsigned actions);
 void app_browser_view(skiff_app *app);
 void app_browser_idle(skiff_app *app);
+void app_offline(skiff_app *app);
+int app_offline_available(const skiff_app *app);
+void app_launch_begin(skiff_app *app, int pause);
+void app_launch_update(skiff_app *app, unsigned actions);
+skiff_err app_launch_run(skiff_app *app);
+/* Saves installed.json as the manifest is now: from the worker, or a call while it is held. */
+skiff_err app_save_installed(skiff_app *app);
+void app_launch_done(skiff_app *app);
+int app_playable(skiff_app *app, const skiff_romm_rom_summary *rom, const char *path);
+int app_local_system(const char *path);
+void app_download(skiff_app *app);
+typedef enum app_primary {
+    PRIMARY_NONE,
+    PRIMARY_DOWNLOAD,
+    PRIMARY_PLAY,
+    PRIMARY_PROGRESS,
+    PRIMARY_INFORMATION,
+    PRIMARY_UNSUPPORTED,
+    PRIMARY_FIRMWARE,
+    PRIMARY_MISSING
+} app_primary;
+app_primary app_primary_action(skiff_app *app);
+const char *app_primary_label(const skiff_app *app, app_primary action);
+void app_primary_select(skiff_app *app);
+void app_pause_panel(skiff_app *app);
 void app_browser_lists(skiff_app *app);
 /* RomM's platforms changed under the list shown: it is listed again, from the row it was on when it
  * is still the same_list. */

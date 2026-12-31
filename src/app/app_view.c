@@ -1054,15 +1054,20 @@ static void details_view(skiff_app *app) {
     add_name_within(app, rom->name[0] != '\0' ? rom->name : rom->fs_name, width,
                     SKIFF_APP_LINE_HEADING);
     if (app->browser.local_detail) {
-        add_text_within(app, SKIFF_TEXT_INSTALLED, width);
+        if (app->launch.missing) {
+            add_wrapped_within(app, app_words(app, "File missing", "Falta el archivo"), width);
+        } else {
+            add_text_within(app, SKIFF_TEXT_INSTALLED, width);
+        }
         add_wrapped_within(app, app->browser.location, width);
         char size[32];
         app_format_bytes(app, rom->size, size, sizeof size);
         add_fitted_line(app, size, width);
         add_free_space_within(app, width);
         add_wrapped_within(app,
-                           app_words(app, "Local copy. Server details unavailable.",
-                                     "Copia local. No hay datos del servidor."),
+                           app->offline ? app_words(app, "Offline", "Sin conexión")
+                                        : app_words(app, "Local copy. Server details unavailable.",
+                                                    "Copia local. No hay datos del servidor."),
                            width);
         return;
     }
@@ -1147,7 +1152,10 @@ static void progress_lines(skiff_app *app) {
     if (progress->has_rate && skiff_ui_progress_eta(progress, &seconds)) {
         char rate[SKIFF_APP_DETAIL_MAX];
         char left[SKIFF_APP_DETAIL_MAX];
-        app_format_bytes(app, progress->rate, rate, sizeof rate);
+        if (skiff_ui_format_rate(progress->rate, app_text(app, SKIFF_TEXT_DECIMAL_SEPARATOR), rate,
+                                 sizeof rate) != SKIFF_OK) {
+            return;
+        }
         if (skiff_ui_format_duration(seconds, left, sizeof left) != SKIFF_OK) {
             left[0] = '\0';
         }
@@ -1287,7 +1295,7 @@ static void settings_view(skiff_app *app) {
     }
     add_free_space(app);
     skiff_ui_list_set_count(&app->settings_list,
-                            APP_SETTINGS_ROW_COUNT + (app->config.classic_navigation ? 0U : 5U));
+                            APP_SETTINGS_ROW_COUNT + (app->config.classic_navigation ? 0U : 6U));
     view->has_list = 1;
     view->list = app->settings_list;
     char text[SKIFF_TEXT_MAX];
@@ -1318,6 +1326,11 @@ static void settings_view(skiff_app *app) {
     }
     app_sends_row(app, view->rows[3].label, sizeof view->rows[3].label, &view->rows[3].dim);
     view->row_count = APP_SETTINGS_ROW_COUNT;
+    if (app->offline) {
+        for (size_t i = 0; i < view->row_count; ++i) {
+            view->rows[i].dim = 1;
+        }
+    }
     add_hint(app, SKIFF_UI_ACTION_CONFIRM, SKIFF_TEXT_SELECT);
     add_hint(app, SKIFF_UI_ACTION_BACK, SKIFF_TEXT_BACK);
 }
@@ -1376,6 +1389,23 @@ static void confirm_view(skiff_app *app) {
     add_hint(app, SKIFF_UI_ACTION_BACK, SKIFF_TEXT_CANCEL);
 }
 
+/* Only the game the player asked about gets a waiting panel. Use the UI's
+ * copies of the game so a worker can update the call's result independently. */
+static const char *details_save_wait(const skiff_app *app) {
+    const app_saves *s = app->saves;
+    const int running = s->running_origin == SAVES_FROM_DETAILS;
+    const uint64_t id = app->rom.summary.id;
+    if (s->one.rom_id == id && ((s->want_one && s->one_origin == SAVES_FROM_DETAILS) ||
+                                (running && app->call.kind == CALL_SAVES_CHECK))) {
+        return app_text(app, SKIFF_TEXT_SAVES_CHECKING);
+    }
+    if (s->apply_game.rom_id == id && ((s->want_apply && s->apply_origin == SAVES_FROM_DETAILS) ||
+                                       (running && app->call.kind == CALL_SAVES_APPLY))) {
+        return app_words(app, "Syncing save...", "Sincronizando partida...");
+    }
+    return NULL;
+}
+
 void app_view_build(skiff_app *app) {
     skiff_app_view *view = &app->view;
     memset(view, 0, sizeof *view);
@@ -1428,11 +1458,20 @@ void app_view_build(skiff_app *app) {
     if (!app->config.classic_navigation) {
         app_browser_view(app);
     }
+    if (app->screen == SKIFF_APP_SCREEN_DETAILS && app->has_rom &&
+        !app->config.classic_navigation) {
+        view->save_wait = details_save_wait(app);
+        if (view->save_wait) {
+            view->hint_count = 0;
+            add_hint(app, SKIFF_UI_ACTION_BACK, SKIFF_TEXT_BACK);
+        }
+    }
     /* "Checking saves...", "Syncing ...": in the header while the browsing screens show. */
     const int browsing =
         app->screen == SKIFF_APP_SCREEN_LIBRARY || app->screen == SKIFF_APP_SCREEN_DETAILS ||
         app->screen == SKIFF_APP_SCREEN_SAVES || app->screen == SKIFF_APP_SCREEN_SAVE_BACKUPS;
-    if (browsing && app->saves->activity.text[0] != '\0' && app->batch.step == BATCH_NONE) {
+    if (browsing && !view->save_wait && app->saves->activity.text[0] != '\0' &&
+        app->batch.step == BATCH_NONE) {
         set_header_text(app, &app->saves->activity);
     }
     /* Not over the choice between two saves: its header names the game it asks about. */

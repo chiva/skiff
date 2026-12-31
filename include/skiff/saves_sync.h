@@ -78,6 +78,9 @@ int skiff_saves_tree_changed(const skiff_saves_tree_summary *then,
 #define SKIFF_SAVES_BASELINE_BYTES_MAX ((size_t)192 * 1024)
 /* Ids are JSON numbers, which cJSON prints with 15 significant digits. */
 #define SKIFF_SAVES_ID_MAX 999999999999999ULL
+/* The server_save_id of a sync RomM has not confirmed yet: no real save has it, so the next check
+ * finds the saves in step under another id (server_id_moved) and tells RomM again. */
+#define SKIFF_SAVES_ID_UNCONFIRMED SKIFF_SAVES_ID_MAX
 
 typedef struct skiff_saves_baseline_entry {
     char save_target[SKIFF_SAVES_TARGET_SIZE];

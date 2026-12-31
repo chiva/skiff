@@ -40,6 +40,12 @@ static skiff_err fetch_cover(app_call *call) {
 static void run(void *arg) {
     app_call *call = arg;
     switch (call->kind) {
+    case CALL_PREFERENCES:
+        call->err = app_preferences_run(call->app);
+        break;
+    case CALL_LAUNCH:
+        call->err = app_launch_run(call->app);
+        break;
     case CALL_STARTUP:
         call->err = app_start_run(call->app);
         break;
@@ -142,11 +148,11 @@ static void run(void *arg) {
  * touch the Memory Stick.
  */
 static int uses_network(const app_call *call) {
-    if (call->kind == CALL_STARTUP || call->kind == CALL_QUEUE_EDIT ||
-        call->kind == CALL_BATCH_SPACE || call->kind == CALL_BATCH_QUEUE ||
-        call->kind == CALL_SENDS_QUEUE || call->kind == CALL_SAVES_BACKUPS ||
-        call->kind == CALL_FREE_SPACE || call->kind == CALL_CLEAR_ART ||
-        (call->kind == CALL_COVER && call->cache_only)) {
+    if (call->kind == CALL_PREFERENCES || call->kind == CALL_LAUNCH || call->kind == CALL_STARTUP ||
+        call->kind == CALL_QUEUE_EDIT || call->kind == CALL_BATCH_SPACE ||
+        call->kind == CALL_BATCH_QUEUE || call->kind == CALL_SENDS_QUEUE ||
+        call->kind == CALL_SAVES_BACKUPS || call->kind == CALL_FREE_SPACE ||
+        call->kind == CALL_CLEAR_ART || (call->kind == CALL_COVER && call->cache_only)) {
         return 0;
     }
     return call->kind != CALL_SAVES_APPLY ||
@@ -181,14 +187,17 @@ void app_call_start(skiff_app *app, app_call_kind kind) {
     call->failed_to_start = 0;
     call->suspended = 0;
     call->suspends_at_start = app->env.suspends(app->env.ctx);
-    call->err = SKIFF_OK;
+    /* A quit can stop the caller before it consumes a submitted write.
+     * Until it actually runs, destruction must still flush the latest edit. */
+    call->err = kind == CALL_PREFERENCES ? SKIFF_ERR_CANCELLED : SKIFF_OK;
     call->romm = &app->romm;
     /* Kept apart from call->err: once started, the thread may write that before call_start()
      * returns. */
     const int settle = kind == CALL_SAVES_APPLY && call->saves.op == SAVES_OP_SETTLE;
     /* A settle and the startup free-space count touch only the Memory Stick: no client (nor
      * server, which there may not be yet) is needed for them. */
-    skiff_err launch = settle || kind == CALL_STARTUP || kind == CALL_QUEUE_EDIT ||
+    skiff_err launch = settle || kind == CALL_PREFERENCES || kind == CALL_LAUNCH ||
+                               kind == CALL_STARTUP || kind == CALL_QUEUE_EDIT ||
                                kind == CALL_FREE_SPACE || kind == CALL_CLEAR_ART ||
                                (kind == CALL_COVER && call->cache_only)
                            ? SKIFF_OK
@@ -206,8 +215,9 @@ void app_call_start(skiff_app *app, app_call_kind kind) {
 }
 
 void app_call_abandon(skiff_app *app) {
-    /* The startup free-space count belongs to no server or screen: it is always taken. */
-    if (!app_call_busy(app) || app->call.abandoned || app->call.kind == CALL_FREE_SPACE) {
+    /* Free space and preference writes belong to no screen. Always take their result. */
+    if (!app_call_busy(app) || app->call.abandoned || app->call.kind == CALL_PREFERENCES ||
+        app->call.kind == CALL_FREE_SPACE) {
         return;
     }
     app->call.abandoned = 1;
@@ -220,6 +230,12 @@ void app_call_abandon(skiff_app *app) {
 
 static void apply(skiff_app *app, app_call_kind kind) {
     switch (kind) {
+    case CALL_PREFERENCES:
+        app_preferences_done(app);
+        break;
+    case CALL_LAUNCH:
+        app_launch_done(app);
+        break;
     case CALL_STARTUP:
         app_start_done(app);
         break;

@@ -67,8 +67,8 @@ function(skiff_add_psp_app target title main_source)
     OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/pbp/${target}")
 endfunction()
 
-# Only the app carries the artwork: the check EBOOTs keep the default icon, so testers can tell
-# them apart from the app in the XMB.
+# Only the regular app carries PIC1. On a PSP, the XMB hides a selected entry's
+# title behind its background. Side-by-side diagnostic builds need visible titles.
 skiff_add_psp_app(skiff "${SKIFF_PBP_TITLE}" src/platform/psp/app_main.c
   ICON "${SKIFF_PBP_ICON}" BACKGROUND "${SKIFF_PBP_BACKGROUND}")
 
@@ -89,6 +89,7 @@ target_link_libraries(skiff_selftest PRIVATE skiff_psp_check)
 # (src/platform/psp/ark_sysctrl.S) because pspsdk ships none.
 enable_language(ASM)
 add_library(skiff_psp_ark OBJECT src/platform/psp/ark_sysctrl.S)
+target_compile_definitions(skiff_psp_ark PRIVATE SKIFF_LAUNCH_IMPORTS)
 target_compile_options(skiff_psp_ark PRIVATE ${SKIFF_PSP_SYSTEM_INCLUDES})
 target_include_directories(skiff_psp_ark PUBLIC src/platform/psp)
 
@@ -242,14 +243,52 @@ skiff_set_warnings(skiff_psp_app)
 set(SKIFF_PSP_APP_LIBRARIES
     skiff_psp_app skiff_net skiff_psp_net skiff_psp_storage skiff_psp_jobs skiff_psp_ui
     skiff_psp_dialog skiff_psp_ark skiff_psp_tls skiff_psp_entropy)
+target_sources(skiff PRIVATE src/platform/psp/launch_psp.c)
 target_link_libraries(skiff PRIVATE ${SKIFF_PSP_APP_LIBRARIES})
 
 # Opt-in hardware build with the same compiler flags and debug logging on.
 skiff_add_psp_app(skiff_diagnostics "Skiff diagnostics" src/platform/psp/app_main.c
-  ICON "${SKIFF_PBP_ICON}" BACKGROUND "${SKIFF_PBP_BACKGROUND}")
+  ICON "${SKIFF_PBP_ICON}")
 set_target_properties(skiff_diagnostics PROPERTIES EXCLUDE_FROM_ALL TRUE)
+target_sources(skiff_diagnostics PRIVATE src/platform/psp/launch_psp.c)
 target_compile_definitions(skiff_diagnostics PRIVATE SKIFF_DIAGNOSTICS)
 target_link_libraries(skiff_diagnostics PRIVATE ${SKIFF_PSP_APP_LIBRARIES})
+
+# Separate XMB folder and manifest for the four verified homebrew fixtures.
+skiff_add_psp_app(skiff_launcher_test "Skiff Launcher Test" src/platform/psp/app_main.c
+  ICON "${SKIFF_PBP_ICON}")
+target_sources(skiff_launcher_test PRIVATE src/platform/psp/launch_psp.c)
+target_compile_definitions(skiff_launcher_test PRIVATE SKIFF_DIAGNOSTICS)
+target_link_libraries(skiff_launcher_test PRIVATE ${SKIFF_PSP_APP_LIBRARIES})
+skiff_add_psp_app(skiff_launcher_smoke "Skiff launcher smoke" src/platform/psp/launcher_smoke.c)
+target_link_libraries(skiff_launcher_smoke PRIVATE ${SKIFF_PSP_APP_LIBRARIES} skiff_psp_check)
+set_target_properties(skiff_launcher_test skiff_launcher_smoke PROPERTIES EXCLUDE_FROM_ALL TRUE)
+
+skiff_add_psp_app(skiff_view_test "Skiff View Timing" src/platform/psp/view_test.c
+  ICON "${SKIFF_PBP_ICON}")
+target_include_directories(skiff_view_test PRIVATE src/app)
+target_link_libraries(skiff_view_test PRIVATE ${SKIFF_PSP_APP_LIBRARIES} skiff_psp_check)
+set_target_properties(skiff_view_test PROPERTIES EXCLUDE_FROM_ALL TRUE)
+
+skiff_add_psp_app(skiff_view_222 "Skiff View 222" src/platform/psp/view_test.c
+  ICON "${SKIFF_PBP_ICON}")
+target_include_directories(skiff_view_222 PRIVATE src/app)
+target_compile_definitions(skiff_view_222 PRIVATE SKIFF_VIEW_222)
+target_link_libraries(skiff_view_222 PRIVATE ${SKIFF_PSP_APP_LIBRARIES} skiff_psp_check)
+set_target_properties(skiff_view_222 PROPERTIES EXCLUDE_FROM_ALL TRUE)
+
+# Private roots and an explicit fixture list for the disposable LAN session.
+skiff_add_psp_app(skiff_field_test "Skiff Field Test" src/platform/psp/app_main.c
+  ICON "${SKIFF_PBP_ICON}")
+target_sources(skiff_field_test PRIVATE src/platform/psp/launch_psp.c src/platform/psp/field_test.c)
+target_compile_definitions(skiff_field_test PRIVATE SKIFF_DIAGNOSTICS SKIFF_FIELD_TEST)
+skiff_add_psp_app(skiff_field_smoke "Skiff field smoke" src/platform/psp/field_test.c)
+target_compile_definitions(skiff_field_smoke PRIVATE SKIFF_FIELD_SMOKE)
+foreach(target skiff_field_test skiff_field_smoke)
+  target_include_directories(${target} PRIVATE src/app "${CMAKE_CURRENT_BINARY_DIR}/../field")
+  target_link_libraries(${target} PRIVATE ${SKIFF_PSP_APP_LIBRARIES})
+  set_target_properties(${target} PROPERTIES EXCLUDE_FROM_ALL TRUE)
+endforeach()
 
 # App smoke test (emulator, never packaged): the app's own main with SKIFF_APP_SMOKE, which boots
 # without ARK or config.ini to the screen asking for the server, draws it and quits by itself.
@@ -286,7 +325,36 @@ target_link_libraries(skiff_gallery PRIVATE ${SKIFF_PSP_APP_LIBRARIES})
 
 # Standalone hardware exercise. Its fixture transport is never linked into the client.
 skiff_add_psp_app(skiff_offline "Skiff Offline" src/platform/psp/offline_main.c
-  ICON "${SKIFF_PBP_ICON}" BACKGROUND "${SKIFF_PBP_BACKGROUND}")
+  ICON "${SKIFF_PBP_ICON}")
 set_target_properties(skiff_offline PROPERTIES EXCLUDE_FROM_ALL TRUE)
 target_include_directories(skiff_offline PRIVATE src/app)
 target_link_libraries(skiff_offline PRIVATE ${SKIFF_PSP_APP_LIBRARIES} skiff_psp_check)
+
+# Isolated launch lab. The probe includes the exact sizes and CRCs produced by the lab
+# packer, so it is built separately after the discs. Never part of the production package.
+set(lab_dir "${CMAKE_CURRENT_BINARY_DIR}/../lab")
+set(lab_id 10)
+foreach(kind ISO CSO ZSO)
+  math(EXPR lab_id "${lab_id} + 1")
+  set(disc "${lab_dir}/${kind}/disc")
+  set(target "skiff_lab_${kind}")
+  file(WRITE "${disc}/UMD_DATA.BIN" "SKIF-000${lab_id}|00000000000000${lab_id}|0001|G")
+  skiff_add_psp_app(${target} "Skiff Lab ${kind}" tests/hardware/launch_check.c PRX)
+  set_target_properties(${target} PROPERTIES EXCLUDE_FROM_ALL TRUE)
+  target_compile_definitions(${target} PRIVATE SKIFF_LAB_DISC="${kind}")
+  target_link_libraries(${target} PRIVATE skiff_psp_check)
+  add_custom_command(TARGET ${target} POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${disc}/PSP_GAME/SYSDIR"
+    COMMAND ${CMAKE_COMMAND} -E copy "$<TARGET_FILE:${target}>.prx" "${disc}/PSP_GAME/SYSDIR/EBOOT.BIN"
+    COMMAND "${PSPDEV}/bin/mksfoex" -s CATEGORY=UG -s DISC_ID=SKIF000${lab_id}
+            -s DISC_VERSION=1.00 -d BOOTABLE=1 -d DISC_NUMBER=1 -d DISC_TOTAL=1
+            "Skiff Lab ${kind}" "${disc}/PSP_GAME/PARAM.SFO")
+endforeach()
+add_custom_target(skiff_lab_discs DEPENDS skiff_lab_ISO skiff_lab_CSO skiff_lab_ZSO)
+
+skiff_add_psp_app(skiff_launch_lab "Skiff Launch Lab" tests/hardware/launch_probe.c)
+set_target_properties(skiff_launch_lab PROPERTIES EXCLUDE_FROM_ALL TRUE)
+target_include_directories(skiff_launch_lab PRIVATE "${lab_dir}")
+target_sources(skiff_launch_lab PRIVATE src/platform/psp/launch_psp.c src/platform/psp/ark_sysctrl.S)
+target_compile_definitions(skiff_launch_lab PRIVATE SKIFF_LAUNCH_IMPORTS)
+target_link_libraries(skiff_launch_lab PRIVATE skiff_psp_storage skiff_psp_check)

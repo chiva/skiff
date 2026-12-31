@@ -250,6 +250,8 @@ typedef struct skiff_app_view {
     char shelf[64], next_shelf[64], selection[SKIFF_APP_LABEL_MAX], facts[96];
     char menu[8][64];
     size_t menu_count, menu_selected;
+    /* Localised static text while the player waits for this game's save. */
+    const char *save_wait;
     unsigned tint, previous_tint;
     int64_t tinted_ms, shelf_ms;
     char preview[5][24];
@@ -354,6 +356,8 @@ typedef struct skiff_app_env {
      * way). It may read 1 over a connection a request just failed on (net_failed()): RomM may have
      * been out of reach, or the router may have dropped the PSP. Never joins, never waits. */
     int (*net_online)(void *ctx);
+    /* Release an outstanding startup join when switching to local browsing. */
+    void (*leave_network)(void *ctx);
     /* A request failed with a network error: the connection is not to be trusted, though the
      * access point may still read as joined (a router that dropped an idle PSP). Until a join
      * succeeds, net_start() drops it and joins again from scratch. */
@@ -415,6 +419,9 @@ typedef struct skiff_app_config {
     int classic_navigation;
     /* Hardware measurement build. Leave the saved log preference untouched. */
     int diagnostics;
+    /* Only the production PSP entry point opts in after probing firmware. */
+    int launch_psp, launch_ps1;
+    int offline_grace_ms, recover_offline;
 } skiff_app_config;
 
 typedef struct skiff_app skiff_app;
@@ -449,6 +456,17 @@ void skiff_app_dialog_done(skiff_app *app, skiff_app_dialog_result result, const
 /* The player asked to quit (OK on a message that ends Skiff, such as a config.ini it cannot use).
  * The platform then stops the worker and calls skiff_app_destroy(), as it does for HOME -> Quit. */
 int skiff_app_quit_requested(const skiff_app *app);
+
+typedef struct skiff_launch_target {
+    char path[SKIFF_STORAGE_PATH_MAX];
+    uint64_t size;
+    skiff_romm_format format;
+    uint32_t suspends;
+} skiff_launch_target;
+
+/* Copies the validated handoff before the app and its storage are destroyed. */
+int skiff_app_launch_target(const skiff_app *app, skiff_launch_target *out);
+skiff_err skiff_launch_validate(skiff_storage *storage, const skiff_launch_target *target);
 
 /* The logger, once started (NULL before), for the platform's own lines. */
 skiff_log *skiff_app_log(const skiff_app *app);

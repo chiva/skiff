@@ -61,13 +61,16 @@ def write_iso(disc_dir, iso_path):
     )
 
 
-def compress_cso(iso):
+def compress_cso(iso, lz4=None):
     blocks = [iso[start : start + CSO_BLOCK_SIZE] for start in range(0, len(iso), CSO_BLOCK_SIZE)]
     offset = CSO_HEADER_SIZE + CSO_INDEX_ENTRY.size * (len(blocks) + 1)
     index, data = [], []
     for block in blocks:
-        packer = zlib.compressobj(DEFLATE_LEVEL, zlib.DEFLATED, DEFLATE_RAW_WBITS)
-        packed = packer.compress(block) + packer.flush()
+        if lz4:
+            packed = lz4.compress(block)
+        else:
+            packer = zlib.compressobj(DEFLATE_LEVEL, zlib.DEFLATED, DEFLATE_RAW_WBITS)
+            packed = packer.compress(block) + packer.flush()
         if len(packed) >= len(block):
             index.append(offset | CSO_PLAIN_BLOCK)
             packed = block
@@ -77,14 +80,14 @@ def compress_cso(iso):
         offset += len(packed)
     index.append(offset)
     header = CSO_HEADER.pack(
-        CSO_MAGIC, CSO_HEADER_SIZE, len(iso), CSO_BLOCK_SIZE, CSO_VERSION, CSO_ALIGN
+        b"ZISO" if lz4 else CSO_MAGIC, CSO_HEADER_SIZE, len(iso), CSO_BLOCK_SIZE, CSO_VERSION, CSO_ALIGN
     )
     return header + b"".join(CSO_INDEX_ENTRY.pack(entry) for entry in index) + b"".join(data)
 
 
-def decompress_cso(cso):
+def decompress_cso(cso, lz4=None):
     magic, _, total, block_size, version, align = CSO_HEADER.unpack_from(cso)
-    if magic != CSO_MAGIC or version != CSO_VERSION or block_size != CSO_BLOCK_SIZE:
+    if magic != (b"ZISO" if lz4 else CSO_MAGIC) or version != CSO_VERSION or block_size != CSO_BLOCK_SIZE:
         raise SystemExit("launch disc: the CSO header did not read back")
     count = (total + block_size - 1) // block_size
     entries = [
@@ -98,6 +101,8 @@ def decompress_cso(cso):
         block = cso[start:end]
         if entries[i] & CSO_PLAIN_BLOCK:
             out += block
+        elif lz4:
+            out += lz4.decompress(block, block_size)
         else:
             out += zlib.decompress(block, DEFLATE_RAW_WBITS)
     return bytes(out)

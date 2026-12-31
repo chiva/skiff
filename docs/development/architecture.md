@@ -322,6 +322,63 @@ dialogs and the network, and reaches it through `skiff_app_env`.
   with the log; a shorter value cannot be found reliably and registering it would withhold every
   line.
 
+## Offline library and launch
+
+`app_start_run` loads and reconciles the bounded manifest and runs save recovery
+on the existing caller. Square latches during startup. The UI can also enter Installed
+from server setup, connection or pairing before the worker starts. A configured server
+with installations gets a 1.2 second grace period before joining. With installations and
+WLAN switched off, or `[ui] start_offline = on`, startup goes straight to Installed.
+The queue stays on disk and no worker starts offline. Cover lookups use the configured
+server identity and the cached path, with no network fallback. Connecting goes back
+through the regular network, TLS and authentication code.
+
+`app_launch.c` resolves an installation under the manifest lock. A shelf selection
+pins the local path. A remote selection needs a unique matching ID and compatible
+platform. Only the logical ISO root with a single image filename, or one folder below
+the PS1 root containing `EBOOT.PBP`, can become a target. Paths must resolve and round
+trip on Skiff's own device. Legacy records can infer the system from the root. The
+existing disc checker reads bounded headers, including the POPS category and PSAR
+signature for PBP. These checks detect common damage but cannot prove authenticity,
+detect every equal-size substitution or guarantee a playable disc. Use trusted content.
+
+1. Reject saves in progress, unresolved recovery, remote queue edits and other
+   critical requests. Explicit pause is required for a live queue. A reversible
+   hold under the queue lock prevents new starts. Active stored transfers can
+   checkpoint, while unpack and conversion must finish. Completion publishes the
+   installation before the queue state. The caller waits on the commit lock, checks
+   write failures and validates the file. Back, suspend or timeout cancels preparation.
+2. On success the main thread copies the target, stops the worker and caller, destroys
+   the app, disconnects, releases TLS and stops graphics. Incomplete teardown blocks
+   execution. Reopen storage, validate again and sync the device. Check HOME and the
+   suspend counter immediately before LoadExec.
+3. [ARK parameters and source references](launch-lab.md#execution-contracts-and-limits)
+   live behind `launch_psp.c`. The probe checks exports, independently of the entropy
+   provider. No fallback weakens TLS. A returned call is an error. When teardown was
+   complete START recreates Skiff offline. Otherwise HOME lets the process exit.
+
+Successful LoadExec replaces Skiff. Quit normally goes to the XMB. An ARK launcher or
+plugin can change global exit behaviour. Skiff installs neither and writes no ARK
+configuration. A future emulator adapter would need a trusted local executable and
+an explicit per-emulator argument contract. Retro records currently expose only their
+location. There is no filesystem discovery or play history.
+
+### Saving interactive preferences
+
+View, artwork prefetch, dynamic colour, reduced motion and offline startup
+update the validated in-memory configuration immediately. `CALL_PREFERENCES`
+takes a private snapshot using the browsing caller's otherwise unused page
+buffer. New edits made during a write coalesce into the next snapshot. An
+unrelated screen change cannot cancel this call. The same crash-safe replace
+and device sync sequence runs on the caller. A failed write leaves the current
+session's choice visible and shows a localised warning. The next edit includes
+all current choices.
+
+Play waits for the user to retry while a save is outstanding. Account, network
+and server changes retain their synchronous commit rules. On HOME, only after
+both threads have joined, shutdown persists any queued edit the caller could
+not take. No new thread or persistent configuration buffer is needed.
+
 ## UI: GU + intraFont
 
 The UI draws with the PSP's GU directly and renders text with intraFont, rather than SDL2:
@@ -335,6 +392,14 @@ The UI draws with the PSP's GU directly and renders text with intraFont, rather 
   (curly quotes, dashes, the ellipsis) made ASCII when it is parsed (see
   [RomM integration](#romm-integration)): `ltn0.pgf`'s coverage past Latin-1 was not checked on
   hardware, and ASCII is certain.
+- With intraFont 4.1 in medium cache mode, the Latin font starts with an empty
+  256 × 256 texture. The PSP renderer uses four bits per texel (T4). Skiff
+  replaces the library allocation with a 32 KiB buffer aligned to a 64-byte
+  cache line, clears it and writes back and invalidates the range once.
+  The font writes newly decoded pixels through the uncached address so the
+  graphics chip can read them during the same print. Unload restores the
+  heap address before intraFont frees it. Recheck the texture format, cache
+  initialization and ownership when upgrading intraFont.
 - Japanese is not supported at first: intraFont loads a font file whole into the heap, and the
   Japanese one costs megabytes on a 32 MB PSP. If players ask for it, `jpn0.pgf` becomes the Latin
   font's fallback (`intraFontSetAltFont()`), loaded only when a string needs it. Text is UTF-8
@@ -706,9 +771,10 @@ network is back.
   power-off never leaves a half-written file under the final name.
 - **Progress**: `<target>.resume` records how many bytes of the `.part` file are on the device, the
   CRC-32 of exactly those bytes, the ETag and the file's expected size and CRC-32. Every 4 MiB
-  (`SKIFF_DOWNLOAD_CHECKPOINT_BYTES`, about 9 s at 470 KB/s) the buffered bytes are written and
-  synced first, then the `.resume` file is rewritten and synced, so it never vouches for bytes the
-  Memory Stick does not hold. An attempt that fails for any reason but the Memory Stick saves its
+  (`SKIFF_DOWNLOAD_CHECKPOINT_BYTES`, about 9 s at 470 kB/s) Skiff writes and syncs
+  the buffered bytes. Mid-transfer it closes and reopens the partial file at that offset
+  before publishing the next checkpoint. If a size query fails with an I/O error when
+  resuming, Skiff preserves both files for a retry. An attempt that fails for any reason but the Memory Stick saves its
   exact offset before returning. FAT has no atomic replace, so the file ends with a CRC-32 of its
   own lines: one cut short by a power loss is refused and the download starts over. A `.resume` file
   for another size or CRC-32, or a `.part` file shorter than its offset, also means starting over.
@@ -1015,6 +1081,11 @@ and nothing else changes.
   step from the stage (308, a notice) or, with a staged file missing or not its journalled size or
   the journal unreadable, leaves the folders as they are (309; the backup holds the old save). A
   recovery that fails otherwise blocks save sync until a launch finishes it.
+- Restore includes each file in CRC and content hash checks. It omits a
+  `._<name>` entry from staging and the replacement journal only when the
+  same folder contains the matching ordinary file and the entry carries the
+  macOS AppleDouble v2 signature. This avoids PSP FAT truncating `._DATA.BIN`
+  to `._DA`. The local and server baselines already track separate hashes.
 - **Backups**: `app:/saves-backup/<save_target>/<n>.zip`, made by every restore that replaces saves
   (a download, "Remove this PSP's", a backup restored), three per game and 32 MiB in all (the one
   just made is always kept), numbered across games so the oldest goes first without a clock.

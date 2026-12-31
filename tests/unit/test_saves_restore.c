@@ -302,6 +302,29 @@ static void backup_hash(uint32_t number, char *out) {
 
 /* ---- A restore ---- */
 
+static void test_restore_verifies_but_omits_paired_mac_metadata(void) {
+    static const char header[] = "\x00\x05\x16\x07\x00\x02\x00\x00"
+                                 "Mac OS X        "
+                                 "\x00\x02";
+    static const char ordinary[] = "an ordinary game file with a similar name";
+    put_folder(SOURCE "/" DATA00);
+    put_text(SOURCE "/" DATA00 "/DATA.BIN", NEW_DATA00);
+    put_file(SOURCE "/" DATA00 "/._DATA.BIN", header, sizeof header);
+    put_file(SOURCE "/" DATA00 "/._ORPHAN", header, sizeof header);
+    put_text(SOURCE "/" DATA00 "/OTHER", "other");
+    put_text(SOURCE "/" DATA00 "/._OTHER", ordinary);
+    write_source_unit();
+    skiff_saves_restore_report report;
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_saves_restore_checked(&storage.base, &roots, UNIT_PATH,
+                                                                GAME, new_hash, &report));
+    TEST_ASSERT_EQUAL_STRING(new_hash, report.content_hash);
+    assert_text(NEW_DATA00, SAVES "/" DATA00 "/DATA.BIN");
+    TEST_ASSERT_FALSE(exists(SAVES "/" DATA00 "/._DATA.BIN"));
+    TEST_ASSERT_TRUE(exists(SAVES "/" DATA00 "/._ORPHAN"));
+    assert_text(ordinary, SAVES "/" DATA00 "/._OTHER");
+    assert_work_clean();
+}
+
 static void test_restore_replaces_removes_and_adds_folders_after_a_backup(void) {
     prepare();
     skiff_saves_restore_report report;
@@ -1116,6 +1139,7 @@ static void test_backup_helpers_check_their_arguments(void) {
 
 int main(void) {
     UNITY_BEGIN();
+    RUN_TEST(test_restore_verifies_but_omits_paired_mac_metadata);
     RUN_TEST(test_restore_replaces_removes_and_adds_folders_after_a_backup);
     RUN_TEST(test_folders_reach_rmdir_only_once_emptied);
     RUN_TEST(test_a_restore_of_the_same_unit_twice_ends_the_same);

@@ -372,8 +372,21 @@ void app_rom_done(skiff_app *app) {
 }
 
 /* The key of the details screen's ROM's cover, from the server it is browsed on. */
+static skiff_cover_key art_key(const skiff_app *app, uint64_t id, const char *path) {
+    if (app->romm.base_url[0]) {
+        return skiff_cover_key_of(app->romm.base_url, id, path);
+    }
+    char base[SKIFF_CONFIG_URL_MAX];
+    snprintf(base, sizeof base, "%s", app->settings.server_url);
+    size_t n = strlen(base);
+    while (n && base[n - 1] == '/') {
+        base[--n] = 0;
+    }
+    return skiff_cover_key_of(base, id, path);
+}
+
 static skiff_cover_key current_cover_key(const skiff_app *app) {
-    return skiff_cover_key_of(app->romm.base_url, app->rom.summary.id, app->rom.cover_path);
+    return art_key(app, app->rom.summary.id, app->rom.cover_path);
 }
 
 static int same_cover(const skiff_cover_key *a, const skiff_cover_key *b) {
@@ -420,7 +433,7 @@ const app_art *app_art_find(skiff_app *app, uint64_t id, const char *path) {
     if (!path || !*path) {
         return NULL;
     }
-    skiff_cover_key key = skiff_cover_key_of(app->romm.base_url, id, path);
+    skiff_cover_key key = art_key(app, id, path);
     for (size_t i = 0; i < app->browser.slots; i++) {
         app_art *a = &app->browser.art[i];
         if (a->used && same_cover(&a->key, &key)) {
@@ -441,7 +454,7 @@ void app_art_load(skiff_app *app, uint64_t id, const char *path, int cache_only)
         return;
     }
     app_call *call = &app->call;
-    call->cover_key = skiff_cover_key_of(app->romm.base_url, id, path);
+    call->cover_key = art_key(app, id, path);
     call->speculative = app->screen != SKIFF_APP_SCREEN_DETAILS;
     if (call->speculative) {
         for (size_t i = 0; i < APP_ART_SLOTS; i++) {
@@ -581,8 +594,9 @@ void app_request_run(skiff_app *app) {
     app->request = REQUEST_NONE;
     /* A cover is never worth joining the Wi-Fi again for: the game shows without it. */
     if (request == REQUEST_COVER) {
-        if (app->net_joined && app->screen == SKIFF_APP_SCREEN_DETAILS) {
-            app_art_load(app, app->rom.summary.id, app->rom.cover_path, 0);
+        if ((app->browser.local_detail || app->net_joined) &&
+            app->screen == SKIFF_APP_SCREEN_DETAILS) {
+            app_art_load(app, app->rom.summary.id, app->rom.cover_path, app->browser.local_detail);
         }
         return;
     }
@@ -875,8 +889,18 @@ void app_open_game(skiff_app *app, const skiff_romm_rom_summary *rom, const char
     app_details_forget_description(app);
     app_set_screen(app, SKIFF_APP_SCREEN_DETAILS);
     (void)app_art_find(app, rom->id, cover);
+    app->launch.missing = 0;
+    if (!app->browser.installed) {
+        app->browser.location[0] = 0;
+        app_lock_manifest(app);
+        const skiff_install_record *r = skiff_install_manifest_find_rom(app->manifest, rom->id);
+        if (r) {
+            snprintf(app->browser.location, sizeof app->browser.location, "%s", r->path);
+        }
+        app_unlock_manifest(app);
+    }
     app->browser.local_detail = app->browser.installed && (!app->net_joined || !rom->platform_id);
-    app->request = app->browser.local_detail ? REQUEST_NONE : REQUEST_ROM;
+    app->request = app->browser.local_detail ? REQUEST_COVER : REQUEST_ROM;
 }
 
 /* ---- Details and downloading ---- */
@@ -1028,8 +1052,9 @@ size_t app_installed_records_free(skiff_app *app) {
     return taken < SKIFF_INSTALL_RECORDS_MAX ? SKIFF_INSTALL_RECORDS_MAX - taken : 0;
 }
 
-static void download(skiff_app *app) {
-    if (app_details_refusal(app) != SKIFF_TEXT_COUNT) {
+void app_download(skiff_app *app) {
+    if (app->offline || !app->has_rom || app_sends_queueing(app) ||
+        app_details_refusal(app) != SKIFF_TEXT_COUNT) {
         return;
     }
     if (app_queue_job_for(app, app->rom.summary.id) != NULL) {
@@ -1116,8 +1141,12 @@ void app_details_update(skiff_app *app, unsigned actions) {
         return;
     }
     /* Not while games sent from RomM are queued (well under a second): their room is counted. */
+    if ((actions & SKIFF_UI_ACTION_CONFIRM) && !app->config.classic_navigation) {
+        app_primary_select(app);
+        return;
+    }
     if ((actions & SKIFF_UI_ACTION_CONFIRM) && app->has_rom && !app_sends_queueing(app)) {
-        download(app);
+        app_download(app);
         return;
     }
     if (actions & SKIFF_UI_ACTION_EXTRA) {

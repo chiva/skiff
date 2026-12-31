@@ -346,6 +346,13 @@ size_t skiff_jobs_list(skiff_jobs *jobs, skiff_job *out, size_t capacity);
  * latest progress. */
 int skiff_jobs_next_event(skiff_jobs *jobs, skiff_jobs_event *out);
 
+/* Hold the runner for a launch. Refuses an active conversion or unpack, and
+ * requires explicit permission to checkpoint a stored download. Release on abort.
+ * After the active job drains, barrier waits for its last queue commit off the UI. */
+int skiff_jobs_hold(skiff_jobs *jobs, int pause);
+void skiff_jobs_release(skiff_jobs *jobs);
+skiff_err skiff_jobs_barrier(skiff_jobs *jobs);
+
 /* Asks the runner to stop as soon as it can (Skiff is quitting): the active job stays queued, with
  * its progress saved, and no other job starts on this queue (the request is never cleared). */
 void skiff_jobs_request_stop(skiff_jobs *jobs);

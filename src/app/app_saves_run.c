@@ -929,6 +929,24 @@ static skiff_err upload(app_call *call, apply_scratch *a, int overwrite) {
     return record(call, game);
 }
 
+/*
+ * RomM's save is on the Memory Stick, but RomM could not be told. When both sides hash the same the
+ * next check settles it. When they do not (the restore left out macOS's files, or a folder an
+ * install holds), only a baseline tells this from a conflict: it is recorded as unconfirmed.
+ */
+static void keep_unconfirmed(app_call *call, apply_scratch *a) {
+    app_save_game restored = call->saves.game;
+    if (read_local(call, &a->unit, 1, &restored) != SKIFF_OK ||
+        restored.problem != SAVE_PROBLEM_NONE ||
+        (restored.has_local && strcmp(restored.local_hash, restored.server_hash) == 0)) {
+        return;
+    }
+    restored.server_save_id = SKIFF_SAVES_ID_UNCONFIRMED;
+    if (record(call, &restored) == SKIFF_OK) {
+        call->saves.baseline_pending = 1;
+    }
+}
+
 static skiff_err download(app_call *call, apply_scratch *a) {
     app_save_game *game = &call->saves.game;
     const int64_t started = call->now_ms(call->clock_ctx);
@@ -980,11 +998,11 @@ static skiff_err download(app_call *call, apply_scratch *a) {
     if (err != SKIFF_OK) {
         return err;
     }
-    /* RomM records what this PSP holds only now; without it, the next check finds both sides the
-     * same and records the baseline then. */
+    /* RomM records what this PSP holds only now; without it, the next check tells it again. */
     err = skiff_romm_saves_downloaded(call->romm, game->server_save_id, call->saves.device_id,
                                       game->server_hash);
     if (err != SKIFF_OK) {
+        keep_unconfirmed(call, a);
         return err;
     }
     /* L as the folders now are: a folder an install holds stays out of the unit. */

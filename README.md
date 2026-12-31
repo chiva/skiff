@@ -41,7 +41,7 @@ Skiff is an independent project. It is not made by or affiliated with the RomM t
 | | Now | Later |
 |---|---|---|
 | Browse your RomM PSP library with installed / not installed status | ✅ | |
-| Download PSP games (ISO, CSO) to `ms0:/ISO/`, resuming broken downloads | ✅ | |
+| Download PSP games (ISO, CSO, ZSO) to `ms0:/ISO/`, resuming broken downloads | ✅ | |
 | Pair with RomM by approving a code in the web UI (no typing tokens) | ✅ | |
 | HTTPS, your own certificate authority, and client certificates (mTLS) | ✅ | |
 | Cover art beside each game's details, kept on the Memory Stick (0.3.0) | ✅ | |
@@ -51,6 +51,7 @@ Skiff is an independent project. It is not made by or affiliated with the RomM t
 | Get games sent from RomM's web UI (Install on device, RomM 5.4) (0.5.0) | ✅ | |
 | PSP games stored as CHD, converted to CSO by RomM 5.4 as they download (0.7.0) | ✅ | |
 | PS1 games into `PSP/GAME`, stored as `EBOOT.PBP`, or as CHD or `.cue` with its tracks that RomM converts (after 0.7.0; converting needs a RomM that converts PS1 discs) | ✅ | |
+| [Play installed PSP and PS1 games](docs/guide/04-connect-to-romm.md#play-installed-games) directly on compatible ARK firmware, including offline | ✅ | |
 | PS1 games of several discs | | ✅ |
 | NES, SNES, Game Boy, Game Boy Color and GBA games into `ROMS/<system>`, for the PSP emulator of your choice ([tested on a PSP-1000](docs/development/hardware-findings.md#emulated-systems-r1); GBA games play slowly there) | ✅ | |
 | More retro systems, and RetroArch playlists | | ✅ |
@@ -64,7 +65,7 @@ See [Sync saves](docs/guide/06-sync-saves.md).
 
 - A PSP (any model) already running **custom firmware**. Skiff is tested on ARK-5 with firmware
   6.61; installing custom firmware is up to you and not covered here.
-- A Wi-Fi network the PSP can join. The PSP is old: it needs 2.4 GHz, 802.11b and WPA (not
+- For online features, a Wi-Fi network the PSP can join. The PSP is old: it needs 2.4 GHz, 802.11b and WPA (not
   WPA2-only or WPA3). The [Wi-Fi guide](docs/guide/02-wifi.md) shows how to set up a safe one.
 - A [RomM](https://github.com/rommapp/romm) server, version 5.3 or newer (5.4 or newer to sync
   saves and to get games sent from its web UI).

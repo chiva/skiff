@@ -26,8 +26,13 @@
 #define PATTERN_PATH "disc0:/PSP_GAME/USRDIR/PATTERN.BIN"
 #define PATTERN_BYTES (256 * 1024)
 /* Where result.txt goes: Skiff's folder, whose EBOOT path the report takes its folder from. */
+#ifdef SKIFF_LAB_DISC
+#define APP_FOLDER_MS "ms0:/PSP/GAME/SkiffLaunchLab/" SKIFF_LAB_DISC
+#define APP_FOLDER_EF "ef0:/PSP/GAME/SkiffLaunchLab/" SKIFF_LAB_DISC
+#else
 #define APP_FOLDER_MS "ms0:/PSP/GAME/Skiff"
 #define APP_FOLDER_EF "ef0:/PSP/GAME/Skiff"
+#endif
 #define APP_EBOOT_NAME "/EBOOT.PBP"
 #define SHOW_SECONDS 10
 #define FRAMES_PER_SECOND 60
@@ -134,7 +139,11 @@ int main(int argc, char *argv[]) {
                                                                            : APP_FOLDER_EF,
              APP_EBOOT_NAME);
     skiff_psp_report_open(&report, result_owner);
+#ifdef SKIFF_LAB_DISC
+    skiff_psp_report_line(&report, "Skiff Launch Lab / " SKIFF_LAB_DISC);
+#else
     skiff_psp_report_line(&report, "Skiff launch check");
+#endif
     snprintf(line, sizeof line, "launched as %s", argc > 0 ? argv[0] : "(no argv[0])");
     skiff_psp_report_line(&report, line);
 

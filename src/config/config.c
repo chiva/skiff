@@ -84,6 +84,7 @@ static const known_key KNOWN_KEYS[] = {
     {SECTION_NETWORK, KEY_PROFILE, VALUE_PROFILE, 0, 0},
     {SECTION_DOWNLOADS, KEY_FROM_ROMM, VALUE_SWITCH, FIELD(from_romm)},
     {"ui", "library_view", VALUE_VIEW, 0, 0},
+    {"ui", "start_offline", VALUE_SWITCH, FIELD(start_offline)},
     {"ui", "reduced_motion", VALUE_SWITCH, FIELD(reduced_motion)},
     {"ui", "dynamic_backgrounds", VALUE_SWITCH, FIELD(dynamic_backgrounds)},
     {"ui", "artwork_prefetch", VALUE_SWITCH, FIELD(artwork_prefetch)},

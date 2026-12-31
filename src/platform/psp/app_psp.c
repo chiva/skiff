@@ -77,7 +77,7 @@ static void log_request(skiff_psp_app *platform, long long started_us,
                     skiff_err_name(err), (int)err);
 }
 
-static void count_frame(skiff_psp_app *platform) {
+static void count_frame(skiff_psp_app *platform, skiff_app_screen screen, unsigned actions) {
     skiff_psp_app_stats *stats = &platform->stats;
     const long long now = sceKernelGetSystemTimeWide();
     if (stats->last_frame_us != 0) {
@@ -89,10 +89,10 @@ static void count_frame(skiff_psp_app *platform) {
             /* The rest is the time between two steps (the main loop) or a suspend. */
             skiff_log_write(skiff_app_log(platform->app), SKIFF_LOG_DEBUG, SKIFF_APP_LOG_TAG,
                             "slow frame: %lld ms: buttons %lld, update %lld, draw %lld, present "
-                            "%lld ms",
+                            "%lld ms, screen %d, actions 0x%X",
                             gap / US_PER_MS, stats->input_us / US_PER_MS,
                             stats->update_us / US_PER_MS, stats->draw_us / US_PER_MS,
-                            stats->present_us / US_PER_MS);
+                            stats->present_us / US_PER_MS, (int)screen, actions);
         }
     } else {
         stats->period_start_us = now;
@@ -227,6 +227,16 @@ static int net_online(void *ctx) {
 }
 
 static void net_failed(void *ctx) { ((skiff_psp_app *)ctx)->net_failed = 1; }
+
+static void leave_network(void *ctx) {
+    skiff_psp_app *platform = ctx;
+    platform->join_wanted = 0;
+    platform->net_failed = 1;
+    if (platform->net.stage != SKIFF_PSP_NET_NONE && try_take_network(platform)) {
+        (void)skiff_psp_net_disconnect(&platform->net, SKIFF_PSP_APP_DROP_TIMEOUT_US);
+        give_network(platform);
+    }
+}
 
 static skiff_err net_start(void *ctx, int profile) {
     skiff_psp_app *platform = ctx;
@@ -467,6 +477,7 @@ skiff_app_env skiff_psp_app_env(skiff_psp_app *platform) {
         .net_start = net_start,
         .net_poll = net_poll,
         .net_online = net_online,
+        .leave_network = leave_network,
         .net_failed = net_failed,
         .net_profile = net_profile,
         .net_profile_name = net_profile_name,
@@ -745,15 +756,15 @@ void skiff_psp_draw_view(const skiff_psp_app *platform, const skiff_app_view *vi
         skiff_psp_ui_text(ui, 344, 46, 0.56f, SKIFF_PSP_UI_COLOUR_DIM_TEXT, view->facts);
         (void)draw_details(ui, view, 51);
         skiff_psp_ui_rows(ui, &view->list, 118, view_row, (void *)view);
-    } else if (view->screen == SKIFF_APP_SCREEN_SETTINGS && view->row_count == 9 &&
+    } else if (view->screen == SKIFF_APP_SCREEN_SETTINGS && view->row_count == 10 &&
                view->line_count <= 4) {
         int base = draw_details(ui, view, top) + 5;
         for (size_t i = 0; i < view->row_count; i++) {
             const skiff_app_row *r = &view->rows[i];
-            int y = base + (int)i * 17;
+            int y = base + (int)i * 15;
             if (i == view->list.selected) {
-                skiff_psp_ui_rect(ui, 108, y, 360, 17, SKIFF_PSP_UI_COLOUR_SELECTION);
-                skiff_psp_ui_rect(ui, 108, y, 3, 17, 0xffdce450U);
+                skiff_psp_ui_rect(ui, 108, y, 360, 15, SKIFF_PSP_UI_COLOUR_SELECTION);
+                skiff_psp_ui_rect(ui, 108, y, 3, 15, 0xffdce450U);
             }
             skiff_psp_ui_text(ui, 12, y + 12, 0.55f, 0xffdce450U, r->badge);
             skiff_psp_ui_text(ui, 117, y + 12, 0.59f,
@@ -797,12 +808,18 @@ void skiff_psp_draw_view(const skiff_psp_app *platform, const skiff_app_view *vi
             skiff_psp_ui_rows(ui, &view->list, y, view_row, (void *)view);
         }
     }
+    if (view->save_wait) {
+        skiff_psp_ui_backdrop(ui);
+        skiff_psp_ui_rect(ui, 86, 112, 308, 48, 0xff423018U);
+        skiff_psp_ui_rect(ui, 86, 112, 3, 48, 0xffdce450U);
+        skiff_psp_ui_text(ui, 104, 142, 0.8f, SKIFF_PSP_UI_COLOUR_TEXT, view->save_wait);
+    }
     skiff_psp_ui_hint hints[SKIFF_APP_HINTS_MAX];
     for (size_t i = 0; i < view->hint_count; i++) {
         hints[i].action = view->hints[i].action;
         hints[i].label = view->hints[i].label;
     }
-    skiff_psp_ui_footer(ui, hints, view->hint_count);
+    skiff_psp_ui_footer(ui, hints, view->hint_count, view->screen == SKIFF_APP_SCREEN_DETAILS);
     if (view->menu_count) {
         skiff_psp_menu(ui, view);
     }
@@ -927,10 +944,13 @@ static void draw_frame(skiff_psp_app *platform, const skiff_app_view *view) {
     platform->stats.present_us = sceKernelGetSystemTimeWide() - drawn;
 }
 
-const skiff_app_view *skiff_psp_app_step(skiff_psp_app *platform) {
+static const skiff_app_view *step(skiff_psp_app *platform, int scripted, unsigned actions) {
     skiff_psp_app_stats *stats = &platform->stats;
+    const skiff_app_screen screen = skiff_app_view_now(platform->app)->screen;
     const long long started = sceKernelGetSystemTimeWide();
-    const unsigned actions = read_input(platform);
+    if (!scripted) {
+        actions = read_input(platform);
+    }
     const long long read = sceKernelGetSystemTimeWide();
     skiff_app_update(platform->app, actions);
     const skiff_app_view *view = skiff_app_view_now(platform->app);
@@ -941,8 +961,14 @@ const skiff_app_view *skiff_psp_app_step(skiff_psp_app *platform) {
     stats->input_us = read - started;
     stats->update_us = updated - read;
     stats->draw_us = sceKernelGetSystemTimeWide() - updated - stats->present_us;
-    count_frame(platform);
+    count_frame(platform, screen, actions);
     return view;
+}
+
+const skiff_app_view *skiff_psp_app_step(skiff_psp_app *platform) { return step(platform, 0, 0); }
+
+void skiff_psp_app_scripted_step(skiff_psp_app *platform, unsigned actions) {
+    (void)step(platform, 1, actions);
 }
 
 void skiff_psp_app_close_dialog(skiff_psp_app *platform) {

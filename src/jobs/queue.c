@@ -634,6 +634,7 @@ skiff_err jobs_commit_state(skiff_jobs *jobs, uint32_t id, skiff_job_state state
     job->attempts = attempts;
     const skiff_err err = jobs_save_staged(jobs);
     if (err == SKIFF_OK || mode == JOBS_COMMIT_ALWAYS) {
+        jobs->save_error = err;
         jobs_lock(jobs);
         jobs_publish(jobs);
         jobs_push_state_event(jobs, jobs_table_find(&jobs->table, id));
@@ -1044,4 +1045,39 @@ void skiff_jobs_request_stop(skiff_jobs *jobs) {
     jobs_lock(jobs);
     jobs->stop_requested = 1;
     jobs_unlock(jobs);
+}
+
+int skiff_jobs_hold(skiff_jobs *jobs, int pause) {
+    jobs_lock(jobs);
+    const skiff_job *active = jobs_table_find(&jobs->table, jobs->active_id);
+    const int safe =
+        !jobs->stop_requested && !jobs->held &&
+        (!active || (pause && !jobs->cancel_active && active->format == SKIFF_ROMM_FORMAT_STORED &&
+                     !active->unpack_extensions[0]));
+    if (safe) {
+        jobs->held = 1;
+        jobs->pause_error = SKIFF_OK;
+    }
+    jobs_unlock(jobs);
+    return safe;
+}
+
+void skiff_jobs_release(skiff_jobs *jobs) {
+    jobs_lock(jobs);
+    jobs->held = 0;
+    jobs_unlock(jobs);
+}
+
+skiff_err skiff_jobs_barrier(skiff_jobs *jobs) {
+    jobs_commit_lock(jobs);
+    jobs_lock(jobs);
+    skiff_err err = jobs->held && !jobs->active_id ? jobs->pause_error : SKIFF_ERR_INVALID_ARG;
+    jobs_unlock(jobs);
+    if (err == SKIFF_OK && jobs->save_error != SKIFF_OK) {
+        (void)jobs_stage(jobs);
+        jobs->save_error = jobs_save_staged(jobs);
+        err = jobs->save_error;
+    }
+    jobs_commit_unlock(jobs);
+    return err;
 }

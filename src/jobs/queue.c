@@ -21,6 +21,8 @@
 #define KEY_REPLACE "replace"
 #define KEY_REPLACE_SIZE "replace_size"
 #define KEY_FORMAT "format"
+#define KEY_OWN_FOLDER "own_folder"
+#define KEY_FILE_ID "file_id"
 #define CRC32_HEX_DIGITS 8
 #define HEX_BASE 16
 #define ASCII_DELETE 0x7F
@@ -124,6 +126,29 @@ static int read_crc32(const cJSON *object, skiff_job *job) {
     return 1;
 }
 
+/* Whether the target's folder is the job's own; absent is no, as in a queue written before the
+ * field existed. */
+static int read_own_folder(const cJSON *object, skiff_job *job) {
+    const cJSON *item = cJSON_GetObjectItemCaseSensitive(object, KEY_OWN_FOLDER);
+    job->own_folder = item != NULL && cJSON_IsTrue(item);
+    return item == NULL || cJSON_IsBool(item);
+}
+
+/* The id of a file picked out of its ROM's several; absent is the ROM's only file, and one is only
+ * ever asked for converted. */
+static int read_file_id(const cJSON *object, skiff_job *job) {
+    double file_id = 0;
+    if (cJSON_GetObjectItemCaseSensitive(object, KEY_FILE_ID) == NULL) {
+        return 1;
+    }
+    if (!read_number(object, KEY_FILE_ID, JSON_ID_LIMIT, &file_id) || file_id == 0 ||
+        job->format == SKIFF_ROMM_FORMAT_STORED) {
+        return 0;
+    }
+    job->file_id = (uint64_t)file_id;
+    return 1;
+}
+
 /* A format RomM converts into, by its name; absent (or a version 1 file) is the stored file. */
 static int read_format(const cJSON *object, int stored_only, skiff_romm_format *out) {
     const cJSON *item = cJSON_GetObjectItemCaseSensitive(object, KEY_FORMAT);
@@ -168,11 +193,11 @@ static int parse_job(const cJSON *object, int stored_only, skiff_job *job) {
         id == 0 || !read_number(object, KEY_ROM_ID, JSON_ID_LIMIT, &rom_id) ||
         !read_text(object, KEY_TITLE, job->title, sizeof job->title, 1) ||
         !read_text(object, KEY_FILE_NAME, job->file_name, sizeof job->file_name, 0) ||
-        !read_format(object, stored_only, &job->format) ||
+        !read_format(object, stored_only, &job->format) || !read_file_id(object, job) ||
         !read_text(object, KEY_TARGET, job->target, sizeof job->target, 0) ||
         !target_fits(job->target) ||
         !read_number(object, KEY_SIZE, (double)SKIFF_STORAGE_MAX_FILE_BYTES, &size) || size == 0 ||
-        !read_crc32(object, job) || !read_replace(object, job) ||
+        !read_crc32(object, job) || !read_replace(object, job) || !read_own_folder(object, job) ||
         !read_state(object, &job->state) ||
         !read_number(object, KEY_ERROR, JSON_ERROR_LIMIT, &error) ||
         !read_number(object, KEY_ATTEMPTS, JSON_UINT32_LIMIT, &attempts)) {
@@ -207,6 +232,8 @@ static int request_valid(const skiff_job_request *request) {
     return request->file_name != NULL && request->target != NULL && request->size > 0 &&
            (request->format == SKIFF_ROMM_FORMAT_STORED ||
             skiff_romm_format_name(request->format) != NULL) &&
+           (request->file_id == 0 || (request->format != SKIFF_ROMM_FORMAT_STORED &&
+                                      (double)request->file_id <= JSON_ID_LIMIT)) &&
            (double)request->rom_id <= JSON_ID_LIMIT &&
            request->size <= SKIFF_STORAGE_MAX_FILE_BYTES &&
            text_fits(request->title != NULL ? request->title : "", SKIFF_JOBS_TITLE_MAX, 1) &&
@@ -344,6 +371,9 @@ static cJSON *job_object(const skiff_job *job) {
         cJSON_AddNumberToObject(object, KEY_ERROR, (double)job->error) == NULL ||
         cJSON_AddNumberToObject(object, KEY_ATTEMPTS, (double)job->attempts) == NULL ||
         cJSON_AddBoolToObject(object, KEY_REPLACE, job->replace_target != 0) == NULL ||
+        (job->own_folder && cJSON_AddTrueToObject(object, KEY_OWN_FOLDER) == NULL) ||
+        (job->file_id != 0 &&
+         cJSON_AddNumberToObject(object, KEY_FILE_ID, (double)job->file_id) == NULL) ||
         (job->replace_target &&
          cJSON_AddNumberToObject(object, KEY_REPLACE_SIZE, (double)job->replace_size) == NULL) ||
         (job->format != SKIFF_ROMM_FORMAT_STORED &&
@@ -492,6 +522,20 @@ void jobs_push_state_event(skiff_jobs *jobs, const skiff_job *job) {
     event.state = job->state;
     event.error = job->error;
     jobs_push_event(jobs, &event);
+}
+
+skiff_err jobs_discard_download(skiff_jobs *jobs, const char *target, int own_folder) {
+    const skiff_err err = skiff_download_discard(jobs->storage, target);
+    const char *last_slash = strrchr(target, '/');
+    if (err == SKIFF_OK && own_folder && last_slash != NULL && last_slash != target) {
+        char folder[SKIFF_JOBS_TARGET_MAX];
+        const size_t length = (size_t)(last_slash - target);
+        memcpy(folder, target, length);
+        folder[length] = '\0';
+        /* rmdir refuses a folder that holds anything: a file the player put there stays. */
+        (void)skiff_storage_rmdir(jobs->storage, folder);
+    }
+    return err;
 }
 
 skiff_err jobs_commit_state(skiff_jobs *jobs, uint32_t id, skiff_job_state state, skiff_err error,
@@ -660,12 +704,14 @@ static void fill_job(skiff_job *job, uint32_t id, const skiff_job_request *reque
     }
     memcpy(job->file_name, request->file_name, strlen(request->file_name) + 1);
     job->format = request->format;
+    job->file_id = request->file_id;
     memcpy(job->target, request->target, strlen(request->target) + 1);
     job->size = request->size;
     job->has_crc32 = request->has_crc32;
     job->crc32 = request->crc32;
     job->replace_target = request->replace_target != 0;
     job->replace_size = job->replace_target ? request->replace_size : 0;
+    job->own_folder = request->own_folder != 0;
     job->state = SKIFF_JOB_QUEUED;
 }
 
@@ -805,12 +851,13 @@ skiff_err skiff_jobs_cancel(skiff_jobs *jobs, uint32_t id) {
          * Stick's error instead: a retry resumes from them, a second cancel tries again. The commit
          * lock is held until they are gone, so no other job can claim the target meanwhile. */
         const uint32_t attempts = job->attempts;
+        const int own_folder = job->own_folder;
         char target[SKIFF_JOBS_TARGET_MAX];
         memcpy(target, job->target, strlen(job->target) + 1);
         err = jobs_commit_state(jobs, id, SKIFF_JOB_CANCELLED, SKIFF_ERR_CANCELLED, attempts,
                                 JOBS_COMMIT_IF_SAVED);
         if (err == SKIFF_OK) {
-            err = skiff_download_discard(jobs->storage, target);
+            err = jobs_discard_download(jobs, target, own_folder);
             if (err != SKIFF_OK) {
                 (void)jobs_commit_state(jobs, id, SKIFF_JOB_FAILED, err, attempts,
                                         JOBS_COMMIT_ALWAYS);

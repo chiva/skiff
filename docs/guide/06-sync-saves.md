@@ -166,5 +166,5 @@ Never synced, and left alone:
 - game data that some games install into `PSP/SAVEDATA/`, which is not a save;
 - saves RomM keeps for the game in another slot, or without a slot (Skiff uses the `autosave`
   slot only);
-- PS1 saves, until Skiff installs PS1 games;
+- PS1 saves (a PS1 game's memory cards);
 - RomM's in-browser player, which uploads no PSP saves (a game's own save data) to RomM.

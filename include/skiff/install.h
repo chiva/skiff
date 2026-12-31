@@ -3,9 +3,11 @@
 
 /*
  * Where a game from RomM goes, and what Skiff installed. An installer maps a RomM platform to the
- * extensions it accepts and the folder they go to (one entry for now: PSP games to games:, which
- * is <device>/ISO), and to the files it cannot run as stored but RomM can convert into one it can
- * (a PSP game stored as CHD, downloaded as CSO: RomM 5.4's ?format=, skiff/romm.h). Planning a
+ * extensions it accepts and the folder they go to (PSP games to games:, which is <device>/ISO; PS1
+ * games to a folder each in ps1games:, which is <device>/PSP/GAME, as EBOOT.PBP), and to the files
+ * it cannot run as stored but RomM can convert into one it can (a PSP game stored as CHD,
+ * downloaded as CSO; a PS1 disc stored as CHD, or as a cue sheet with its tracks, downloaded as an
+ * EBOOT: RomM 5.4's ?format=, skiff/romm.h). Planning a
  * download turns a RomM file into a target path that never replaces a file Skiff did not install,
  * and the manifest (app:/installed.json) records every file Skiff installed, so the library can
  * show what is on the Memory Stick.
@@ -15,6 +17,11 @@
  * cleans to the same safe name, e.g. "a/b.iso" and "a:b.iso", or differs only in case, which FAT
  * ignores), the RomM id is added to the name ("Game [1234].iso"); when that name is taken too, the
  * download is refused with SKIFF_ERR_STORAGE_NAME_TAKEN rather than overwrite anything.
+ *
+ * A game that gets a folder of its own (skiff_installer.folder_file_name) follows the same policy
+ * with the folder as the name: "Game/EBOOT.PBP", then "Game [1234]/EBOOT.PBP". A folder that
+ * exists is taken, even an empty one, unless it holds Skiff's own recorded copy of this ROM file:
+ * Skiff never writes into a folder it did not make, nor into its own (app:).
  */
 
 #include <stddef.h>
@@ -37,8 +44,16 @@ typedef struct skiff_installer {
      * RomM offers is asked for (skiff_install_format_for()). */
     const char *const *convert_extensions;
     const skiff_romm_format *convert_formats;
+    /* Those of the convert_extensions, NULL-terminated (NULL for none), whose file stands for a ROM
+     * of several files: a disc's cue sheet, which RomM converts with the tracks beside it
+     * (skiff_install_entry_file()). Any other ROM of several files is not installable. */
+    const char *const *sheet_extensions;
     /* A logical root path (skiff/storage_paths.h), e.g. "games:" (<device>/ISO). */
     const char *target_dir;
+    /* NULL when a file goes straight into target_dir under its own name ("games:/Game.iso").
+     * Otherwise every game gets a folder there, named after its file without the extension, and
+     * the file goes into it under this name ("ps1games:/Game/EBOOT.PBP"). */
+    const char *folder_file_name;
     /* Run after a file is in place; NULL for none. */
     skiff_err (*post_install)(const char *installed_path);
 } skiff_installer;
@@ -49,11 +64,12 @@ const skiff_installer *skiff_install_find_installer(const char *romm_platform_sl
 /* Whether a ROM file can be installed, and why not: a reason the UI can show. */
 typedef enum skiff_install_support {
     SKIFF_INSTALL_SUPPORTED,
-    /* A folder of several files (a PSP game is one file). */
+    /* A folder of several files (Skiff installs a game from one file), other than one that a file
+     * with one of the installer's sheet_extensions stands for. */
     SKIFF_INSTALL_MULTIPLE_FILES,
     /* RomM names the ROM or the file in a way Skiff cannot use (skiff_romm_name_status). */
     SKIFF_INSTALL_UNUSABLE_NAME,
-    /* Not one of the installer's extensions (e.g. a .zip or a .pbp for PSP). */
+    /* Not one of the installer's extensions (e.g. a .zip or a .pbp for PSP, a .bin for PS1). */
     SKIFF_INSTALL_UNKNOWN_EXTENSION,
     /* Installable only as RomM converts it (a PSP game stored as CHD): one of the installer's
      * convert_extensions. Whether RomM converts it is the caller's to find out
@@ -66,6 +82,18 @@ typedef enum skiff_install_support {
 skiff_install_support skiff_install_check(const skiff_installer *installer,
                                           const skiff_romm_rom_summary *rom,
                                           const skiff_romm_file *file);
+
+/*
+ * The file rom installs from, into *out: 1, or 0 when it has none (and for a NULL argument). A ROM
+ * of one file installs from that file. A ROM of several installs from the only one of them with one
+ * of installer's sheet_extensions, whose download names it by its id (skiff_job.file_id): *out is
+ * then that file with the size and CRC-32 of the whole ROM, which is what RomM converts and what
+ * the manifest compares with RomM later. 0 for several files without exactly one sheet (a game of
+ * several discs has one each), with a sheet that has no id, or with more files than
+ * skiff_romm_rom keeps: the sheet may be among those left out.
+ */
+int skiff_install_entry_file(const skiff_installer *installer, const skiff_romm_rom *rom,
+                             skiff_romm_file *out);
 
 /* Every format, for skiff_install_format_for() when only the heartbeat says RomM converts
  * (skiff_romm_server.conversion_enabled): a list has no download_formats. */
@@ -290,13 +318,15 @@ typedef struct skiff_install_plan {
 /*
  * Picks where rom's file is downloaded to under installer, as format (SKIFF_ROMM_FORMAT_STORED for
  * the file as RomM stores it; for a file RomM converts, the format's extension replaces the file's:
- * "Game.chd" goes to "games:/Game.cso"), applying the overwrite policy above:
+ * "Game.chd" goes to "games:/Game.cso"; under an installer with a folder_file_name, to
+ * "ps1games:/Game/EBOOT.PBP" whatever the format), applying the overwrite policy above:
  * Skiff's own recorded copy keeps its path (replaces_own; a file there of another size than
  * recorded was replaced outside Skiff and counts as taken); otherwise the safe name
  * (skiff_storage_safe_name()) in installer's folder, unless a file is there that Skiff did not
  * install for this ROM file, another record holds that path (ignoring case), or taken (may be
  * NULL) says it is promised; then the name with " [<rom id>]" before its extension, under the same
- * checks. Skiff's own copy keeps its path only while its extension is the format's. Errors:
+ * checks (for a game folder, at the end of the folder's name). Skiff's own copy keeps its path
+ * only while its extension is the format's. Errors:
  * SKIFF_ERR_STORAGE_NAME_TAKEN when both names are taken; SKIFF_ERR_BUFFER_TOO_SMALL when the
  * download would need a new record and the manifest is full; SKIFF_ERR_INVALID_ARG for a NULL
  * argument, a file skiff_install_check() does not support (SKIFF_INSTALL_SUPPORTED with

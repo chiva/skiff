@@ -99,6 +99,17 @@ typedef struct selftest_check {
     "[\"cso\",\"rvz\",\"zso\"]}"
 #define SKIFF_SELFTEST_CONVERT_URL                                                                 \
     SKIFF_SELFTEST_COVER_BASE "/api/roms/7/content/Caf%C3%A9.chd?format=cso"
+/* A PS1 disc stored as a track and its cue sheet, and the URL that asks for it as an EBOOT: the
+ * sheet named by its id among the ROM's files, an id past 32 bits. */
+#define SKIFF_SELFTEST_SHEET_ROM                                                                   \
+    "{\"id\":8,\"platform_id\":2,\"fs_name\":\"a\",\"fs_size_bytes\":3000,\"has_multiple_files\":" \
+    "true,\"files\":[{\"id\":4294967296,\"rom_id\":8,\"file_name\":\"a (Track 1).bin\",\"file_"    \
+    "size_bytes\":2900},{\"id\":4294967297,\"rom_id\":8,\"file_name\":\"a.cue\",\"file_size_"      \
+    "bytes\":"                                                                                     \
+    "100}]}"
+#define SKIFF_SELFTEST_SHEET_BYTES 3000U
+#define SKIFF_SELFTEST_SHEET_URL                                                                   \
+    SKIFF_SELFTEST_COVER_BASE "/api/roms/8/content/a.cue?format=pbp&file_ids=4294967297"
 /* A ROM's description and facts: typographic punctuation and a C1 control character (escaped, so
  * they reach the parser decoded: the PSP's char is signed), a line break kept, and a release date
  * past 32 bits of milliseconds in a century year that is not a leap year (64-bit division in
@@ -419,12 +430,24 @@ static const char *check_romm_convert(void) {
     skiff_transport unused = {NULL};
     skiff_romm_client client;
     char url[SKIFF_ROMM_CONTENT_URL_MAX];
-    return skiff_romm_client_init(&client, &unused, SKIFF_SELFTEST_COVER_BASE, NULL) == SKIFF_OK &&
-                   skiff_romm_content_url(&client, rom.summary.id, &rom.files[0],
-                                          SKIFF_ROMM_FORMAT_CSO, url, sizeof url) == SKIFF_OK &&
-                   strcmp(url, SKIFF_SELFTEST_CONVERT_URL) == 0
+    if (skiff_romm_client_init(&client, &unused, SKIFF_SELFTEST_COVER_BASE, NULL) != SKIFF_OK ||
+        skiff_romm_content_url(&client, rom.summary.id, &rom.files[0], SKIFF_ROMM_FORMAT_CSO, url,
+                               sizeof url) != SKIFF_OK ||
+        strcmp(url, SKIFF_SELFTEST_CONVERT_URL) != 0) {
+        return "a URL asking RomM for a CSO came out wrong";
+    }
+    static const char sheet_text[] = SKIFF_SELFTEST_SHEET_ROM;
+    skiff_romm_file sheet;
+    if (skiff_romm_parse_rom(sheet_text, sizeof sheet_text - 1, &rom) != SKIFF_OK ||
+        !skiff_install_entry_file(skiff_install_find_installer("psx"), &rom, &sheet) ||
+        sheet.size != SKIFF_SELFTEST_SHEET_BYTES) {
+        return "a PS1 disc's cue sheet was not found among its files";
+    }
+    return skiff_romm_member_url(&client, rom.summary.id, &sheet, SKIFF_ROMM_FORMAT_PBP, url,
+                                 sizeof url) == SKIFF_OK &&
+                   strcmp(url, SKIFF_SELFTEST_SHEET_URL) == 0
                ? NULL
-               : "a URL asking RomM for a CSO came out wrong";
+               : "a URL asking RomM for a cue sheet's EBOOT came out wrong";
 }
 
 /* A ROM's description and facts are made displayable byte by byte, where the PSP's char is signed,
@@ -809,6 +832,81 @@ enum {
     SELFTEST_CSO_BYTES = SELFTEST_CSO_DATA_AT + 2048,
 };
 
+/* A PS1 EBOOT's skeleton, as the check of a converted one reads it: the PBP header, a PARAM.SFO
+ * with CATEGORY "ME" alone, an empty DATA.PSP and a DATA.PSAR that starts as one disc. */
+enum {
+    SELFTEST_PBP_HEADER = 40,
+    SELFTEST_PBP_SFO = 52,
+    SELFTEST_PBP_PSAR_AT = SELFTEST_PBP_HEADER + SELFTEST_PBP_SFO,
+    SELFTEST_PBP_BYTES = SELFTEST_PBP_PSAR_AT + 16,
+    SELFTEST_PBP_SEGMENTS = 8,
+    SELFTEST_PBP_CATEGORY_AT = SELFTEST_PBP_HEADER + 48,
+};
+
+static const unsigned char SELFTEST_PBP_MAGIC[] = {0x00, 'P', 'B', 'P'};
+static const unsigned char SELFTEST_SFO_MAGIC[] = {0x00, 'P', 'S', 'F'};
+static const unsigned char SELFTEST_SFO_KEY[] = {'C', 'A', 'T', 'E', 'G', 'O', 'R', 'Y'};
+static const unsigned char SELFTEST_PSAR_START[] = {'P', 'S', 'I', 'S', 'O', 'I',
+                                                    'M', 'G', '0', '0', '0', '0'};
+
+static void selftest_put_u32(unsigned char *at, uint32_t value) {
+    for (size_t i = 0; i < sizeof value; i++) {
+        at[i] = (unsigned char)(value >> (8U * i));
+    }
+}
+
+/* The PARAM.SFO's CATEGORY: two letters, "ME" for a PS1 game. */
+static void selftest_set_category(unsigned char *pbp, char first, char second) {
+    pbp[SELFTEST_PBP_CATEGORY_AT] = (unsigned char)first;
+    pbp[SELFTEST_PBP_CATEGORY_AT + 1] = (unsigned char)second;
+}
+
+static void selftest_make_pbp(unsigned char *pbp) {
+    memset(pbp, 0, SELFTEST_PBP_BYTES);
+    memcpy(pbp, SELFTEST_PBP_MAGIC, sizeof SELFTEST_PBP_MAGIC);
+    selftest_put_u32(pbp + 4, 0x00010000U);
+    selftest_put_u32(pbp + 8, SELFTEST_PBP_HEADER);
+    for (size_t segment = 1; segment < SELFTEST_PBP_SEGMENTS; segment++) {
+        selftest_put_u32(pbp + 8 + 4 * segment, SELFTEST_PBP_PSAR_AT);
+    }
+    unsigned char *sfo = pbp + SELFTEST_PBP_HEADER;
+    memcpy(sfo, SELFTEST_SFO_MAGIC, sizeof SELFTEST_SFO_MAGIC);
+    selftest_put_u32(sfo + 4, SKIFF_SFO_VERSION_1_1);
+    selftest_put_u32(sfo + 8, SKIFF_SFO_HEADER_BYTES + SKIFF_SFO_INDEX_ENTRY_BYTES);
+    selftest_put_u32(sfo + 12, 48);
+    selftest_put_u32(sfo + 16, 1);
+    sfo[22] = (unsigned char)(SKIFF_SFO_FORMAT_TEXT & 0xFF);
+    sfo[23] = (unsigned char)(SKIFF_SFO_FORMAT_TEXT >> 8);
+    selftest_put_u32(sfo + 24, 3);
+    selftest_put_u32(sfo + 28, 4);
+    memcpy(sfo + 36, SELFTEST_SFO_KEY, sizeof SELFTEST_SFO_KEY);
+    selftest_set_category(pbp, 'M', 'E');
+    memcpy(pbp + SELFTEST_PBP_PSAR_AT, SELFTEST_PSAR_START, sizeof SELFTEST_PSAR_START);
+}
+
+/* A whole PS1 EBOOT passes at path, and one that says it is a PSP game does not. */
+static const char *check_ps1_eboot(const char *path) {
+    static unsigned char pbp[SELFTEST_PBP_BYTES];
+    selftest_make_pbp(pbp);
+    skiff_err err = skiff_storage_replace_whole(run_env->storage, path, pbp, sizeof pbp);
+    if (err != SKIFF_OK) {
+        return storage_failure("could not write the scratch EBOOT", err);
+    }
+    err = skiff_disc_image_check(run_env->storage, path, sizeof pbp, SKIFF_ROMM_FORMAT_PBP);
+    if (err != SKIFF_OK) {
+        return storage_failure("a whole PS1 EBOOT did not pass", err);
+    }
+    selftest_set_category(pbp, 'E', 'G');
+    err = skiff_storage_replace_whole(run_env->storage, path, pbp, sizeof pbp);
+    if (err != SKIFF_OK) {
+        return storage_failure("could not write the scratch EBOOT again", err);
+    }
+    return skiff_disc_image_check(run_env->storage, path, sizeof pbp, SKIFF_ROMM_FORMAT_PBP) ==
+                   SKIFF_ERR_ROMM_CONVERTED_DAMAGED
+               ? NULL
+               : "a PSP game's EBOOT passed as a PS1 one";
+}
+
 static const char *check_disc_image(void) {
     if (run_env == NULL || run_env->storage == NULL || run_env->roots == NULL) {
         return "no storage to check";
@@ -866,6 +964,9 @@ static const char *check_disc_image(void) {
                skiff_disc_image_check(run_env->storage, path, sizeof cso, SKIFF_ROMM_FORMAT_ISO) !=
                    SKIFF_ERR_ROMM_CONVERTED_DAMAGED) {
         failure = "a cut CSO, or a CSO taken for an ISO, passed";
+    }
+    if (failure == NULL) {
+        failure = check_ps1_eboot(path);
     }
     err = skiff_storage_remove(run_env->storage, path);
     if (err != SKIFF_OK && failure == NULL) {

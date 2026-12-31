@@ -32,7 +32,7 @@
 #define PARSE_HEADROOM_BYTES(length) ((2 * JSON_TOKENS_MAX + 2) * sizeof(cJSON) + 2 * (length))
 
 static const char *const LOGICAL_ROOTS[] = {SKIFF_STORAGE_ROOT_APP, SKIFF_STORAGE_ROOT_GAMES,
-                                            SKIFF_STORAGE_ROOT_SAVES};
+                                            SKIFF_STORAGE_ROOT_SAVES, SKIFF_STORAGE_ROOT_PS1_GAMES};
 
 static char ascii_lower(char c) {
     if (c >= 'A' && c <= 'Z') {

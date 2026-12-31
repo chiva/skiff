@@ -2,6 +2,8 @@
 
 #include <string.h>
 
+#include "skiff/param_sfo.h"
+
 /* ISO 9660: the primary volume descriptor's sector, and what it starts with. */
 #define ISO_PVD_SECTOR 16U
 static const unsigned char ISO_PVD_START[] = {0x01, 'C', 'D', '0', '0', '1'};
@@ -20,6 +22,20 @@ static const unsigned char ISO_PVD_START[] = {0x01, 'C', 'D', '0', '0', '1'};
 static const char CSO_MAGIC[] = "CISO";
 static const char ZSO_MAGIC[] = "ZISO";
 enum { MAGIC_BYTES = 4, BITS_PER_BYTE = 8 };
+
+/* PBP header, little-endian: magic, version, then where each of its eight segments starts
+ * (PARAM.SFO first, DATA.PSAR last); a segment ends where the next starts. */
+#define PBP_HEADER_BYTES 40U
+#define PBP_OFFSETS_AT 8
+#define PBP_OFFSET_BYTES 4U
+enum { PBP_SEGMENTS = 8, PBP_SFO_SEGMENT = 0, PBP_PSAR_SEGMENT = 7 };
+static const unsigned char PBP_MAGIC[MAGIC_BYTES] = {0x00, 'P', 'B', 'P'};
+/* What a PS1 classic's PARAM.SFO says, and how its DATA.PSAR starts: one disc, or several. */
+#define PBP_SFO_CATEGORY_KEY "CATEGORY"
+#define PBP_SFO_CATEGORY_PS1 "ME"
+#define PBP_PSAR_START_BYTES 16U
+static const char PBP_PSAR_ONE_DISC[] = "PSISOIMG0000";
+static const char PBP_PSAR_DISCS[] = "PSTITLEIMG000000";
 
 static uint32_t read_u32(const unsigned char *at) {
     return (uint32_t)at[0] | (uint32_t)at[1] << BITS_PER_BYTE |
@@ -108,6 +124,68 @@ static skiff_err check_compressed(skiff_storage *storage, const char *path, uint
                : SKIFF_ERR_ROMM_CONVERTED_DAMAGED;
 }
 
+/* Whether the PARAM.SFO of sfo_size bytes at offset says the file is a PS1 classic. */
+static skiff_err check_pbp_sfo(skiff_storage *storage, const char *path, uint64_t offset,
+                               uint32_t sfo_size) {
+    unsigned char bytes[SKIFF_DISC_IMAGE_PBP_SFO_MAX];
+    if (sfo_size == 0 || sfo_size > sizeof bytes) {
+        return SKIFF_ERR_ROMM_CONVERTED_DAMAGED;
+    }
+    const skiff_err err = read_at(storage, path, offset, bytes, sfo_size);
+    if (err != SKIFF_OK) {
+        return err;
+    }
+    skiff_sfo sfo;
+    char category[sizeof PBP_SFO_CATEGORY_PS1];
+    return skiff_sfo_parse(bytes, sfo_size, &sfo) == SKIFF_OK &&
+                   skiff_sfo_text(&sfo, PBP_SFO_CATEGORY_KEY, category, sizeof category) ==
+                       SKIFF_OK &&
+                   strcmp(category, PBP_SFO_CATEGORY_PS1) == 0
+               ? SKIFF_OK
+               : SKIFF_ERR_ROMM_CONVERTED_DAMAGED;
+}
+
+static skiff_err check_pbp(skiff_storage *storage, const char *path, uint64_t size) {
+    unsigned char header[PBP_HEADER_BYTES];
+    if (size < sizeof header) {
+        return SKIFF_ERR_ROMM_CONVERTED_DAMAGED;
+    }
+    skiff_err err = read_at(storage, path, 0, header, sizeof header);
+    if (err != SKIFF_OK) {
+        return err;
+    }
+    if (memcmp(header, PBP_MAGIC, sizeof PBP_MAGIC) != 0) {
+        return SKIFF_ERR_ROMM_CONVERTED_DAMAGED;
+    }
+    uint32_t offsets[PBP_SEGMENTS];
+    uint64_t previous = PBP_HEADER_BYTES;
+    for (int i = 0; i < PBP_SEGMENTS; i++) {
+        offsets[i] = read_u32(header + PBP_OFFSETS_AT + (size_t)i * PBP_OFFSET_BYTES);
+        if (offsets[i] < previous || offsets[i] > size) {
+            return SKIFF_ERR_ROMM_CONVERTED_DAMAGED;
+        }
+        previous = offsets[i];
+    }
+    const uint64_t psar_at = offsets[PBP_PSAR_SEGMENT];
+    if (size - psar_at < PBP_PSAR_START_BYTES) {
+        return SKIFF_ERR_ROMM_CONVERTED_DAMAGED;
+    }
+    err = check_pbp_sfo(storage, path, offsets[PBP_SFO_SEGMENT],
+                        offsets[PBP_SFO_SEGMENT + 1] - offsets[PBP_SFO_SEGMENT]);
+    if (err != SKIFF_OK) {
+        return err;
+    }
+    unsigned char start[PBP_PSAR_START_BYTES];
+    err = read_at(storage, path, psar_at, start, sizeof start);
+    if (err != SKIFF_OK) {
+        return err;
+    }
+    return memcmp(start, PBP_PSAR_ONE_DISC, sizeof PBP_PSAR_ONE_DISC - 1) == 0 ||
+                   memcmp(start, PBP_PSAR_DISCS, sizeof PBP_PSAR_DISCS - 1) == 0
+               ? SKIFF_OK
+               : SKIFF_ERR_ROMM_CONVERTED_DAMAGED;
+}
+
 skiff_err skiff_disc_image_check(skiff_storage *storage, const char *path, uint64_t size,
                                  skiff_romm_format format) {
     if (storage == NULL || path == NULL) {
@@ -120,6 +198,8 @@ skiff_err skiff_disc_image_check(skiff_storage *storage, const char *path, uint6
         return check_compressed(storage, path, size, CSO_MAGIC);
     case SKIFF_ROMM_FORMAT_ZSO:
         return check_compressed(storage, path, size, ZSO_MAGIC);
+    case SKIFF_ROMM_FORMAT_PBP:
+        return check_pbp(storage, path, size);
     default:
         return SKIFF_ERR_INVALID_ARG;
     }

@@ -40,6 +40,10 @@ static const char *const DOS_DEVICES[] = {
 
 /* ---- Roots ---- */
 
+/* The logical roots, in the order of a skiff_storage_roots' folders. */
+static const char *const ROOT_NAMES[] = {SKIFF_STORAGE_ROOT_APP, SKIFF_STORAGE_ROOT_GAMES,
+                                         SKIFF_STORAGE_ROOT_SAVES, SKIFF_STORAGE_ROOT_PS1_GAMES};
+
 /* Copies a and b into out; 0 if they do not fit. */
 static int join(const char *a, const char *b, char *out, size_t out_size) {
     const int written = snprintf(out, out_size, "%s%s", a, b);
@@ -58,7 +62,8 @@ skiff_err skiff_storage_roots_init(const char *device_root, const char *app_dir,
     }
     if (!join(app_dir, "", out->app, sizeof out->app) ||
         !join(device_root, SKIFF_STORAGE_GAMES_FOLDER, out->games, sizeof out->games) ||
-        !join(device_root, SKIFF_STORAGE_SAVES_FOLDER, out->saves, sizeof out->saves)) {
+        !join(device_root, SKIFF_STORAGE_SAVES_FOLDER, out->saves, sizeof out->saves) ||
+        !join(device_root, SKIFF_STORAGE_PS1_GAMES_FOLDER, out->ps1_games, sizeof out->ps1_games)) {
         memset(out, 0, sizeof *out);
         return SKIFF_ERR_BUFFER_TOO_SMALL;
     }
@@ -96,12 +101,10 @@ skiff_err skiff_storage_roots_from_program(const char *program_path, skiff_stora
 /* The part of logical after its root, or NULL for an unknown root. */
 static const char *after_root(const skiff_storage_roots *roots, const char *logical,
                               const char **root) {
-    static const char *const NAMES[] = {SKIFF_STORAGE_ROOT_APP, SKIFF_STORAGE_ROOT_GAMES,
-                                        SKIFF_STORAGE_ROOT_SAVES};
-    const char *const folders[] = {roots->app, roots->games, roots->saves};
-    for (size_t i = 0; i < sizeof NAMES / sizeof NAMES[0]; i++) {
-        const size_t length = strlen(NAMES[i]);
-        if (strncmp(logical, NAMES[i], length) == 0) {
+    const char *const folders[] = {roots->app, roots->games, roots->saves, roots->ps1_games};
+    for (size_t i = 0; i < sizeof ROOT_NAMES / sizeof ROOT_NAMES[0]; i++) {
+        const size_t length = strlen(ROOT_NAMES[i]);
+        if (strncmp(logical, ROOT_NAMES[i], length) == 0) {
             *root = folders[i];
             return logical + length;
         }
@@ -161,18 +164,16 @@ skiff_err skiff_storage_resolve(const skiff_storage_roots *roots, const char *lo
  * *name is that root's logical name. */
 static const char *after_folder(const skiff_storage_roots *roots, const char *path,
                                 const char **name) {
-    static const char *const NAMES[] = {SKIFF_STORAGE_ROOT_APP, SKIFF_STORAGE_ROOT_GAMES,
-                                        SKIFF_STORAGE_ROOT_SAVES};
-    const char *const folders[] = {roots->app, roots->games, roots->saves};
+    const char *const folders[] = {roots->app, roots->games, roots->saves, roots->ps1_games};
     const char *rest = NULL;
     size_t best = 0;
-    for (size_t i = 0; i < sizeof NAMES / sizeof NAMES[0]; i++) {
+    for (size_t i = 0; i < sizeof ROOT_NAMES / sizeof ROOT_NAMES[0]; i++) {
         const size_t length = strlen(folders[i]);
         if (length > best && strncmp(path, folders[i], length) == 0 &&
             (path[length] == '\0' || path[length] == PATH_SEPARATOR)) {
             best = length;
             rest = path + length;
-            *name = NAMES[i];
+            *name = ROOT_NAMES[i];
         }
     }
     return rest;

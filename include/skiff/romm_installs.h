@@ -19,7 +19,8 @@
  *      request. RomM shows done as "Added to downloads" and notifies the player.
  *
  * RomM checks nothing about the platform: a game of any platform but Windows can be sent to the
- * PSP, so the caller refuses what is not a PSP game (SKIFF_ERR_ROMM_SEND_NOT_PSP as the reason).
+ * PSP, so the caller refuses a game of a platform it does not install
+ * (SKIFF_ERR_ROMM_SEND_NOT_PSP as the reason).
  *
  * The token needs devices.write and roms.read, and claims and reports need it bound to this device
  * (a pairing's token). Every call returns what skiff/romm.h's calls return, SKIFF_ERR_INVALID_ARG

@@ -288,6 +288,14 @@ static skiff_err fetch_games(app_call *call, app_sends_round *round) {
         if (send->rom_err == SKIFF_OK) {
             send->rom = call->rom.summary;
             send->rom_files = call->rom.file_count;
+            /* A PS1 disc's cue sheet stands for its several files: the game is then sorted and
+             * queued by it, as a game of one file is by that file. */
+            if (send->rom_files > 1) {
+                send->rom.multiple_files = 1;
+                send->rom.has_file =
+                    skiff_install_entry_file(app_installer_for(call->app, send->rom.platform_id),
+                                             &call->rom, &send->rom.file);
+            }
             any = 1;
         } else if (app_is_suspend_error(send->rom_err)) {
             round->lost = send->rom_err;
@@ -351,16 +359,18 @@ static void fail_error(const skiff_app *app, app_send *send, const char *why, sk
 static void refuse(const skiff_app *app, app_send *send) {
     const skiff_romm_rom_summary *rom = &send->rom;
     if (!rom->has_file) {
-        fail_text(app, send, "no single file", SKIFF_TEXT_INSTALL_UNKNOWN_EXTENSION);
+        fail_text(app, send, "no single file",
+                  app_platform_text(app, rom->platform_id, SKIFF_TEXT_INSTALL_UNKNOWN_EXTENSION));
     } else if (rom->file.size == 0) {
         fail_text(app, send, "empty file", SKIFF_TEXT_INSTALL_EMPTY_FILE);
     } else if (rom->file.size > SKIFF_STORAGE_MAX_FILE_BYTES) {
         fail_error(app, send, "too large", SKIFF_ERR_STORAGE_FILE_TOO_LARGE);
     } else {
-        const skiff_install_support support = skiff_install_check(app->installer, rom, &rom->file);
+        const skiff_install_support support =
+            skiff_install_check(app_installer_for(app, rom->platform_id), rom, &rom->file);
         fail_text(app, send,
                   support == SKIFF_INSTALL_UNUSABLE_NAME ? "unusable name" : "not a disc image",
-                  app_install_support_text(support));
+                  app_platform_text(app, rom->platform_id, app_install_support_text(support)));
     }
 }
 
@@ -383,17 +393,20 @@ static size_t game_of(const app_batch *batch, uint64_t rom_id) {
     return game;
 }
 
-/* A send whose game RomM described: a PSP game of one file, then Download all's rules. */
+/* A send whose game RomM described: a PSP or PS1 game of one file, then Download all's rules. */
 static void sort_game(skiff_app *app, app_sends_round *round, app_send *send) {
     const skiff_romm_rom_summary *rom = &send->rom;
     /* RomM sends any platform's games but Windows ones to any device. */
-    if (!app->has_platform || rom->platform_id != app->platform.id) {
-        fail_error(app, send, "not a PSP game", SKIFF_ERR_ROMM_SEND_NOT_PSP);
+    if (app_installer_for(app, rom->platform_id) == NULL) {
+        fail_error(app, send, "not a platform Skiff installs", SKIFF_ERR_ROMM_SEND_NOT_PSP);
         return;
     }
-    /* RomM sends a game's update and DLC files with it, and Skiff installs one file. */
-    if (send->rom_files > 1 || send->request.file_count > 1 || rom->multiple_files) {
-        fail_text(app, send, "several files", SKIFF_TEXT_INSTALL_MULTIPLE_FILES);
+    /* RomM sends a game's update and DLC files with it, and Skiff installs one file, or a PS1
+     * disc's cue sheet with its tracks (fetch_games()). */
+    const int sheet = send->rom_files > 1 && rom->has_file;
+    if (!sheet && (send->rom_files > 1 || send->request.file_count > 1 || rom->multiple_files)) {
+        fail_text(app, send, "several files",
+                  app_platform_text(app, rom->platform_id, SKIFF_TEXT_INSTALL_MULTIPLE_FILES));
         return;
     }
     app_batch *batch = round_batch(app, round);

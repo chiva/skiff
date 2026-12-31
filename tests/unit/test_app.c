@@ -7685,7 +7685,7 @@ static void test_the_players_request_joins_afresh_while_claims_try_a_failed_conn
     open_sends_library();
     TEST_ASSERT_EQUAL_size_t(1, requests_to(CLAIM_PATH));
     const int joins = env_state.net_starts;
-    wait_ms(2 * APP_SENDS_JOIN_PROBE_MS);
+    wait_ms(APP_SENDS_JOIN_PROBE_MS + 100);
     TEST_ASSERT_GREATER_THAN_INT(0, env_state.online_asks);
     TEST_ASSERT_FALSE_MESSAGE(app->net_joined, "no request has got through yet");
     open_details(1);

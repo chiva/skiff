@@ -212,10 +212,29 @@ static int resume_pending(const skiff_jobs_env *env) {
     return env->resume_pending != NULL && env->resume_pending(env->ctx);
 }
 
+/* SKIFF_OK once the app's storage answers, without writing to it. The queue file can be missing on
+ * a healthy stick: a suspend may cut its save between the remove and the rename, which the next
+ * save or load finishes (skiff_storage_replace_whole()). Its folder then stands for the device. */
+static skiff_err probe_storage(const skiff_jobs *jobs) {
+    uint64_t size = 0;
+    const skiff_err err = skiff_storage_size(jobs->storage, jobs->path, &size);
+    const char *name = strrchr(jobs->path, '/');
+    if (err != SKIFF_ERR_STORAGE_NOT_FOUND || name == NULL) {
+        return err;
+    }
+    char folder[SKIFF_STORAGE_PATH_MAX];
+    const int length =
+        snprintf(folder, sizeof folder, "%.*s", (int)(name - jobs->path), jobs->path);
+    if (length <= 0 || (size_t)length >= sizeof folder) {
+        return err;
+    }
+    skiff_storage_info info;
+    return skiff_storage_stat(jobs->storage, folder, &info);
+}
+
 /* The suspend callback fires before the PSP sleeps. During that gap the worker can still
  * run, even though the stick already refuses I/O. Wait without a lock or an open transport.
- * After wake the queue file itself is a read-only probe for the app's storage. Bound the
- * wait in case a callback is lost or the device never recovers. */
+ * Bound the wait in case a callback is lost or the device never recovers. */
 static skiff_err wait_for_storage(run *r) {
     const uint32_t limit_ms = 15000;
     push_recovery(r, SKIFF_JOBS_WAITING_FOR_STORAGE, 0);
@@ -227,8 +246,7 @@ static skiff_err wait_for_storage(run *r) {
         if (resume_pending(r->env)) {
             continue;
         }
-        uint64_t size = 0;
-        err = skiff_storage_size(r->jobs->storage, r->jobs->path, &size);
+        err = probe_storage(r->jobs);
         if (err == SKIFF_OK) {
             skiff_log_write(r->jobs->log, SKIFF_LOG_INFO, JOBS_LOG_TAG,
                             "job %u: storage ready after %u polls", (unsigned)r->job_id,

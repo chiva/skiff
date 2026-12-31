@@ -83,6 +83,9 @@ typedef struct fake_env {
     int suspend_on_storage_error;
     int resume_after_sleeps;
     int media_after_sleeps;
+    /* That suspend also cuts a save of the queue between removing the old file and renaming the new
+     * one (skiff_storage_replace_whole()). */
+    int suspend_cuts_queue_save;
     /* From the cancel on, the queue file's saves fail. */
     int refuse_saves_at_cancel;
     /* The cancel arrives after this many sleeps (0 for never). */
@@ -241,6 +244,11 @@ static uint32_t env_suspends(void *ctx) {
         e->suspends++;
         e->online = 0;
         storage.write_error = SKIFF_OK;
+        if (e->suspend_cuts_queue_save) {
+            char pending[TEMP_DIR_PATH_MAX + sizeof SKIFF_STORAGE_PENDING_SUFFIX];
+            snprintf(pending, sizeof pending, "%s%s", queue_path, SKIFF_STORAGE_PENDING_SUFFIX);
+            TEST_ASSERT_EQUAL_INT(0, rename(queue_path, pending));
+        }
         if (e->media_after_sleeps) {
             storage.cut_after_changes = storage.changes;
         }
@@ -1304,6 +1312,22 @@ static void test_batch_waits_for_the_stick_after_resume(void) {
     run();
     TEST_ASSERT_EQUAL_INT(SKIFF_JOB_DONE, job_with(second).state);
     TEST_ASSERT_TRUE(exists(path));
+}
+
+static void test_a_queue_save_cut_by_the_suspend_does_not_fail_the_download(void) {
+    const uint32_t id = add_job();
+    storage.fail_suffix = SKIFF_DOWNLOAD_PART_SUFFIX;
+    storage.write_budget = MIB + 10;
+    storage.write_error = SKIFF_ERR_STORAGE_IO;
+    env_state.suspend_on_storage_error = 1;
+    env_state.suspend_cuts_queue_save = 1;
+    run();
+    report(id);
+    TEST_PRINTF("the storage was taken as back after %d sleeps", env_state.sleeps);
+    TEST_ASSERT_EQUAL_INT(SKIFF_JOB_DONE, job_with(id).state);
+    TEST_ASSERT_EQUAL_UINT32(2, job_with(id).attempts);
+    TEST_ASSERT_TRUE(exists(queue_path));
+    assert_complete();
 }
 
 static void test_missing_media_does_not_consume_the_next_job(void) {
@@ -2569,6 +2593,7 @@ int main(void) {
     RUN_TEST(test_after_a_suspend_the_profile_is_rejoined);
     RUN_TEST(test_a_memory_stick_error_across_a_suspend_costs_only_the_attempt);
     RUN_TEST(test_batch_waits_for_the_stick_after_resume);
+    RUN_TEST(test_a_queue_save_cut_by_the_suspend_does_not_fail_the_download);
     RUN_TEST(test_missing_media_does_not_consume_the_next_job);
     RUN_TEST(test_cancelling_a_job_during_the_resume_wait);
     RUN_TEST(test_a_memory_stick_error_without_a_suspend_fails_the_job);

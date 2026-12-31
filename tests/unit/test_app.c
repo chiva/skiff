@@ -1033,19 +1033,28 @@ static void test_an_old_romm_is_refused(void) {
     TEST_ASSERT_EQUAL_INT(0, env_state.worker_starts);
 }
 
+static void test_romm_5_6_opens_without_a_notice(void) {
+    write_config("[server]\nurl = " SERVER "\n[auth]\ntoken = " TOKEN "\n[network]\nprofile = 1\n");
+    serve_heartbeat("5.6.0-alpha.1");
+    serve_platforms();
+    serve_page(0, 1, 1);
+    create_app();
+    run_until(SKIFF_APP_SCREEN_LIBRARY);
+}
+
 static void test_a_newer_romm_is_noticed_once(void) {
     write_config("[server]\nurl = " SERVER "\n[auth]\ntoken = " TOKEN "\n[network]\nprofile = 1\n");
-    serve_heartbeat("5.5.0");
+    serve_heartbeat("5.7.0");
     serve_platforms();
     serve_page(0, 1, 1);
     create_app();
     run_until(SKIFF_APP_SCREEN_MESSAGE);
-    TEST_ASSERT_TRUE(shows("RomM 5.5.0 is newer"));
+    TEST_ASSERT_TRUE(shows("RomM 5.7.0 is newer"));
     frame(SKIFF_UI_ACTION_CONFIRM);
     run_until(SKIFF_APP_SCREEN_LIBRARY);
     char config[TEXT_MAX];
     read_app_file(SKIFF_CONFIG_FILE_NAME, config, sizeof config);
-    TEST_ASSERT_NOT_NULL(strstr(config, "romm_notice = 5.5"));
+    TEST_ASSERT_NOT_NULL(strstr(config, "romm_notice = 5.7"));
     TEST_PRINTF("the next launch says nothing");
     skiff_app_destroy(app);
     create_app();
@@ -9116,6 +9125,7 @@ int main(void) {
     RUN_TEST(test_a_long_path_before_the_code_is_shown_whole);
     RUN_TEST(test_a_code_that_runs_out_on_the_psp_ends_the_pairing);
     RUN_TEST(test_an_old_romm_is_refused);
+    RUN_TEST(test_romm_5_6_opens_without_a_notice);
     RUN_TEST(test_a_newer_romm_is_noticed_once);
     RUN_TEST(test_a_bad_config_names_its_line_and_quits);
     RUN_TEST(test_without_ark_tls_refuses_and_says_why);

@@ -68,7 +68,8 @@ See [Sync saves](docs/guide/06-sync-saves.md).
 - For online features, a Wi-Fi network the PSP can join. The PSP is old: it needs 2.4 GHz, 802.11b and WPA (not
   WPA2-only or WPA3). The [Wi-Fi guide](docs/guide/02-wifi.md) shows how to set up a safe one.
 - A [RomM](https://github.com/rommapp/romm) server, version 5.3 or newer (5.4 or newer to sync
-  saves and to get games sent from its web UI).
+  saves and to get games sent from its web UI). Skiff has been tested through the **5.6** line
+  with **5.6.0-alpha.1**. See [PS1 conversion and multi-disc setup](docs/guide/07-ps1-games.md#multi-disc-server-setup).
 - Games you own. Skiff does not provide games.
 
 New to all this? Start with the **[step-by-step guide](docs/guide/README.md)**. It assumes no

@@ -782,6 +782,66 @@ static void test_skiffs_own_ps1_eboot_is_replaced_in_its_folder(void) {
     assert_planned(PS1_EBOOT_WITH_ID, 1, 0);
 }
 
+/* A finished download of file to the planned path, recorded as the app does. */
+static void record_planned_ps1_eboot(uint32_t size) {
+    put_file_of(plan.logical_path, size);
+    skiff_install_record record = record_of(ROM_ID, file.file_name, plan.logical_path);
+    record.size = size;
+    record.has_source = 1;
+    record.source_size = file.size;
+    record.has_source_crc32 = file.has_crc32;
+    record.source_crc32 = file.crc32;
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_install_manifest_record(manifest, &record));
+}
+
+static void test_a_ps1_game_that_gains_a_disc_replaces_its_installed_copy(void) {
+    static skiff_romm_rom several;
+    installer = ps1;
+    format = SKIFF_ROMM_FORMAT_PBP;
+    a_cue_rom(&several);
+    several.summary.id = ROM_ID;
+    TEST_ASSERT_TRUE(skiff_install_entry_file(ps1, &several, &file));
+    rom = several.summary;
+    snprintf(file.file_name, sizeof file.file_name, "Game (USA) (Disc 1).cue");
+    assert_planned("ps1games:/Game (USA) (Disc 1)/EBOOT.PBP", 0, 0);
+    record_planned_ps1_eboot(5);
+    TEST_ASSERT_EQUAL_INT(SKIFF_INSTALL_INSTALLED, skiff_install_state_of(manifest, &rom));
+
+    TEST_PRINTF("a second disc and a playlist arrive: another file stands for the same game");
+    add_file(&several, 50, "Game (USA) (Disc 2).chd", 300000);
+    add_file(&several, PLAYLIST_ID, PLAYLIST, 60);
+    several.summary.size += 300060;
+    several.summary.crc32 ^= 1;
+    TEST_ASSERT_TRUE(skiff_install_entry_file(ps1, &several, &file));
+    TEST_ASSERT_EQUAL_STRING(PLAYLIST, file.file_name);
+    rom = several.summary;
+    TEST_ASSERT_EQUAL_INT(SKIFF_INSTALL_CHANGED, skiff_install_state_of(manifest, &rom));
+    assert_planned("ps1games:/Game (USA) (Disc 1)/EBOOT.PBP", 0, 1);
+    TEST_ASSERT_EQUAL_UINT64(5, plan.own_size);
+
+    TEST_PRINTF("until the update finishes the old record stands, then only the new one does");
+    TEST_ASSERT_NOT_NULL(skiff_install_manifest_find(manifest, ROM_ID, "Game (USA) (Disc 1).cue"));
+    record_planned_ps1_eboot(9);
+    TEST_ASSERT_EQUAL_size_t(1, manifest->count);
+    TEST_ASSERT_NOT_NULL(skiff_install_manifest_find(manifest, ROM_ID, PLAYLIST));
+    TEST_ASSERT_EQUAL_INT(SKIFF_INSTALL_INSTALLED, skiff_install_state_of(manifest, &rom));
+
+    TEST_PRINTF("a copy replaced outside Skiff is still left alone, whatever the file is called");
+    snprintf(file.file_name, sizeof file.file_name, "Game (USA) (Rev 1).m3u");
+    put_file_of("ps1games:/Game (USA) (Disc 1)/EBOOT.PBP", 6);
+    assert_planned("ps1games:/Game (USA) (Rev 1)/EBOOT.PBP", 0, 0);
+}
+
+static void test_a_recorded_ps1_eboot_deleted_meanwhile_leaves_its_folder_to_the_player(void) {
+    a_ps1_disc();
+    add_record(ROM_ID, PS1_DISC, PS1_EBOOT);
+    TEST_PRINTF("the whole folder deleted: the game goes back to its place");
+    assert_planned(PS1_EBOOT, 0, 0);
+    TEST_PRINTF("only the EBOOT deleted: what the folder still holds is not Skiff's");
+    put_file("ps1games:/Game (USA)/NOTES.TXT");
+    assert_planned(PS1_EBOOT_WITH_ID, 1, 0);
+}
+
 static void test_a_record_never_sends_a_ps1_game_outside_a_game_folder(void) {
     a_ps1_disc();
     TEST_PRINTF("Skiff's own EBOOT, a file straight in PSP/GAME, a file deeper, another name");
@@ -1514,6 +1574,8 @@ int main(void) {
     RUN_TEST(test_a_ps1_game_never_goes_into_a_folder_that_exists);
     RUN_TEST(test_a_ps1_folder_promised_to_a_download_is_taken);
     RUN_TEST(test_skiffs_own_ps1_eboot_is_replaced_in_its_folder);
+    RUN_TEST(test_a_ps1_game_that_gains_a_disc_replaces_its_installed_copy);
+    RUN_TEST(test_a_recorded_ps1_eboot_deleted_meanwhile_leaves_its_folder_to_the_player);
     RUN_TEST(test_a_record_never_sends_a_ps1_game_outside_a_game_folder);
     RUN_TEST(test_a_ps1_file_without_a_name_before_its_extension_is_refused);
     RUN_TEST(test_a_ps1_record_survives_the_manifest_and_reconcile);

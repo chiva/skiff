@@ -116,7 +116,7 @@ on compatible ARK firmware. Skiff starts the PSP's built-in POPS emulator with t
 |---|---|
 | No **PS1** card in Systems | RomM has no PlayStation platform. Check the folder is named `psx` or `ps` and scan it in RomM |
 | "PS1 games must be .pbp, .chd or .cue files" | The game is stored another way; see the table above |
-| "Its folder must hold one .cue file with its tracks, or one .m3u playlist with its discs" | The game's folder holds several files without exactly one `.cue` or, for a game of several discs, exactly one `.m3u` |
+| "Its folder must hold one .cue file with its tracks, or one .m3u playlist with its discs" | The game's folder holds several files without exactly one `.cue` or, for a game of several discs, exactly one `.m3u`. One `.cue` beside another disc's `.chd` needs a playlist too: add an `.m3u` that lists both discs, then scan the platform in RomM |
 | "RomM converts one only from a folder with its discs" | The `.m3u` sits at the top of RomM's `psx` folder: move it and its discs into a folder of their own, then scan the platform in RomM |
 | "This RomM doesn't convert this file for the PSP", or error 221 once the download starts | RomM does not convert downloads, or its converter cannot build PS1 EBOOTs: ask the server's admin, or store the game as an `EBOOT.PBP`. For a game of several discs, also check [the server setup](#multi-disc-server-setup) |
 | Error 223, "The game RomM converted arrived damaged" | What arrived is not a PS1 `EBOOT.PBP`; retry, then check RomM's logs |

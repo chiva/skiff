@@ -23,12 +23,12 @@ below. Each game must be one file: the game itself, or a `.zip` holding it.
 | Game Boy Color | `gbc` | `.gbc`, `.zip` | `ROMS/gbc` |
 | Game Boy Advance | `gba` | `.gba`, `.zip` | `ROMS/gba` |
 
-A `.zip` is downloaded whole and unpacked on the PSP, so every emulator can open the game. The
-game is the largest file in the zip, which must be one of the system's (a readme beside it is
-fine), and Skiff checks it against RomM's checksum for the zip, which RomM takes from that same
-file. A zip that is damaged or encrypted, or whose largest file is something else or over 64 MB,
-fails with [error 224](troubleshooting.md). Unpacking needs room for the zip and the game at once
-for a moment; the zip is gone once the game is in place.
+A `.zip` is downloaded whole and unpacked on the PSP, so every emulator can open the game. The game
+is the largest file in the zip, which must be one of the system's (a readme beside it is fine).
+Skiff checks it against the zip's own checksum and, when RomM has one, against RomM's, which RomM
+takes from that same file. A zip that is damaged or encrypted, or whose largest file is something
+else or over 64 MB, fails with [error 224](troubleshooting.md). Unpacking needs room for the zip and
+the game at once for a moment; the zip is gone once the game is in place.
 
 A game stored as a folder of several files, or as `.7z` or any other kind of file, is listed but
 cannot be downloaded; its details say why.

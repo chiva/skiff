@@ -23,7 +23,7 @@ pick a game from your RomM library and it lands on the Memory Stick, ready to pl
 
 The development build opens on [Home](docs/guide/04-connect-to-romm.md#home-and-the-library).
 Press **START** for Systems, **SELECT** for the menu and **Square** for Downloads.
-In a library, press **Triangle** to switch between Cards, List and Detailed.
+In a library, press **Triangle**, then confirm **View** to switch between Cards, List and Detailed.
 
 | Home · Recently installed | Systems |
 | --- | --- |
@@ -53,7 +53,7 @@ Skiff is an independent project. It is not made by or affiliated with the RomM t
 | PS1 games into `PSP/GAME`, stored as `EBOOT.PBP`, or as CHD or `.cue` with its tracks that RomM converts (after 0.7.0; converting needs a RomM that converts PS1 discs) | ✅ | |
 | [Play installed PSP and PS1 games](docs/guide/04-connect-to-romm.md#play-installed-games) directly on compatible ARK firmware, including offline | ✅ | |
 | PS1 games of several discs, from a folder with their `.m3u` playlist, as one `EBOOT.PBP` (after 0.7.0; needs a RomM that converts playlists, and its `psp.keys`) | ✅ | |
-| NES, SNES, Game Boy, Game Boy Color and GBA games into `ROMS/<system>`, for the PSP emulator of your choice | ✅ | |
+| NES, SNES, Game Boy, Game Boy Color and GBA games into `ROMS/<system>`, for the PSP emulator of your choice ([tested on a PSP-1000](docs/development/hardware-findings.md#emulated-systems-r1); GBA games play slowly there) | ✅ | |
 | More retro systems, and RetroArch playlists | | ✅ |
 
 Saves go to the same RomM slot where RomM clients such as Argosy keep PPSSPP's saves, and a real

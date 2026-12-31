@@ -5,7 +5,8 @@
  * Taking a cartridge out of the .zip RomM stores it in, once the whole .zip is downloaded
  * (skiff_download_spec.check). RomM's CRC-32 for a ROM stored as one .zip is that of the zip's
  * largest file, not of the archive (RomM 5.4+, hash_largest_member()), so that file is the game:
- * it is unpacked, and its CRC-32 is checked against the zip's own and against RomM's. The archive
+ * it is unpacked, and its CRC-32 is checked against the zip's own and, when RomM has one, against
+ * RomM's. The archive
  * comes from RomM and is untrusted, so it is read in the order the unit reader uses
  * (src/saves/unit_read.c): the end record and the central directory first, refused whole at the
  * first problem, then the game's local header, then its data, copied or inflated up to the
@@ -58,9 +59,10 @@ typedef struct skiff_unpack_result {
  * extensions (dot included, NULL-terminated, compared ignoring case) are those the game may have;
  * with has_expected_crc32, its CRC-32 must be expected_crc32. Errors, with out_path removed:
  *   - SKIFF_ERR_ROMM_ARCHIVE_DAMAGED: not a zip Skiff reads (no end record, several disks, ZIP64,
- *     more than SKIFF_UNPACK_ENTRIES_MAX entries, a directory or local header out of place or
- *     disagreeing, encryption, a method other than stored or deflate, damaged deflate data, a
- *     size or CRC-32 other than the zip's own); no file in it; a largest file (the first of the
+ *     more than SKIFF_UNPACK_ENTRIES_MAX entries, a directory or local header out of place, a
+ *     local header with another name or method than the directory's, encryption, a method other
+ *     than stored or deflate, damaged deflate data, a size or CRC-32 other than the directory's:
+ *     the local header's own are not read); no file in it; a largest file (the first of the
  *     largest, in the directory's order) without one of extensions, or over
  *     SKIFF_UNPACK_GAME_MAX;
  *   - SKIFF_ERR_ROMM_CHECKSUM: the game is whole, but not the one RomM lists;

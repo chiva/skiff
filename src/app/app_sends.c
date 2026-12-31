@@ -120,6 +120,7 @@ void app_sends_connected(skiff_app *app) {
     sends->gone = 0;
     sends->next_claim_ms = 0;
     sends->last_error = SKIFF_OK;
+    sends->link_up = 0;
 }
 
 void app_sends_reset(skiff_app *app) {
@@ -172,7 +173,8 @@ static int has_work(const skiff_app *app) {
 
 /* A sends call is wanted now: a claim that is due, or remote_install false still to send. */
 static int wanted(const skiff_app *app) {
-    return has_work(app) && app->net_joined && app_now(app) >= app->sends.next_claim_ms;
+    return has_work(app) && (app->net_joined || app->sends.link_up) &&
+           app_now(app) >= app->sends.next_claim_ms;
 }
 
 /* Sends wait for any other call and the library's requests, "Download all", and never run while
@@ -250,8 +252,9 @@ static void start_claim(skiff_app *app) {
  * platform never counts a join made before the last suspend. */
 static void notice_join(skiff_app *app) {
     app_sends *sends = &app->sends;
-    if (app->net_joined || app->connect != CONNECT_DONE || app->dialog != SKIFF_APP_DIALOG_NONE ||
-        !has_work(app) || app_now(app) < sends->next_probe_ms) {
+    if (app->net_joined || sends->link_up || app->connect != CONNECT_DONE ||
+        app->dialog != SKIFF_APP_DIALOG_NONE || !has_work(app) ||
+        app_now(app) < sends->next_probe_ms) {
         return;
     }
     sends->next_probe_ms = app_now(app) + APP_SENDS_JOIN_PROBE_MS;
@@ -259,10 +262,11 @@ static void notice_join(skiff_app *app) {
         return;
     }
     /* The claim keeps its interval: the access point may never have gone (RomM was out of reach),
-     * and an outage is not asked about every second. */
+     * and an outage is not asked about every second. The connection may also be one a router
+     * dropped without the PSP noticing: only claims try it until one gets through. */
     skiff_log_write(app->log, SKIFF_LOG_DEBUG, SKIFF_APP_LOG_TAG,
                     "send: the Wi-Fi is joined, claims go on at their interval");
-    app->net_joined = 1;
+    sends->link_up = 1;
 }
 
 void app_sends_update(skiff_app *app) {
@@ -645,6 +649,11 @@ void app_sends_claimed(skiff_app *app) {
     }
     if (round->register_first && !round->on) {
         sends->unregistered = 1;
+    }
+    /* RomM answered over the connection the platform vouched for: every request may use it. */
+    if (sends->link_up && (round->registered || round->claimed)) {
+        sends->link_up = 0;
+        app->net_joined = 1;
     }
     if (round->registered) {
         sends->registered = round->on;

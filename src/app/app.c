@@ -269,25 +269,22 @@ static skiff_err start_log(skiff_app *app) {
 }
 
 /*
- * Records a finished install and saves installed.json. The UI reads the manifest under its lock
- * while it draws, so the lock is held only to change it and copy it; the copy is saved without it
- * (only this thread saves while the worker runs). Without memory for the copy the record stays in
- * memory and the next save writes it.
+ * Saves installed.json as the manifest is now. The UI reads the manifest under its lock while it
+ * draws, so the lock is held only to copy it; the copy is saved without it (one thread saves at a
+ * time: the worker, or a launch while the worker is held). Without memory for the copy the records
+ * stay in memory and the next save writes them.
  */
-static skiff_err record_and_save(skiff_app *app, const skiff_install_record *record,
-                                 const char *path) {
+skiff_err app_save_installed(skiff_app *app) {
+    char path[SKIFF_STORAGE_PATH_MAX];
+    skiff_err err = skiff_storage_resolve(&app->config.roots, APP_MANIFEST_FILE, path, sizeof path);
     skiff_install_manifest *snapshot = NULL;
-    const skiff_err copy_err = skiff_install_manifest_create(&snapshot);
-    app_lock_manifest(app);
-    skiff_err err = skiff_install_manifest_record(app->manifest, record);
-    if (err == SKIFF_OK && copy_err == SKIFF_OK) {
+    if (err == SKIFF_OK) {
+        err = skiff_install_manifest_create(&snapshot);
+    }
+    if (err == SKIFF_OK) {
+        app_lock_manifest(app);
         *snapshot = *app->manifest;
-    }
-    app_unlock_manifest(app);
-    if (err == SKIFF_OK) {
-        err = copy_err;
-    }
-    if (err == SKIFF_OK) {
+        app_unlock_manifest(app);
         err = skiff_install_manifest_save(snapshot, app->config.storage, path);
     }
     if (err == SKIFF_OK) {
@@ -306,11 +303,6 @@ static void on_downloaded(void *ctx, const skiff_job *job, const skiff_jobs_inst
     memset(&record, 0, sizeof record);
     skiff_err err = skiff_storage_logical_path(&app->config.roots, job->target, record.path,
                                                sizeof record.path);
-    char manifest_path[SKIFF_STORAGE_PATH_MAX];
-    if (err == SKIFF_OK) {
-        err = skiff_storage_resolve(&app->config.roots, APP_MANIFEST_FILE, manifest_path,
-                                    sizeof manifest_path);
-    }
     if (err == SKIFF_OK) {
         record.rom_id = job->rom_id;
         if (strlen(job->title) < sizeof record.title) {
@@ -342,7 +334,12 @@ static void on_downloaded(void *ctx, const skiff_job *job, const skiff_jobs_inst
             app->config.clock(app->config.clock_ctx, &record.installed_ms) == 0) {
             record.installed_ms = 0;
         }
-        err = record_and_save(app, &record, manifest_path);
+        app_lock_manifest(app);
+        err = skiff_install_manifest_record(app->manifest, &record);
+        app_unlock_manifest(app);
+    }
+    if (err == SKIFF_OK) {
+        err = app_save_installed(app);
     }
     app->install_error = err;
     skiff_log_write(app->log, err == SKIFF_OK ? SKIFF_LOG_INFO : SKIFF_LOG_WARN, SKIFF_APP_LOG_TAG,
@@ -586,7 +583,7 @@ skiff_err app_reset_server(skiff_app *app) {
     app->batch.step = BATCH_NONE;
     app_sends_reset(app);
     const skiff_err err = start_queue(app);
-    memset(app->queue.label_ids, 0, sizeof app->queue.label_ids);
+    memset(app->queue.label_titles, 0, sizeof app->queue.label_titles);
     app_queue_refresh(app);
     return err;
 }
@@ -888,6 +885,12 @@ void skiff_app_update(skiff_app *app, unsigned actions) {
             }
             actions = 0;
         }
+        /* Before the call that ends now is applied: connecting could finish on this frame and turn
+         * "Play offline" into the library's Downloads. */
+        if ((actions & SKIFF_UI_ACTION_EXTRA) && app_offline_available(app)) {
+            app_offline(app);
+            actions = 0;
+        }
         app_call_update(app);
     }
     start_preferences(app);
@@ -901,10 +904,6 @@ void skiff_app_update(skiff_app *app, unsigned actions) {
         }
         app->view.now_ms = app_now(app);
         return;
-    }
-    if ((actions & SKIFF_UI_ACTION_EXTRA) && app_offline_available(app)) {
-        app_offline(app);
-        actions = 0;
     }
     if (app->edit != EDIT_NONE && (actions & SKIFF_UI_ACTION_BACK)) {
         /* Still waiting for the caller. Nothing has been committed yet. */

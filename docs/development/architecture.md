@@ -238,7 +238,8 @@ dialogs and the network, and reaches it through `skiff_app_env`.
   never joins the Wi-Fi: claims wait for the next join, whoever makes it. Meanwhile the app asks the
   platform at most once a second (`skiff_app_env.net_online`) whether the Wi-Fi was joined again
   since the last suspend, so the download worker's rejoin counts and a PSP left on Downloads
-  overnight keeps receiving. A round is three calls on the browsing thread, with the sorting on the
+  overnight keeps receiving, also after RomM was out of reach for a while. Only claims try that
+  connection: the player's next request still joins afresh until a claim has got through. A round is three calls on the browsing thread, with the sorting on the
   screen's:
   1. `CALL_SENDS_CLAIM`: `remote_install: true` once per connection, the claim (the first 64
      sends; the rest wait for the next one), `skiff_romm_get_rom()` per send and the free space;
@@ -1010,7 +1011,9 @@ earlier copy of the same ROM file:
 1. Skiff's recorded copy keeps its place (the download replaces it), as long as it is a file
    directly in the installer's folder (a record pointing anywhere else, such as a hand-edited one
    naming `config.ini`, is never a target) and still the size Skiff recorded; one of another size was replaced outside Skiff and is not
-   touched. The CRC-32 is not checked, which would mean reading a whole game.
+   touched. The CRC-32 is not checked, which would mean reading a whole game. A PS1 game's folder
+   belongs to the ROM rather than to one of its files: when a second disc and a playlist join a
+   `.cue`, or RomM renames the file, the update replaces the installed game and its record.
 2. Otherwise the file's safe name in the installer's folder, unless a file is there that Skiff did
    not install for this ROM file (copied by hand, or another ROM's file whose name cleans to the
    same safe name, `a/b.iso` and `a:b.iso`, or differs only in case, which FAT ignores), another

@@ -285,8 +285,13 @@ skiff_err app_launch_run(skiff_app *app) {
     if (err != SKIFF_OK) {
         return err;
     }
+    /* A finished download could not be saved in installed.json: tried again now that the worker is
+     * held, as the Memory Stick may be back. */
     if (app->install_error != SKIFF_OK) {
-        return SKIFF_ERR_STORAGE_IO;
+        app->install_error = app_save_installed(app);
+        if (app->install_error != SKIFF_OK) {
+            return SKIFF_ERR_STORAGE_IO;
+        }
     }
     return skiff_launch_validate(app->config.storage, &app->launch.target);
 }

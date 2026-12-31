@@ -367,7 +367,9 @@ typedef struct skiff_install_plan {
  * folder_file_name, to
  * "ps1games:/Game/EBOOT.PBP" whatever the format), applying the overwrite policy above:
  * Skiff's own recorded copy keeps its path (replaces_own; a file there of another size than
- * recorded was replaced outside Skiff and counts as taken); otherwise the safe name
+ * recorded was replaced outside Skiff and counts as taken; for a game folder that is the ROM's copy
+ * whichever of its files it was made from, so recording the new one at that path replaces the old
+ * record); otherwise the safe name
  * (skiff_storage_safe_name()) in installer's folder, unless a file is there that Skiff did not
  * install for this ROM file, another record holds that path (ignoring case), or taken (may be
  * NULL) says it is promised; then the name with " [<rom id>]" before its extension, under the same

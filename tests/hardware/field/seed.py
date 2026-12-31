@@ -18,6 +18,7 @@ names = {
 for slug, files in names.items():
     for name in files:
         dest = seed.ROMS_DIR / slug / name
+        dest.parent.mkdir(parents=True, exist_ok=True)
         if name.endswith(".nes"):
             dest.write_bytes(b"Skiff installation information test")
         else:

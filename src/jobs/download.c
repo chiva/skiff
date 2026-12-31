@@ -348,6 +348,10 @@ static skiff_err finish(download *d) {
     }
     if (d->spec->check != NULL) {
         err = d->spec->check(d->spec->check_ctx, d->storage, d->part_path, d->size);
+        /* Stopped, not refused: the file is whole, and the next attempt checks it again. */
+        if (err == SKIFF_ERR_CANCELLED) {
+            return err;
+        }
         if (err != SKIFF_OK) {
             return discard_with(d, err);
         }
@@ -387,6 +391,7 @@ static skiff_err conclude(download *d, skiff_err err) {
     if (d->part != NULL) {
         const int whole = err == SKIFF_OK && d->received == d->size;
         const skiff_err closed = close_part(d, 1);
+        d->result->checkpoint_error = closed;
         if (err != SKIFF_OK || closed != SKIFF_OK) {
             /* A cooperative pause must surface a failed checkpoint. */
             return closed != SKIFF_OK && err == SKIFF_ERR_CANCELLED ? closed

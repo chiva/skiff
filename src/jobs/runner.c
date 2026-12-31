@@ -26,6 +26,8 @@ typedef struct run {
     /* The suspend count when the attempt started: a different one means the PSP slept. */
     uint32_t suspends_seen;
     int suspended;
+    /* The Memory Stick's error that ended the last attempt, until the stick answers again. */
+    skiff_err checkpoint_error;
     int64_t last_awake_ms;
     /* Where and when this attempt's first bytes arrived, for its speed. */
     int has_rate_start;
@@ -448,8 +450,9 @@ static void conclude(run *r, const skiff_job *taken, skiff_job_state state, skif
         state = SKIFF_JOB_CANCELLED;
         error = SKIFF_ERR_CANCELLED;
     }
-    if (jobs->held && state == SKIFF_JOB_FAILED) {
-        jobs->pause_error = error;
+    /* A job queued again keeps no error, but a launch must not follow a checkpoint that failed. */
+    if (jobs->held) {
+        jobs->pause_error = state == SKIFF_JOB_FAILED ? error : r->checkpoint_error;
     }
     jobs->active_id = 0;
     jobs->cancel_active = 0;
@@ -459,10 +462,13 @@ static void conclude(run *r, const skiff_job *taken, skiff_job_state state, skif
     /* A cancel's partial files go only once the queue file says cancelled: if it could not be
      * saved, a restart finds the job queued with its progress intact. The commit lock is held until
      * they are gone, so no other job can claim the target meanwhile, while the UI keeps reading the
-     * queue. Files that cannot be deleted fail the job with the Memory Stick's error; a retry
-     * resumes from them. */
-    if (state == SKIFF_JOB_CANCELLED && saved == SKIFF_OK) {
-        const skiff_err err = jobs_discard_download(jobs, taken->target, taken->own_folder);
+     * queue. A cancel that cannot be saved, or files that cannot be deleted, fail the job with the
+     * Memory Stick's error: a retry resumes from them, a second cancel tries again. Left cancelled,
+     * the next save of the queue would make it final with nothing left to delete the files. */
+    if (state == SKIFF_JOB_CANCELLED) {
+        const skiff_err err = saved == SKIFF_OK
+                                  ? jobs_discard_download(jobs, taken->target, taken->own_folder)
+                                  : saved;
         if (err != SKIFF_OK) {
             state = SKIFF_JOB_FAILED;
             error = err;
@@ -524,6 +530,7 @@ skiff_err skiff_jobs_run_one(skiff_jobs *jobs, const skiff_jobs_env *env, int *r
         }
         skiff_download_result result;
         r.suspends_seen = env->suspends(env->ctx);
+        r.checkpoint_error = SKIFF_OK;
         err = attempt(&r, transport, &job, &result);
         attempts++;
         skiff_log_write(jobs->log, SKIFF_LOG_DEBUG, JOBS_LOG_TAG,
@@ -607,6 +614,10 @@ skiff_err skiff_jobs_run_one(skiff_jobs *jobs, const skiff_jobs_env *env, int *r
             r.suspended = 1;
         }
         const int no_media = err == SKIFF_ERR_STORAGE_NO_MEDIA;
+        r.checkpoint_error = result.checkpoint_error;
+        if (r.checkpoint_error == SKIFF_OK && (no_media || err == SKIFF_ERR_STORAGE_IO)) {
+            r.checkpoint_error = err;
+        }
         if (!skiff_download_retryable(err) && !no_media &&
             !(r.suspended && err == SKIFF_ERR_STORAGE_IO)) {
             break;
@@ -623,6 +634,7 @@ skiff_err skiff_jobs_run_one(skiff_jobs *jobs, const skiff_jobs_env *env, int *r
                 }
                 break;
             }
+            r.checkpoint_error = SKIFF_OK;
         }
         if (result.bytes_received > 0) {
             idle_attempts = 0;

@@ -20,6 +20,9 @@
  *   [mtls]     cert_file   client certificate and key, file names in the Skiff folder
  *              key_file
  *   [headers]  <name>      sent on every request (e.g. CF-Access-Client-Id)
+ *   [ui]       library_view       cards (default), list or detailed
+ *              reduced_motion     off by default
+ *              dynamic_backgrounds, artwork_prefetch    on by default
  *   [log]      level       error, warn, info or debug; info when unset
  *   [network]  profile     the Network Settings connection Skiff joins (1-10); Skiff saves the one
  *                          the player picked, so later launches join without asking
@@ -96,7 +99,10 @@ typedef struct skiff_config_issue {
     char key[SKIFF_CONFIG_NAME_MAX];
 } skiff_config_issue;
 
+typedef enum skiff_library_view { SKIFF_CARDS, SKIFF_LIST, SKIFF_DETAILED } skiff_library_view;
 typedef struct skiff_config {
+    skiff_library_view library_view;
+    int reduced_motion, dynamic_backgrounds, artwork_prefetch;
     char server_url[SKIFF_CONFIG_URL_MAX];
     char ca_file[SKIFF_CONFIG_FILE_NAME_MAX];
     char token[SKIFF_CONFIG_TOKEN_MAX];

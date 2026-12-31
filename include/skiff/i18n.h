@@ -247,6 +247,8 @@ typedef enum skiff_language {
     X(SKIFF_TEXT_QUEUE_FAILED, 1, "Failed: {1}", "Error: {1}")                                     \
     X(SKIFF_TEXT_PROGRESS, 3, "{1} of {2} ({3}%)", "{1} de {2} ({3} %)")                           \
     X(SKIFF_TEXT_PROGRESS_RATE, 2, "{1}/s, about {2} left", "{1}/s, quedan unos {2}")              \
+    X(SKIFF_TEXT_QUEUE_WAITING_STORAGE, 0, "Waiting for Memory Stick...",                          \
+      "Esperando la Memory Stick...")                                                              \
     X(SKIFF_TEXT_QUEUE_REJOINING, 0, "Reconnecting to Wi-Fi...", "Reconectando al wifi...")        \
     X(SKIFF_TEXT_QUEUE_UNPACKING, 0, "Unpacking the game from its .zip...",                        \
       "Descomprimiendo el juego de su .zip...")                                                    \

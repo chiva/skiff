@@ -48,6 +48,7 @@ typedef enum send_fate {
 
 /* One claimed send, from its claim to its report. */
 typedef struct app_send {
+    char cover[96];
     skiff_romm_install_request request;
     /* Its game's details (rom_err SKIFF_OK) or why not; not asked when the round lost the
      * connection first. */
@@ -291,6 +292,9 @@ static skiff_err fetch_games(app_call *call, app_sends_round *round) {
         send->rom_err = skiff_romm_get_rom(call->romm, send->request.rom_id, &call->rom);
         if (send->rom_err == SKIFF_OK) {
             send->rom = call->rom.summary;
+            if (strlen(call->rom.cover_path) < sizeof send->cover) {
+                memcpy(send->cover, call->rom.cover_path, strlen(call->rom.cover_path) + 1);
+            }
             send->rom_files = call->rom.file_count;
             /* A PS1 disc's cue sheet stands for its several files: the game is then sorted and
              * queued by it, as a game of one file is by that file. */
@@ -423,6 +427,7 @@ static void sort_game(skiff_app *app, app_sends_round *round, app_send *send) {
     case OUTCOME_TAKEN:
         settle(send, FATE_QUEUE, "chosen", SKIFF_OK);
         send->game = batch->count - 1;
+        memcpy(batch->covers[send->game], send->cover, sizeof send->cover);
         return;
     case OUTCOME_REPEATED:
         settle(send, FATE_QUEUE, "sent twice", SKIFF_OK);

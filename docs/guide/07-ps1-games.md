@@ -29,12 +29,7 @@ straight into an `EBOOT.PBP` on a computer, and can put several discs into one `
 
 ## In the library
 
-When RomM has both PSP and PS1 games, the library's title says which it is listing, **Library
-(PSP) >** or **< Library (PS1)**, and the d-pad switches between them: **right** for PS1, **left**
-for PSP; the `<` and `>` show which way the other is. Favourites and collections follow the same
-switch. Other systems join them the same way ([Retro games](08-retro-games.md#in-the-library)).
-When RomM has games of one system only, there is nothing to switch, and the title is just
-**Library**.
+Open **Systems → PS1** on Home. Favourites and collections can include PS1 games alongside other systems. Press **Triangle** in the expanded browser to filter by system.
 
 A PS1 game's details and download work as a PSP game's do. The details of a game Skiff cannot
 install say why. A game stored as one file is also greyed out in the list; a game stored as a
@@ -72,7 +67,7 @@ Start the game from the XMB, as any game on the Memory Stick.
 
 | What you see | Why |
 |---|---|
-| No **(PS1)** in the library's title, and the d-pad does nothing | RomM has no PlayStation platform, or it has no PSP one: check the folder is named `psx` or `ps` and scan it in RomM |
+| No **PS1** card in Systems | RomM has no PlayStation platform. Check the folder is named `psx` or `ps` and scan it in RomM |
 | "PS1 games must be .pbp, .chd or .cue files" | The game is stored another way; see the table above |
 | "Its folder must hold one .cue file with its tracks" | The game's folder holds several files without exactly one `.cue`: a game of several discs has one each |
 | "This RomM doesn't convert this file for the PSP", or error 221 once the download starts | RomM does not convert downloads, or its converter cannot build PS1 EBOOTs: ask the server's admin, or store the game as an `EBOOT.PBP` |

@@ -15,6 +15,7 @@
 void skiff_psp_install_callbacks(void);
 
 int skiff_psp_exit_requested(void);
+int skiff_psp_resume_pending(void *ctx);
 
 typedef struct skiff_psp_power_events {
     /* Suspends begun (PSP_POWER_CB_SUSPENDING) and resumes finished (PSP_POWER_CB_RESUME_COMPLETE)

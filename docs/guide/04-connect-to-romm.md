@@ -71,10 +71,43 @@ server's token and pairs with the new one. If downloads are queued, or Skiff ins
 the old server, it asks first: the downloads are cancelled, and Skiff forgets which games it
 installed. The games themselves stay on the Memory Stick.
 
+## Home and the library
+
+After connecting, Skiff opens Home. **Up** and **Down** move between shelves.
+**Left** and **Right** move along a shelf. Confirm and Back follow your PSP's Cross and Circle
+setting. Press **START** on Home to jump to Systems.
+
+- **Recently installed** appears after your first installation. It shows the last 12 games
+  from Skiff's own records, newest first. **Triangle** shows all recorded games. Older entries
+  may show filenames. Deleting a file takes it out of the list at the next startup check.
+- **Systems** lists the supported systems in your RomM. Open a card for that system's games.
+- **Favourites** mixes the supported systems. Mark favourites in RomM. Press **Triangle** here
+  for the full browser, where you can filter by system or download the list.
+- **Collections** includes regular and smart collections. Counts include all systems in RomM.
+  Open one to browse the games Skiff supports.
+
+Press **SELECT** on Home, in a browser or on a game to open the quick menu. Pick a destination
+or press Back to stay where you were. **Square** opens Downloads directly.
+
+| Presentation | Move | What you see |
+| --- | --- | --- |
+| Cards | Left and Right | A large selected cover and its neighbours |
+| List | Up and Down | Up to 15 titles and their status, without artwork prefetch |
+| Detailed | Up and Down | The selected cover and up to nine titles |
+
+In a browser, **L** and **R** move by a page. Hold a direction to move faster. **Triangle**
+opens options. Confirm **View** to cycle through presentations without losing your place.
+Skiff remembers your view on the next launch. **System** cycles the platform filter and
+**Source** switches between games, favourites and collections. Press Back to return.
+
+In **SELECT → Settings**, turn off **Prefetch** to load only the focused artwork, turn off
+**Dynamic colour** for a steady background, or enable **Reduce motion** for instant transitions.
+**Clear artwork cache** asks before removing Skiff's cached covers. Your games and saves stay put.
+
 ## Download games
 
-- The **Library** lists the PSP games in RomM. Games Skiff already installed say **Installed**;
-  **Changed in RomM** means RomM now has a different file for that game.
+- **Installed** marks a game already installed by Skiff. **Changed in RomM** means RomM now
+  has a different file for that game.
 - Select a game to see its size and the free space on the Memory Stick, then choose **Download**.
   For a game already installed, Skiff asks before replacing your copy.
 - From Skiff 0.6.0, a game's details also show what RomM knows about it, when it knows it: the
@@ -86,27 +119,17 @@ installed. The games themselves stay on the Memory Stick.
   writes curly quotes, dashes and "…" as plain `'`, `"`, `-` and `...`, and shows at most about 2
   KB of a description (its end then reads `...`). The PSP's font has no Japanese, Chinese or Korean
   characters: they show as placeholders.
-- From Skiff 0.3.0, a game with cover art in RomM shows it beside its details, a moment after the
-  text (0.5 to 0.8 seconds the first time). Skiff keeps the covers you have seen on the Memory
-  Stick (`PSP/GAME/Skiff/covers/`, at most about 4.5 MB), so they come back at once; delete that
-  folder to free the space. Covers come from RomM's own copy, which is a PNG for every cover RomM
-  downloads; artwork you uploaded to RomM as a JPEG or WebP shows as a grey box. The guide's
-  [troubleshooting](troubleshooting.md) codes 210 and 211 explain covers that do not show.
-- From Skiff 0.4.0, **SELECT** moves the library from all your PSP games to your **Favourites**,
-  then to your **Collections**, then back to all games. Favourites are the games you marked as
-  favourites in RomM's web app (Skiff cannot mark them itself). The list you see is not
-  remembered: Skiff starts on all games.
-- **Collections** lists the collections you made in RomM, regular and smart, and other users'
-  public ones, each with the number of games RomM counts in it (every platform's). Open one to see
-  its PSP games, with the same details as the library; **Back** returns to the collections, and
-  **Back** again, or **SELECT**, to all games. You make and fill collections in RomM's web app.
+- PNG covers load in the background. Skiff keeps up to 64 on the Memory Stick in
+  `PSP/GAME/Skiff/covers/` (about 4.5 MB). A system graphic stands in for missing or
+  unsupported artwork. See [troubleshooting](troubleshooting.md) codes 210 and 211.
+- Make and fill collections in RomM's web app. You can also browse other users' public ones.
   Seeing them needs the collections permission from pairing: a PSP paired by an older Skiff, with
   that permission unticked, or with a token pasted by hand says **Pair again to see your
   collections**; choose **Pair again** (the address, the downloads and your installed games stay).
   A RomM with very many or very large collections may be too much for the PSP's memory (error
   214, see [troubleshooting](troubleshooting.md)).
-- In Favourites, or in an open collection, **START** offers **Download all**. Skiff checks every
-  game of the list first (the header counts them), then asks, listing what it leaves out: games already installed or already in
+- In the expanded Favourites browser or an open collection, **START** offers **Download all**. Skiff checks every
+  game in the current filter and asks before queuing any. It skips games already installed or already in
   Downloads, games RomM has changed since you installed them (open each to replace it), games it
   cannot install, and games that do not fit: Downloads holds 64 unfinished downloads, Skiff keeps
   track of 512 installed games, and the downloads must fit the Memory Stick's free space. It takes
@@ -117,7 +140,7 @@ installed. The games themselves stay on the Memory Stick.
   battery; the downloads carry on. Any button lights it again, and that press does nothing else,
   so you never confirm something you could not see. Once the downloads are done, and when you
   quit, your own Backlight Auto-Off setting is back. If you set it to Off, Skiff leaves it alone.
-- Games go to the `ISO/` folder of the Memory Stick. Play them from Game → Memory Stick, like any
+- PSP games go to the `ISO/` folder of the Memory Stick. Play them from Game → Memory Stick, like any
   game you copied there yourself.
 - Quitting Skiff (HOME, then quit) pauses the downloads; the next start carries on where they
   stopped. After sleep mode or a Wi-Fi drop, Skiff reconnects by itself.

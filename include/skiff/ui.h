@@ -53,7 +53,7 @@ enum {
 };
 
 /* A held d-pad direction or shoulder button repeats after this many frames, then every
- * SKIFF_UI_REPEAT_INTERVAL_FRAMES (at 60 frames per second: a third of a second, then 15 a second).
+ * SKIFF_UI_REPEAT_INTERVAL_FRAMES (at 60 fps, 15 repeats a second and 30 after one second).
  */
 #define SKIFF_UI_REPEAT_DELAY_FRAMES 20
 #define SKIFF_UI_REPEAT_INTERVAL_FRAMES 4

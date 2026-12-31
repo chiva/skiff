@@ -402,6 +402,13 @@ void app_platform_done(skiff_app *app) {
         return;
     }
     const uint64_t listed_before = app->platform.id;
+    const int changed = memcmp(app->platforms, app->call.platforms, sizeof app->platforms) != 0;
+    if (changed) {
+        memset(app->pages, 0, sizeof app->pages);
+        memset(app->browser.previews, 0, sizeof app->browser.previews);
+        app->browser.preloaded = 0;
+    }
+    memset(app->browser.failed, 0, sizeof app->browser.failed);
     memcpy(app->platforms, app->call.platforms, sizeof app->platforms);
     /* The platform listed before (a reconnection) if RomM still has it, else the first it has
      * (PSP, or PS1 for a RomM with PS1 games alone), else the first. */
@@ -416,8 +423,10 @@ void app_platform_done(skiff_app *app) {
         }
     }
     app_list_platform(app, listed);
-    if (app->platform.id != listed_before) {
-        app_library_forget_games(app);
+    /* Without its pages the list's length is not known either: games may have gone from RomM, and a
+     * page past the new end would be refused. */
+    if (changed || app->platform.id != listed_before) {
+        app_browser_relist(app, app->browser.mixed || app->platform.id == listed_before);
     }
     /* No platform of ours in RomM: the library is empty, which is not an error. */
     app->connect = CONNECT_DONE;

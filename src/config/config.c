@@ -52,6 +52,7 @@ typedef enum value_kind {
     VALUE_LOG_LEVEL,
     VALUE_PROFILE,
     /* on or off. */
+    VALUE_VIEW,
     VALUE_SWITCH,
 } value_kind;
 
@@ -81,7 +82,11 @@ static const known_key KNOWN_KEYS[] = {
     {SECTION_MTLS, KEY_KEY_FILE, VALUE_FILE_NAME, FIELD(key_file)},
     {SECTION_LOG, KEY_LEVEL, VALUE_LOG_LEVEL, 0, 0},
     {SECTION_NETWORK, KEY_PROFILE, VALUE_PROFILE, 0, 0},
-    {SECTION_DOWNLOADS, KEY_FROM_ROMM, VALUE_SWITCH, 0, 0},
+    {SECTION_DOWNLOADS, KEY_FROM_ROMM, VALUE_SWITCH, FIELD(from_romm)},
+    {"ui", "library_view", VALUE_VIEW, 0, 0},
+    {"ui", "reduced_motion", VALUE_SWITCH, FIELD(reduced_motion)},
+    {"ui", "dynamic_backgrounds", VALUE_SWITCH, FIELD(dynamic_backgrounds)},
+    {"ui", "artwork_prefetch", VALUE_SWITCH, FIELD(artwork_prefetch)},
 };
 // clang-format on
 
@@ -290,7 +295,25 @@ static int parse_switch(span value, int *out) {
 
 static int store_value(const known_key *known, span value, skiff_config *config) {
     if (known->kind == VALUE_SWITCH) {
-        return parse_switch(value, &config->from_romm);
+        int enabled;
+        if (!value.length) {
+            return 1;
+        }
+        if (!parse_switch(value, &enabled)) {
+            return 0;
+        }
+        memcpy((char *)config + known->offset, &enabled, sizeof enabled);
+        return 1;
+    }
+    if (known->kind == VALUE_VIEW) {
+        if (equals_ignoring_case(value, "list")) {
+            config->library_view = SKIFF_LIST;
+        } else if (equals_ignoring_case(value, "detailed")) {
+            config->library_view = SKIFF_DETAILED;
+        } else if (value.length && !equals_ignoring_case(value, "cards")) {
+            return 0;
+        }
+        return 1;
     }
     if (known->kind == VALUE_VERSION) {
         return parse_version(value);
@@ -318,6 +341,7 @@ static int store_value(const known_key *known, span value, skiff_config *config)
     case VALUE_VERSION:
     case VALUE_LOG_LEVEL:
     case VALUE_PROFILE:
+    case VALUE_VIEW:
     case VALUE_SWITCH:
         break;
     }
@@ -436,6 +460,8 @@ static void reset(skiff_config *config) {
     memset(config, 0, sizeof *config);
     config->log_level = SKIFF_CONFIG_DEFAULT_LOG_LEVEL;
     config->from_romm = 1;
+    config->dynamic_backgrounds = 1;
+    config->artwork_prefetch = 1;
 }
 
 skiff_err skiff_config_parse(const char *text, size_t length, skiff_config *out,

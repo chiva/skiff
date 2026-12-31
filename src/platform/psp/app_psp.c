@@ -101,12 +101,16 @@ static void count_frame(skiff_psp_app *platform) {
     if (now - stats->period_start_us < SKIFF_PSP_APP_STATS_PERIOD_US || stats->frames == 0) {
         return;
     }
+    unsigned heap = heap_used_kb();
+    if (heap > stats->peak_heap_kb) {
+        stats->peak_heap_kb = heap;
+    }
     skiff_log_write(
         skiff_app_log(platform->app), SKIFF_LOG_DEBUG, SKIFF_APP_LOG_TAG,
-        "stats: %d frames, mean %lld ms, longest %lld ms; heap %u KB; system free %u KB "
+        "stats: %d frames, mean %lld ms, longest %lld ms; heap %u KB peak %u KB; system free %u KB "
         "(largest %u KB); worker stack lowest free %d bytes, browse %d",
         stats->frames, stats->gap_total_us / stats->frames / US_PER_MS,
-        stats->gap_max_us / US_PER_MS, heap_used_kb(),
+        stats->gap_max_us / US_PER_MS, heap, stats->peak_heap_kb,
         (unsigned)(sceKernelTotalFreeMemSize() / BYTES_PER_KB),
         (unsigned)(sceKernelMaxFreeMemSize() / BYTES_PER_KB),
         skiff_psp_worker_stack_free(&platform->worker),
@@ -125,9 +129,8 @@ static int64_t now_ms(void *ctx) {
 }
 
 static float measure(void *ctx, const char *text) {
-    const skiff_psp_app *platform = ctx;
-    skiff_psp_ui_style style = platform->style;
-    return skiff_psp_ui_measure(&style, text);
+    skiff_psp_app *platform = ctx;
+    return skiff_psp_ui_measure(&platform->style, text);
 }
 
 static int switch_on(void *ctx) {
@@ -406,6 +409,8 @@ static skiff_err call_start(void *ctx, skiff_app_call_fn fn, void *arg) {
             return err;
         }
     }
+    /* Startup creates the logger on this caller's first task. */
+    platform->caller.log = skiff_app_log(platform->app);
     return skiff_psp_caller_call(&platform->caller, fn, arg);
 }
 
@@ -468,6 +473,7 @@ skiff_app_env skiff_psp_app_env(skiff_psp_app *platform) {
         .tls_start = tls_start,
         .open_transport = open_transport,
         .random = random_bytes,
+        .cover_ready = skiff_psp_ui_publish,
         .start_worker = start_worker,
         .stop_worker = stop_worker,
         .call_start = call_start,
@@ -611,10 +617,14 @@ static void draw_qr(const skiff_psp_ui *ui, const skiff_ui_qr *qr) {
 static void draw_cover(const skiff_psp_ui *ui, const skiff_cover *cover) {
     const int x = SKIFF_PSP_UI_SCREEN_WIDTH - SKIFF_PSP_UI_MARGIN - SKIFF_COVER_WIDTH;
     const int y = SKIFF_PSP_UI_CONTENT_TOP + BLOCK_GAP;
-    skiff_psp_ui_rect(ui, x, y, SKIFF_COVER_WIDTH, SKIFF_COVER_HEIGHT,
-                      SKIFF_PSP_UI_COLOUR_COVER_BOX);
+    skiff_psp_ui_rect(ui, x, y, SKIFF_COVER_WIDTH, SKIFF_COVER_HEIGHT, 0xff29190cU);
+    if (!cover) {
+        skiff_psp_ui_rect(ui, x + 14, y + 16, 36, 3, 0xff3a83e8U);
+        skiff_psp_ui_text(ui, x + 14, y + 48, 0.9f, SKIFF_PSP_UI_COLOUR_DIM_TEXT, "Skiff");
+    }
     if (cover != NULL) {
-        skiff_psp_ui_cover(ui, x + (SKIFF_COVER_WIDTH - cover->width) / 2, y, cover);
+        skiff_psp_ui_cover(ui, x + (SKIFF_COVER_WIDTH - cover->width) / 2,
+                           y + (SKIFF_COVER_HEIGHT - cover->height) / 2, cover);
     }
 }
 
@@ -668,6 +678,25 @@ static int draw_tables(const skiff_psp_ui *ui, const skiff_app_view *view, int y
         if (y > SKIFF_PSP_UI_CONTENT_TOP + BLOCK_GAP) {
             y += LINE_HEIGHT;
         }
+        if (view->screen == SKIFF_APP_SCREEN_SAVE_CHOICE && t == 0 && table->row_count == 2 &&
+            y <= 120) {
+            for (int side = 0; side < 2; side++) {
+                const skiff_app_table_row *copy = &table->rows[side];
+                int x = 12 + side * 231;
+                skiff_psp_ui_rect(ui, x, y, 224, 55, 0xff483017U);
+                skiff_psp_ui_rect(ui, x, y, 224, 2, side ? 0xff3a83e8U : 0xffdce450U);
+                skiff_psp_ui_text(ui, x + 7, y + 17, 0.68f, SKIFF_PSP_UI_COLOUR_TEXT,
+                                  copy->cells[0]);
+                skiff_psp_ui_text(ui, x + 7, y + 33, 0.6f, SKIFF_PSP_UI_COLOUR_TEXT,
+                                  copy->cells[1]);
+                skiff_psp_ui_text(ui, x + 134, y + 33, 0.6f, SKIFF_PSP_UI_COLOUR_TEXT,
+                                  copy->cells[2]);
+                skiff_psp_ui_text(ui, x + 7, y + 47, 0.55f, SKIFF_PSP_UI_COLOUR_DIM_TEXT,
+                                  copy->cells[3]);
+            }
+            y += 55;
+            continue;
+        }
         for (size_t r = 0; r < table->row_count; r++) {
             const skiff_app_table_row *row = &table->rows[r];
             if (row->action != 0) {
@@ -689,8 +718,9 @@ static int draw_tables(const skiff_psp_ui *ui, const skiff_app_view *view, int y
     return y;
 }
 
-static void draw_view(const skiff_psp_app *platform, const skiff_app_view *view) {
+void skiff_psp_draw_view(const skiff_psp_app *platform, const skiff_app_view *view) {
     const skiff_psp_ui *ui = &platform->ui;
+    skiff_psp_background(ui, view);
     skiff_psp_ui_header(ui, view->title, view->status[0] != '\0' ? view->status : NULL);
     if (view->qr != NULL) {
         draw_qr(ui, view->qr);
@@ -699,7 +729,59 @@ static void draw_view(const skiff_psp_app *platform, const skiff_app_view *view)
         draw_cover(ui, view->cover);
     }
     const int top = SKIFF_PSP_UI_CONTENT_TOP + BLOCK_GAP;
-    if (view->lines_below) {
+    if (view->has_transfer) {
+        skiff_psp_ui_progress_bar(ui, 345, 20, 123, 2, view->transfer);
+    }
+    if (view->screen == SKIFF_APP_SCREEN_QUEUE && view->row_count && view->selection[0]) {
+        skiff_psp_ui_rect(ui, 8, 28, 464, 84, 0xff483017U);
+        skiff_psp_ui_rect(ui, 8, 28, 3, 84, 0xffdce450U);
+        if (view->cover) {
+            int w = view->cover->width, h = view->cover->height;
+            int edge = w > h ? w : h;
+            skiff_psp_ui_scaled(ui, 15, 30, 1 + 18 * w / edge, 1 + 18 * h / edge, view->cover);
+        }
+        skiff_psp_ui_text(ui, view->cover ? 40 : 16, 46, 0.75f, SKIFF_PSP_UI_COLOUR_TEXT,
+                          view->selection);
+        skiff_psp_ui_text(ui, 344, 46, 0.56f, SKIFF_PSP_UI_COLOUR_DIM_TEXT, view->facts);
+        (void)draw_details(ui, view, 51);
+        skiff_psp_ui_rows(ui, &view->list, 118, view_row, (void *)view);
+    } else if (view->screen == SKIFF_APP_SCREEN_SETTINGS && view->row_count == 9 &&
+               view->line_count <= 4) {
+        int base = draw_details(ui, view, top) + 5;
+        for (size_t i = 0; i < view->row_count; i++) {
+            const skiff_app_row *r = &view->rows[i];
+            int y = base + (int)i * 17;
+            if (i == view->list.selected) {
+                skiff_psp_ui_rect(ui, 108, y, 360, 17, SKIFF_PSP_UI_COLOUR_SELECTION);
+                skiff_psp_ui_rect(ui, 108, y, 3, 17, 0xffdce450U);
+            }
+            skiff_psp_ui_text(ui, 12, y + 12, 0.55f, 0xffdce450U, r->badge);
+            skiff_psp_ui_text(ui, 117, y + 12, 0.59f,
+                              r->dim ? SKIFF_PSP_UI_COLOUR_DIM_TEXT : SKIFF_PSP_UI_COLOUR_TEXT,
+                              r->label);
+            if (r->detail[0]) {
+                skiff_psp_ui_text(ui, 337, y + 12, 0.57f, SKIFF_PSP_UI_COLOUR_ATTENTION, r->detail);
+            }
+        }
+    } else if (view->screen == SKIFF_APP_SCREEN_SERVER ||
+               view->screen == SKIFF_APP_SCREEN_STARTING ||
+               view->screen == SKIFF_APP_SCREEN_CONNECTING) {
+        skiff_psp_ui_text(ui, 12, 79, 1.35f, SKIFF_PSP_UI_COLOUR_TEXT, "Skiff");
+        skiff_psp_ui_rect(ui, 12, 90, 35, 3, 0xff3a83e8U);
+        (void)draw_details(ui, view, 108);
+    } else if (view->layout != SKIFF_LAYOUT_DEFAULT &&
+               (view->row_count || view->layout == SKIFF_LAYOUT_HOME)) {
+        skiff_psp_shelf(ui, view);
+    } else if (view->screen == SKIFF_APP_SCREEN_CONFIRM ||
+               view->screen == SKIFF_APP_SCREEN_MESSAGE) {
+        int height = skiff_app_lines_height(view);
+        int y = height < 170 ? 130 - height / 2 : top;
+        skiff_psp_ui_rect(ui, 6, y - 4, 468, height + 8, 0xff423018U);
+        skiff_psp_ui_rect(ui, 6, y - 4, 3, height + 8,
+                          view->screen == SKIFF_APP_SCREEN_CONFIRM ? SKIFF_PSP_UI_COLOUR_ATTENTION
+                                                                   : 0xff8583ffU);
+        (void)draw_details(ui, view, y);
+    } else if (view->lines_below) {
         if (view->has_list) {
             skiff_psp_ui_rows(ui, &view->list, top, view_row, (void *)view);
         }
@@ -721,6 +803,9 @@ static void draw_view(const skiff_psp_app *platform, const skiff_app_view *view)
         hints[i].label = view->hints[i].label;
     }
     skiff_psp_ui_footer(ui, hints, view->hint_count);
+    if (view->menu_count) {
+        skiff_psp_menu(ui, view);
+    }
 }
 
 /* ---- System dialogs ---- */
@@ -810,10 +895,23 @@ static int open_dialog(skiff_psp_app *platform, const skiff_app_view *view) {
     return 1;
 }
 
+int skiff_psp_redraw(skiff_psp_app *platform, const skiff_app_view *view) {
+    const int resumes = skiff_psp_power_events_now().resumes;
+    const int woke = resumes != platform->drawn_resumes;
+    platform->drawn_resumes = resumes;
+    return woke || view->redraw || dialog_shown(platform, view);
+}
+
 static void draw_frame(skiff_psp_app *platform, const skiff_app_view *view) {
+    if (!skiff_psp_redraw(platform, view)) {
+        const long long before = sceKernelGetSystemTimeWide();
+        skiff_psp_ui_wait();
+        platform->stats.present_us = sceKernelGetSystemTimeWide() - before;
+        return;
+    }
     const int dialog_open = open_dialog(platform, view);
     skiff_psp_ui_begin_frame(&platform->ui);
-    draw_view(platform, view);
+    skiff_psp_draw_view(platform, view);
     if (dialog_open) {
         skiff_psp_ui_backdrop(&platform->ui);
     }
@@ -857,7 +955,7 @@ void skiff_psp_app_close_dialog(skiff_psp_app *platform) {
     while (dialog->state == SKIFF_PSP_DIALOG_RUNNING) {
         skiff_psp_ui_begin_frame(&platform->ui);
         if (view != NULL) {
-            draw_view(platform, view);
+            skiff_psp_draw_view(platform, view);
         }
         skiff_psp_ui_backdrop(&platform->ui);
         skiff_psp_ui_end_frame(&platform->ui);

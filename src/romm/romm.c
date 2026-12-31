@@ -523,6 +523,7 @@ static int fill_rom_page(const cJSON *root, skiff_romm_rom_page *out) {
         return 0;
     }
     for (int i = 0; i < count; i++) {
+        read_cover_path(cJSON_GetArrayItem(items, i), out->covers[i], sizeof out->covers[i]);
         if (!parse_summary(cJSON_GetArrayItem(items, i), &out->items[i])) {
             return 0;
         }
@@ -530,10 +531,15 @@ static int fill_rom_page(const cJSON *root, skiff_romm_rom_page *out) {
     return 1;
 }
 
-/* Every ROM of a page belongs to platform_id. */
-static int on_platform(const skiff_romm_rom_page *page, uint64_t platform_id) {
+/* Validate each item against the requested platform or bounded platform set. */
+static int on_platform(const skiff_romm_rom_page *page, const skiff_romm_list_query *query) {
     for (size_t i = 0; i < page->count; i++) {
-        if (page->items[i].platform_id != platform_id) {
+        const uint64_t id = page->items[i].platform_id;
+        int match = !query->system_count && id == query->platform_id;
+        for (size_t j = 0; j < query->system_count; j++) {
+            match |= query->systems[j] == id;
+        }
+        if (!match) {
             return 0;
         }
     }
@@ -1110,13 +1116,27 @@ skiff_err skiff_romm_list_roms(skiff_romm_client *client, const skiff_romm_list_
     default:
         return SKIFF_ERR_INVALID_ARG;
     }
-    const uint64_t platform_id = query->platform_id;
+    if (query->system_count > SKIFF_ROMM_SYSTEMS_MAX) {
+        return SKIFF_ERR_INVALID_ARG;
+    }
+    char platforms[SKIFF_ROMM_SYSTEMS_MAX * 40];
+    size_t used = 0;
+    for (size_t i = 0; i < (query->system_count ? query->system_count : 1); i++) {
+        const uint64_t id = query->system_count ? query->systems[i] : query->platform_id;
+        if (query->system_count && !id) {
+            return SKIFF_ERR_INVALID_ARG;
+        }
+        int n = snprintf(platforms + used, sizeof platforms - used, "%cplatform_ids=%llu",
+                         i ? '&' : '?', (unsigned long long)id);
+        if (n < 0 || (size_t)n >= sizeof platforms - used) {
+            return SKIFF_ERR_BUFFER_TOO_SMALL;
+        }
+        used += (size_t)n;
+    }
     char path[SKIFF_ROMM_REQUEST_PATH_MAX];
-    const int written =
-        snprintf(path, sizeof path,
-                 PATH_ROMS "?platform_ids=%llu&limit=%zu&offset=%llu" ROM_LIST_QUERY "%s%s",
-                 (unsigned long long)platform_id, limit, (unsigned long long)offset, filter,
-                 query->with_files ? ROM_LIST_WITH_FILES : "");
+    const int written = snprintf(
+        path, sizeof path, PATH_ROMS "%s&limit=%zu&offset=%llu" ROM_LIST_QUERY "%s%s", platforms,
+        limit, (unsigned long long)offset, filter, query->with_files ? ROM_LIST_WITH_FILES : "");
     /* A path cut short would ask for another list. */
     if (written < 0 || (size_t)written >= sizeof path) {
         return SKIFF_ERR_INVALID_ARG;
@@ -1125,7 +1145,7 @@ skiff_err skiff_romm_list_roms(skiff_romm_client *client, const skiff_romm_list_
     skiff_err err = get_json(client, path, 1, &root);
     /* The page must be the one asked for: never show another page's ROMs under this offset. */
     if (err == SKIFF_OK && (!fill_rom_page(root, out) || out->offset != offset ||
-                            out->count > limit || !on_platform(out, platform_id))) {
+                            out->count > limit || !on_platform(out, query))) {
         err = SKIFF_ERR_ROMM_BAD_RESPONSE;
     }
     cJSON_Delete(root);

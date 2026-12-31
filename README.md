@@ -21,6 +21,19 @@ Today, getting a game onto a PSP means downloading it on a computer, plugging in
 copying the file to the right folder and unplugging again. Skiff does it from the PSP itself:
 pick a game from your RomM library and it lands on the Memory Stick, ready to play.
 
+The development build opens on [Home](docs/guide/04-connect-to-romm.md#home-and-the-library).
+Press **START** for Systems, **SELECT** for the menu and **Square** for Downloads.
+In a library, press **Triangle**, then confirm **View** to switch between Cards, List and Detailed.
+
+| Home · Recently installed | Systems |
+| --- | --- |
+| ![Home showing recent games and a preview of the Systems shelf](docs/development/home/home.png) | ![System cards with NES selected](docs/development/home/systems.png) |
+| **Detailed view** | **Downloads** |
+| ![Selected cover beside a mixed-platform list](docs/development/home/detailed.png) | ![Transfer progress, waiting games and a failed download](docs/development/home/downloads.png) |
+
+[Take the screenshot tour](docs/guide/screenshots.md) to see pairing, all three library views,
+game details, saves and settings. These PPSSPP captures use synthetic games.
+
 Skiff is an independent project. It is not made by or affiliated with the RomM team or Sony.
 
 ## What it will do
@@ -70,6 +83,7 @@ technical background.
 
 - [User guide](docs/guide/README.md): firmware, Wi-Fi, installing, connecting to RomM, secure
   connections, syncing saves, troubleshooting, FAQ.
+- [Screenshot regeneration and hardware checks](docs/development/home.md#reproduce)
 - [Developer docs](docs/development/README.md): architecture, toolchain, debugging over USB,
   testing, adding a platform, roadmap.
 

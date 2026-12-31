@@ -34,7 +34,7 @@ it (save_target SKIF00002, layout folder-prefix), which the app's save sync and 
 use.
 
 A game of another platform: unless SKIFF_FOREIGN_ROM is 0, a scan adds one small synthetic file
-to a second platform (gba). RomM lets a player send any platform's game to the PSP ("Install on
+to a second platform (ps2). RomM lets a player send any platform's game to the PSP ("Install on
 device"), so the install tests send it and Skiff refuses it. Scanned after the PSP's ROMs above, so
 they keep their ids.
 
@@ -54,6 +54,11 @@ files, two pages), an empty one, and a smart one RomM fills from a saved search 
 second user, a viewer, keeps a public collection holding the extra ROM, which RomM lists to the
 admin too, and a private one, which it lists to nobody else. A second client token can read
 collections; the first cannot (RomM answers it 403).
+
+The full integration library also exercises Home. One scan adds all the other supported
+systems, including enough NES files for pagination. Favourites and Skiff Shelf include an
+unsupported PS2 entry so omitting the platform filter would change their totals. The separate
+hardware library and recorded fixtures keep their original contents.
 
 Environment: SKIFF_ADMIN_USER, SKIFF_ADMIN_PASSWORD, SKIFF_PAYLOAD_BYTES (optional),
 SKIFF_LIBRARY_ROMS (optional), SKIFF_SAVE_DISC (optional, 1 by default), SKIFF_FOREIGN_ROM
@@ -570,9 +575,27 @@ def create_viewer(auth):
     return basic_auth(VIEWER_USER, password)
 
 
-def set_collections(auth, rom_id, extra_rom_id, library, library_roms):
+def home_games(auth, foreign_id):
+    """IDs to add to Favourites (one per system) and the multi-page regular shelf."""
+    formats = {"psx": "pbp", "nes": "nes", "snes": "sfc", "gb": "gb", "gbc": "gbc", "gba": "gba"}
+    files = {}
+    for slug, extension in formats.items():
+        count = 27 if slug == "nes" else 1
+        files[slug] = [f"Voyage {slug.upper()} {i + 1:02d}.{extension}" for i in range(count)]
+        for name in files[slug]:
+            write_payload(SPECIAL_BYTES, name, name.encode(), ROMS_DIR / slug)
+    asyncio.run(scan(session_cookie(auth), *files))
+    favourites, shelf = [foreign_id], [foreign_id]
+    for slug, names in files.items():
+        _, ids = find_roms(auth, names, slug)
+        favourites.append(ids[0])
+        shelf.extend(ids)
+    return favourites, shelf
+
+
+def set_collections(auth, rom_id, extra_rom_id, library, library_roms, mixed):
     """The collections (see the module's docstring); returns their ids by role."""
-    shelf = [rom_id, extra_rom_id]
+    shelf = [rom_id, extra_rom_id, *mixed]
     if library:
         numbered, special = library[:library_roms], library[library_roms:]
         _, shelf_ids = find_roms(auth, numbered[:LIBRARY_SHELF] + special)
@@ -589,9 +612,9 @@ def set_collections(auth, rom_id, extra_rom_id, library, library_roms):
     return ids
 
 
-def set_favourites(auth, payload_rom_id, library, library_roms):
+def set_favourites(auth, payload_rom_id, library, library_roms, mixed):
     """The admin's favourites (see the module's docstring); returns their ROM ids."""
-    favourites = [payload_rom_id]
+    favourites = [payload_rom_id, *mixed]
     more = []
     if library:
         numbered, special = library[:library_roms], library[library_roms:]
@@ -634,7 +657,7 @@ def session_cookie(auth):
     return "; ".join(cookie.split(";", 1)[0] for cookie in cookies)
 
 
-async def scan(cookie, slug=PLATFORM_SLUG):
+async def scan(cookie, slug=PLATFORM_SLUG, *other_slugs):
     client = socketio.AsyncClient()
     outcome = asyncio.get_running_loop().create_future()
 
@@ -653,7 +676,7 @@ async def scan(cookie, slug=PLATFORM_SLUG):
         wait_timeout=REQUEST_TIMEOUT_SECONDS,
     )
     try:
-        await client.emit("scan", {"platform_fs_slugs": [slug], "type": "quick", "apis": []})
+        await client.emit("scan", {"platform_fs_slugs": [slug, *other_slugs], "type": "quick", "apis": []})
         stats = await asyncio.wait_for(outcome, SCAN_TIMEOUT_SECONDS)
         log(f"scan done: {stats}")
     finally:
@@ -778,8 +801,11 @@ def main():
     set_details(auth, rom_id, PAYLOAD_NAME)
     if library:
         set_library_covers(auth, library_roms)
-    favourite_rom_ids = set_favourites(auth, rom_id, library, library_roms)
-    collections = set_collections(auth, rom_id, extra_rom_id, library, library_roms)
+    starred, shelf = [], []
+    if not library and with_save_disc and foreign and convert:
+        starred, shelf = home_games(auth, foreign["rom_id"])
+    favourite_rom_ids = set_favourites(auth, rom_id, library, library_roms, starred)
+    collections = set_collections(auth, rom_id, extra_rom_id, library, library_roms, shelf)
     extra["rom_id"] = extra_rom_id
     print(
         json.dumps(

@@ -18,6 +18,7 @@ enum {
 static volatile int exit_requested = 0;
 static volatile int suspends = 0;
 static volatile int resumes = 0;
+static volatile int resume_pending = 0;
 static volatile int last_power_info = 0;
 static volatile int power_registration = -1;
 static volatile int callbacks_registered = 0;
@@ -37,10 +38,12 @@ static int on_power_event(int count, int power_info, void *common) {
     (void)common;
     last_power_info = power_info;
     if ((power_info & PSP_POWER_CB_SUSPENDING) != 0) {
+        resume_pending = 1;
         suspends++;
     }
     if ((power_info & PSP_POWER_CB_RESUME_COMPLETE) != 0) {
         resumes++;
+        resume_pending = 0;
     }
     return 0;
 }
@@ -75,6 +78,11 @@ void skiff_psp_install_callbacks(void) {
 }
 
 int skiff_psp_exit_requested(void) { return exit_requested; }
+
+int skiff_psp_resume_pending(void *ctx) {
+    (void)ctx;
+    return resume_pending;
+}
 
 skiff_psp_power_events skiff_psp_power_events_now(void) {
     const skiff_psp_power_events events = {suspends, resumes, last_power_info, power_registration};

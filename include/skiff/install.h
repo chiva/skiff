@@ -167,6 +167,8 @@ skiff_err skiff_install_unpack_extensions(const skiff_installer *installer, cons
 #define SKIFF_INSTALL_ROM_ID_MAX 999999999999999ULL
 
 typedef struct skiff_install_record {
+    /* Optional presentation fields. The install path remains authoritative for the system. */
+    char title[64], cover[96], system[8];
     uint64_t rom_id;
     /* The file's name in RomM (skiff_romm_file.file_name). */
     char file_name[SKIFF_ROMM_FILE_NAME_MAX];

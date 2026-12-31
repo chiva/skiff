@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Builds the host integration tests (transport, resumable downloads, RomM client and installs, pairing, save sync) and runs them against the
-# integration RomM started by `scripts/dev.sh romm-up`, from a container on the compose network
-# (`scripts/dev.sh romm-test`). The seeded file, its CRC-32, the API token and the certificate paths
-# reach the tests as SKIFF_IT_* variables.
+# Builds the host integration tests (transport, resumable downloads, RomM client and installs,
+# pairing, save sync and Home) on the compose network of the server started by
+# `scripts/dev.sh romm-up`. The seeded file, its CRC-32, the API token and the certificate
+# paths reach the tests as SKIFF_IT_* variables.
 # Usage: tests/integration/transport-test.sh <integration-dir>
 set -euo pipefail
 
@@ -10,7 +10,7 @@ readonly DIR="${1:?usage: transport-test.sh <integration-dir>}"
 readonly SEED="$DIR/romm.json"
 readonly BUILD_DIR="build/host"
 readonly TARGETS=(test_transport_romm test_download_romm test_client_romm test_pairing_romm
-  test_saves_romm)
+  test_saves_romm test_home_romm)
 
 cmake --preset host >/dev/null
 cmake --build "$BUILD_DIR" --target "${TARGETS[@]}"

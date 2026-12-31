@@ -149,3 +149,7 @@ target_link_libraries(test_saves_romm PRIVATE skiff_net skiff_host_tls skiff_hos
 target_compile_definitions(test_saves_romm
                            PRIVATE SKIFF_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 skiff_set_warnings(test_saves_romm)
+add_executable(test_home_romm integration/test_home_romm.c)
+target_link_libraries(test_home_romm PRIVATE skiff_net skiff_host_tls skiff_host_storage
+                                             skiff_test_support unity)
+skiff_set_warnings(test_home_romm)

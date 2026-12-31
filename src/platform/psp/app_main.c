@@ -160,6 +160,7 @@ static int smoke_cover(smoke *s, skiff_psp_app *platform) {
         }
     }
     skiff_psp_ui_begin_frame(&platform->ui);
+    skiff_psp_ui_publish(cover);
     skiff_psp_ui_cover(&platform->ui, SMOKE_COVER_X, SMOKE_COVER_Y, cover);
     skiff_psp_ui_end_frame(&platform->ui);
     const uint32_t *frame = skiff_psp_ui_drawn_frame(&platform->ui);
@@ -214,7 +215,10 @@ int main(int argc, char *argv[]) {
 
     skiff_err err = skiff_psp_app_start(&platform, argc > 0 ? argv[0] : NULL, &dialog);
     if (err == SKIFF_OK) {
-        const skiff_app_config config = skiff_psp_app_config(&platform);
+        skiff_app_config config = skiff_psp_app_config(&platform);
+#ifdef SKIFF_DIAGNOSTICS
+        config.diagnostics = 1;
+#endif
         const skiff_app_env env = skiff_psp_app_env(&platform);
         err = skiff_app_create(&config, &env, &platform.app);
     }

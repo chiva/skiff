@@ -896,8 +896,24 @@ static void test_load_and_save_refuse_bad_arguments(void) {
     TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_config_save(&storage.base, path, big, sizeof big - 1));
 }
 
+static void test_ui_options_and_legacy_defaults(void) {
+    skiff_config settings;
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_config_parse("", 0, &settings, NULL));
+    TEST_ASSERT_EQUAL_INT(SKIFF_CARDS, settings.library_view);
+    TEST_ASSERT_TRUE(settings.artwork_prefetch && settings.dynamic_backgrounds);
+    TEST_ASSERT_FALSE(settings.reduced_motion);
+    const char text[] = "[ui]\nlibrary_view=detailed\nartwork_prefetch=off\ndynamic_backgrounds="
+                        "off\nreduced_motion=on\n";
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_config_parse(text, strlen(text), &settings, NULL));
+    TEST_ASSERT_EQUAL_INT(SKIFF_DETAILED, settings.library_view);
+    TEST_ASSERT_FALSE(settings.artwork_prefetch || settings.dynamic_backgrounds);
+    TEST_ASSERT_TRUE(settings.reduced_motion);
+    assert_refused("[ui]\nlibrary_view=grid\n", SKIFF_ERR_CONFIG_INVALID_VALUE, 2, "ui",
+                   "library_view");
+}
 int main(void) {
     UNITY_BEGIN();
+    RUN_TEST(test_ui_options_and_legacy_defaults);
     RUN_TEST(test_the_guides_examples_parse_as_written);
     RUN_TEST(test_an_empty_file_is_an_empty_config);
     RUN_TEST(test_a_notepad_file_with_bom_and_crlf_parses);

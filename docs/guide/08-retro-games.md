@@ -35,11 +35,7 @@ cannot be downloaded; its details say why.
 
 ## In the library
 
-When RomM has games of more than one system Skiff installs, the library's title names the one it
-is listing, such as **< Library (NES) >**, and the d-pad's **left** and **right** step through them
-in this order: PSP, PS1, NES, SNES, GB, GBC, GBA. The `<` and `>` show the sides with another
-system to go to. Systems RomM does not have are skipped. Favourites, collections and **Download
-all** follow the same switch.
+Press **START** on Home to jump to **Systems**. Choose PSP, PS1, NES, SNES, GB, GBC or GBA. Skiff skips systems absent from RomM. Favourites and collections mix systems. **Download all** respects the current system filter.
 
 Games sent from RomM's web UI ([Install on device](04-connect-to-romm.md#games-sent-from-romm))
 work for these systems too, whichever system the library is listing.

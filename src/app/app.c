@@ -31,27 +31,14 @@ static void log_free_space(skiff_app *app, skiff_err err, int64_t elapsed_ms) {
                     (long long)elapsed_ms, skiff_err_name(err), (int)err);
 }
 
-/* The free space of the Skiff folder's device, for the screens that show it. The first query after
- * a launch counts the whole Memory Stick (2.6 s on a 64 GB one, hardware row A1; 3.0 s in S1), so
- * start() runs it on the browsing thread (app_free_space_start()) while the Wi-Fi joins; later
- * ones are quick, and none is made while that first one runs. */
-static void refresh_free_space(skiff_app *app) {
-    if (app->free_pending) {
-        return;
-    }
-    const int64_t started_ms = app_now(app);
-    const skiff_err err =
-        skiff_storage_free_space(app->config.storage, app->config.roots.app, &app->free_bytes);
-    app->free_known = err == SKIFF_OK;
-    log_free_space(app, err, app_now(app) - started_ms);
-}
-
+/* A first count can take seconds. Even a later query may queue behind a
+ * download write. Only probe on the caller, keeping the last value on screen. */
 void app_free_space_start(skiff_app *app) {
-    /* Never over a running call (its inputs are this struct): asked on this thread instead. */
     if (app_call_busy(app)) {
-        refresh_free_space(app);
+        app->free_wanted = 1;
         return;
     }
+    app->free_wanted = 0;
     app->call.storage = app->config.storage;
     app->call.roots = app->config.roots;
     app->call.now_ms = app->env.now_ms;
@@ -72,11 +59,13 @@ void app_free_space_done(skiff_app *app) {
 }
 
 void app_set_screen(skiff_app *app, skiff_app_screen screen) {
+    if (app->screen != screen) {
+        app->browser.panel = PANEL_NONE;
+    }
     app->screen = screen;
     app->dirty = 1;
-    if (screen == SKIFF_APP_SCREEN_DETAILS || screen == SKIFF_APP_SCREEN_SETTINGS) {
-        refresh_free_space(app);
-    }
+    app->free_wanted = !app->free_pending &&
+                       (screen == SKIFF_APP_SCREEN_DETAILS || screen == SKIFF_APP_SCREEN_SETTINGS);
 }
 
 static void show_note(skiff_app *app, skiff_text_id named, const char *text) {
@@ -221,7 +210,7 @@ static skiff_err start_log(skiff_app *app) {
     const skiff_log_config log_config = {
         .storage = app->config.storage,
         .path = path,
-        .level = app->settings.log_level,
+        .level = app->config.diagnostics ? SKIFF_LOG_DEBUG : app->settings.log_level,
         .clock = app->config.clock,
         .clock_ctx = app->config.clock_ctx,
         .lock = app->config.lock,
@@ -276,6 +265,18 @@ static void on_downloaded(void *ctx, const skiff_job *job, const skiff_jobs_inst
     }
     if (err == SKIFF_OK) {
         record.rom_id = job->rom_id;
+        if (strlen(job->title) < sizeof record.title) {
+            memcpy(record.title, job->title, strlen(job->title) + 1);
+        }
+        memcpy(record.cover, job->cover, sizeof record.cover);
+        for (int i = 0; i < APP_PLATFORM_COUNT; i++) {
+            const skiff_installer *platform = skiff_install_find_installer(app_platform_slug(i));
+            if (platform &&
+                !strncmp(record.path, platform->target_dir, strlen(platform->target_dir)) &&
+                record.path[strlen(platform->target_dir)] == '/') {
+                snprintf(record.system, sizeof record.system, "%s", app_platform_slug(i));
+            }
+        }
         snprintf(record.file_name, sizeof record.file_name, "%s", job->file_name);
         /* What is on the Memory Stick, which Skiff compares its own copy against later. */
         record.size = file->size;
@@ -346,7 +347,9 @@ static void start_manifest(skiff_app *app) {
                     forgotten, skiff_err_name(err), (int)err);
 }
 
-static void start(skiff_app *app) {
+/* Only the browsing thread touches startup data until the completion poll.
+ * The UI continues presenting its already-built starting view. */
+skiff_err app_start_run(skiff_app *app) {
     char path[SKIFF_STORAGE_PATH_MAX];
     skiff_config_issue issue;
     memset(&issue, 0, sizeof issue);
@@ -365,20 +368,18 @@ static void start(skiff_app *app) {
     }
     skiff_err err = start_log(app);
     if (err != SKIFF_OK) {
-        app_show_error(app, err, NULL, MESSAGE_QUIT, MESSAGE_NONE, SKIFF_TEXT_OK,
-                       SKIFF_APP_SCREEN_STARTING);
-        return;
+        return err;
     }
-    skiff_log_write(app->log, SKIFF_LOG_INFO, SKIFF_APP_LOG_TAG, "Skiff %s, language %d, log %s",
-                    skiff_version_string(), (int)app->config.language,
-                    skiff_log_level_name(app->settings.log_level));
+    skiff_log_write(
+        app->log, SKIFF_LOG_INFO, SKIFF_APP_LOG_TAG, "Skiff %s, language %d, log %s",
+        skiff_version_string(), (int)app->config.language,
+        skiff_log_level_name(app->config.diagnostics ? SKIFF_LOG_DEBUG : app->settings.log_level));
     if (config_err != SKIFF_OK) {
         skiff_log_write(app->log, SKIFF_LOG_ERROR, SKIFF_APP_LOG_TAG,
                         "config.ini line %d [%s] %s: %s (%d)", issue.line, issue.section, issue.key,
                         skiff_err_name(config_err), (int)config_err);
-        app_show_error(app, config_err, &issue, MESSAGE_QUIT, MESSAGE_NONE, SKIFF_TEXT_OK,
-                       SKIFF_APP_SCREEN_STARTING);
-        return;
+        app->call.startup_issue = issue;
+        return config_err;
     }
     if (app->settings.unknown_count > 0) {
         skiff_log_write(app->log, SKIFF_LOG_WARN, SKIFF_APP_LOG_TAG,
@@ -393,13 +394,21 @@ static void start(skiff_app *app) {
         err = skiff_install_manifest_create(&app->manifest);
     }
     if (err != SKIFF_OK) {
-        app_show_error(app, err, NULL, MESSAGE_QUIT, MESSAGE_NONE, SKIFF_TEXT_OK,
-                       SKIFF_APP_SCREEN_STARTING);
-        return;
+        return err;
     }
     start_manifest(app);
+    app->call.startup_recovery = app_saves_start(app);
+    return SKIFF_OK;
+}
+
+void app_start_done(skiff_app *app) {
+    if (app->call.err != SKIFF_OK) {
+        app_show_error(app, app->call.err, &app->call.startup_issue, MESSAGE_QUIT, MESSAGE_NONE,
+                       SKIFF_TEXT_OK, SKIFF_APP_SCREEN_STARTING);
+        return;
+    }
     app_queue_refresh(app);
-    const skiff_err recovered = app_saves_start(app);
+    const skiff_err recovered = app->call.startup_recovery;
     if (recovered == SKIFF_ERR_STORAGE_SAVE_RESTORE_FINISHED ||
         recovered == SKIFF_ERR_STORAGE_SAVE_RESTORE_UNFINISHED) {
         char line[SKIFF_TEXT_MAX];
@@ -496,7 +505,16 @@ skiff_err app_reset_server(skiff_app *app) {
     app->total_known = 0;
     app->has_rom = 0;
     /* A cover of the old server's: a ROM of the new one may have the same id. */
-    app->has_cover = 0;
+    app_art_clear(app);
+    app->browser.started = 0;
+    app->browser.preloaded = 0;
+    memset(app->browser.previews, 0, sizeof app->browser.previews);
+    app->browser.panel = PANEL_NONE;
+    app->browser.index_valid = 0;
+    app->browser.mixed = 0;
+    app->browser.installed = 0;
+    memset(app->browser.position, 0, sizeof app->browser.position);
+    memset(app->browser.system_pos, 0, sizeof app->browser.system_pos);
     app->request = REQUEST_NONE;
     app->failed_request = REQUEST_NONE;
     memset(app->pages, 0, sizeof app->pages);
@@ -505,6 +523,7 @@ skiff_err app_reset_server(skiff_app *app) {
     app->batch.step = BATCH_NONE;
     app_sends_reset(app);
     const skiff_err err = start_queue(app);
+    memset(app->queue.label_titles, 0, sizeof app->queue.label_titles);
     app_queue_refresh(app);
     return err;
 }
@@ -555,21 +574,11 @@ skiff_err skiff_app_create(const skiff_app_config *config, const skiff_app_env *
     if (app == NULL) {
         return SKIFF_ERR_NO_MEMORY;
     }
-    /* The details screen's cover and the one being decoded: the GE reads them where they are. */
-    app->cover = aligned_alloc(SKIFF_COVER_ALIGNMENT, sizeof *app->cover);
-    app->cover_spare = aligned_alloc(SKIFF_COVER_ALIGNMENT, sizeof *app->cover_spare);
-    if (app->cover == NULL || app->cover_spare == NULL) {
-        free(app->cover);
-        free(app->cover_spare);
-        free(app);
-        return SKIFF_ERR_NO_MEMORY;
-    }
     if (app_saves_create(&app->saves) != SKIFF_OK) {
-        free(app->cover);
-        free(app->cover_spare);
         free(app);
         return SKIFF_ERR_NO_MEMORY;
     }
+    app_art_init(app);
     app->config = *config;
     app->env = *env;
     app->suspends_seen = env->suspends(env->ctx);
@@ -577,7 +586,7 @@ skiff_err skiff_app_create(const skiff_app_config *config, const skiff_app_env *
     app->dirty = 1;
     app->screen = SKIFF_APP_SCREEN_STARTING;
     skiff_ui_list_init(&app->library, 0, APP_LIBRARY_ROWS);
-    skiff_ui_list_init(&app->queue_list, 0, APP_QUEUE_ROWS);
+    skiff_ui_list_init(&app->queue_list, 0, config->classic_navigation ? APP_QUEUE_ROWS : 10);
     skiff_ui_list_init(&app->settings_list, 0, APP_SETTINGS_ROWS);
     *out = app;
     return SKIFF_OK;
@@ -597,8 +606,7 @@ void skiff_app_destroy(skiff_app *app) {
     skiff_install_manifest_destroy(app->manifest);
     skiff_log_destroy(app->log);
     app_saves_destroy(app->saves);
-    free(app->cover);
-    free(app->cover_spare);
+    app_art_free(app);
     free(app);
 }
 
@@ -742,22 +750,66 @@ static void server_update(skiff_app *app, unsigned actions) {
     }
 }
 
+/* Check the preceding tick so the last animated frame is always replaced by
+ * the exact resting pose, even when a frame is missed. */
+static int moving(const skiff_app_view *v) {
+    return v->motion && ((v->moved_ms > 0 && v->now_ms - v->moved_ms < 140) ||
+                         (v->menu_ms > 0 && v->now_ms - v->menu_ms < 160) ||
+                         (v->shelf_ms > 0 && v->now_ms - v->shelf_ms < 160) ||
+                         (v->tinted_ms > 0 && v->now_ms - v->tinted_ms < 200));
+}
+
 void skiff_app_update(skiff_app *app, unsigned actions) {
     if (app == NULL || app->quit) {
         return;
     }
+    app->view.redraw = moving(&app->view);
     if (app->dialog != SKIFF_APP_DIALOG_NONE) {
         actions = 0;
     }
-    take_events(app);
-    app_notice_suspend(app);
-    app_call_update(app);
-    app_batch_update(app);
-    app_sends_update(app);
-    app_saves_update(app);
+    /* Startup owns the new objects, and a queue edit borrows the current game and
+     * queue snapshot. Do not refresh either or dispatch another action until the
+     * worker publishes its result. The renderer keeps ticking independently. */
+    if (app->call.kind == CALL_STARTUP || app->call.kind == CALL_QUEUE_EDIT) {
+        app_call_update(app);
+        if (app->call.kind == CALL_STARTUP || app->call.kind == CALL_QUEUE_EDIT) {
+            if (app->screen == SKIFF_APP_SCREEN_QUEUE &&
+                skiff_ui_list_apply(&app->queue_list, actions)) {
+                app_view_build(app);
+                app_view_set_status(app, app_words(app, "Saving queue...", "Guardando cola..."));
+            }
+            app->view.now_ms = app_now(app);
+            return;
+        }
+        /* The action belongs to the previous screen. */
+        actions = 0;
+        take_events(app);
+        app_notice_suspend(app);
+    } else {
+        take_events(app);
+        app_notice_suspend(app);
+        app_call_update(app);
+    }
+    if (app->edit != EDIT_NONE && (actions & SKIFF_UI_ACTION_BACK)) {
+        /* Still waiting for the caller. Nothing has been committed yet. */
+        app->edit = EDIT_NONE;
+        app->dirty = 1;
+        actions = 0;
+    }
+    if (app->edit == EDIT_NONE) {
+        app_batch_update(app);
+        app_sends_update(app);
+        app_saves_update(app);
+    } else {
+        actions &= SKIFF_UI_ACTION_UP | SKIFF_UI_ACTION_DOWN | SKIFF_UI_ACTION_PAGE_UP |
+                   SKIFF_UI_ACTION_PAGE_DOWN;
+    }
     if (app->note.text[0] != '\0' && app_now(app) >= app->note_until_ms) {
         app->note.text[0] = '\0';
         app->dirty = 1;
+    }
+    if (!app->config.classic_navigation && !app->dialog && app_browser_input(app, actions)) {
+        actions = 0;
     }
     switch (app->screen) {
     case SKIFF_APP_SCREEN_STARTING:
@@ -765,7 +817,10 @@ void skiff_app_update(skiff_app *app, unsigned actions) {
             app->starting_frames++;
             app->dirty = 1;
         } else {
-            start(app);
+            app->call.app = app;
+            app->view.now_ms = app_now(app);
+            app_call_start(app, CALL_STARTUP);
+            return;
         }
         break;
     case SKIFF_APP_SCREEN_SERVER:
@@ -778,7 +833,10 @@ void skiff_app_update(skiff_app *app, unsigned actions) {
         app_pair_update(app, actions);
         break;
     case SKIFF_APP_SCREEN_LIBRARY:
-        app_library_update(app, actions);
+        if (app->config.classic_navigation ||
+            (!app->browser.installed && !(app->browser.home && app->browser.shelf == SYSTEMS))) {
+            app_library_update(app, actions);
+        }
         break;
     case SKIFF_APP_SCREEN_DETAILS:
         app_details_update(app, actions);
@@ -812,10 +870,31 @@ void skiff_app_update(skiff_app *app, unsigned actions) {
         now - app->last_refresh_ms >= SKIFF_APP_PROGRESS_REFRESH_MS) {
         app->dirty = 1;
     }
+    if (app->free_wanted && app->edit == EDIT_NONE && !app_call_busy(app) &&
+        app->request == REQUEST_NONE && !app->dialog) {
+        app_free_space_start(app);
+    }
+    if (!app->config.classic_navigation && app->edit == EDIT_NONE) {
+        app_browser_idle(app);
+    }
     if (app->dirty) {
         app_view_build(app);
         app->last_refresh_ms = now;
         app->dirty = 0;
+    }
+    app->view.now_ms = now;
+    if (app->edit != EDIT_NONE) {
+        if (app_call_busy(app)) {
+            if (app->view.redraw) {
+                app_view_set_status(app, app_words(app, "Waiting... Back to cancel",
+                                                   "Esperando... Volver cancela"));
+            }
+        } else {
+            app_view_set_status(app, app_words(app, "Saving queue...", "Guardando cola..."));
+            app->view.redraw = 1;
+            app->call.app = app;
+            app_call_start(app, CALL_QUEUE_EDIT);
+        }
     }
 }
 
@@ -841,7 +920,9 @@ void skiff_app_dialog_done(skiff_app *app, skiff_app_dialog_result result, const
 
 int skiff_app_quit_requested(const skiff_app *app) { return app != NULL && app->quit; }
 
-skiff_log *skiff_app_log(const skiff_app *app) { return app != NULL ? app->log : NULL; }
+skiff_log *skiff_app_log(const skiff_app *app) {
+    return app != NULL && app->call.kind != CALL_STARTUP ? app->log : NULL;
+}
 
 int skiff_app_downloading(const skiff_app *app) {
     if (app == NULL || !app->worker_running) {

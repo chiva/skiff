@@ -7,11 +7,10 @@
  * portable: the platform reads the buttons, draws the view this module describes, runs the system
  * dialogs and the network, and reaches it through skiff_app_env. Host tests drive it with fakes.
  *
- * Threads: everything here runs on the UI thread, once per frame (skiff_app_update()), except the
- * hook the download queue calls on the worker when a download finished (it records the file in
- * installed.json under the manifest lock). The UI thread never waits for the Memory Stick in its
- * per-frame path: it reads the queue through skiff_jobs_next_event() and skiff_jobs_list() only,
- * and writes files (config.ini, the queue) only when the player asked for something.
+ * The UI polls the browsing thread for startup, queue edits and RomM requests. The download
+ * worker records completed files under the manifest lock. Until startup finishes the renderer
+ * uses the initial loading view. While a queue edit is in flight its inputs stay stable and
+ * the UI keeps ticking without waiting for a Memory Stick write.
  *
  * Requests to RomM run on the browsing thread the platform provides (call_start, call_done), one
  * at a time, and the UI thread applies each result on a later frame, so the screen keeps answering
@@ -188,7 +187,28 @@ typedef enum skiff_app_line_style {
     SKIFF_APP_LINE_HEADING,
 } skiff_app_line_style;
 
+typedef enum skiff_layout {
+    SKIFF_LAYOUT_DEFAULT,
+    SKIFF_LAYOUT_HOME,
+    SKIFF_LAYOUT_CARDS,
+    SKIFF_LAYOUT_DETAILED,
+    SKIFF_LAYOUT_LIST
+} skiff_layout;
+typedef enum skiff_tile {
+    SKIFF_TILE_GAME,
+    SKIFF_TILE_SYSTEM,
+    SKIFF_TILE_COLLECTION,
+    SKIFF_TILE_SMART
+} skiff_tile;
 typedef struct skiff_app_row {
+    const skiff_cover *art;
+    const skiff_cover *mosaic[3];
+    skiff_tile tile;
+    int system;
+    int installed;
+    unsigned progress;
+    char badge[12];
+    char caption[48];
     /* Fitted to SKIFF_APP_LABEL_WIDTH and SKIFF_APP_DETAIL_WIDTH. */
     char label[SKIFF_APP_LABEL_MAX];
     char detail[SKIFF_APP_DETAIL_MAX];
@@ -226,6 +246,19 @@ typedef struct skiff_app_hint {
 /* What to draw this frame. Strings are UTF-8, already fitted or wrapped to their widths. */
 typedef struct skiff_app_view {
     skiff_app_screen screen;
+    skiff_layout layout;
+    char shelf[64], next_shelf[64], selection[SKIFF_APP_LABEL_MAX], facts[96];
+    char menu[8][64];
+    size_t menu_count, menu_selected;
+    unsigned tint, previous_tint;
+    int64_t tinted_ms, shelf_ms;
+    char preview[5][24];
+    unsigned transfer;
+    int has_transfer;
+    int motion, direction;
+    /* Redraw on a view change and through the last frame of a transition. */
+    int redraw;
+    int64_t moved_ms, menu_ms, now_ms;
     char title[SKIFF_APP_TITLE_MAX];
     /* Right of the title: a count, or a short message. */
     char status[SKIFF_APP_STATUS_MAX];
@@ -354,6 +387,8 @@ typedef struct skiff_app_env {
      * connection is gone and the Memory Stick's open files with it: the app joins again before its
      * next request, and a call that failed across a suspend counts as a lost connection. */
     uint32_t (*suspends)(void *ctx);
+    /* Publish the worker's completed texture to the display hardware once. */
+    void (*cover_ready)(const skiff_cover *cover);
 } skiff_app_env;
 
 typedef void (*skiff_app_lock_fn)(void *ctx);
@@ -376,6 +411,10 @@ typedef struct skiff_app_config {
     void *jobs_lock;
     void *jobs_save_lock;
     void *manifest_lock;
+    /* Optional compact front end for clients that only use the original list controls. */
+    int classic_navigation;
+    /* Hardware measurement build. Leave the saved log preference untouched. */
+    int diagnostics;
 } skiff_app_config;
 
 typedef struct skiff_app skiff_app;

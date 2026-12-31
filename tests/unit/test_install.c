@@ -1017,6 +1017,9 @@ static void test_the_manifest_round_trips_through_the_memory_stick(void) {
     no_crc.crc32 = 0;
     no_crc.installed_ms = 0;
     no_crc.size = SKIFF_STORAGE_MAX_FILE_BYTES;
+    strcpy(no_crc.title, "Open Water");
+    strcpy(no_crc.system, "psp");
+    strcpy(no_crc.cover, "/assets/romm/resources/cover.png?t=42");
     TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_install_manifest_record(manifest, &no_crc));
     TEST_ASSERT_EQUAL_INT(SKIFF_OK,
                           skiff_install_manifest_save(manifest, &storage.base, manifest_path));
@@ -1038,6 +1041,10 @@ static void test_the_manifest_round_trips_through_the_memory_stick(void) {
     TEST_ASSERT_NOT_NULL(second);
     TEST_ASSERT_FALSE(second->has_crc32);
     TEST_ASSERT_EQUAL_UINT64(SKIFF_STORAGE_MAX_FILE_BYTES, second->size);
+    TEST_ASSERT_EQUAL_STRING(no_crc.title, second->title);
+    TEST_ASSERT_EQUAL_STRING(no_crc.system, second->system);
+    TEST_ASSERT_EQUAL_STRING(no_crc.cover, second->cover);
+    TEST_ASSERT_EQUAL_STRING("", first->title);
     TEST_ASSERT_EQUAL_PTR(second, skiff_install_manifest_find_path(manifest, "GAMES:/other.CSO"));
 }
 
@@ -1215,6 +1222,9 @@ static void test_a_full_manifest_of_the_longest_names_still_saves(void) {
         skiff_install_record record;
         memset(&record, 0, sizeof record);
         record.rom_id = SKIFF_INSTALL_ROM_ID_MAX - i;
+        memset(record.title, '"', sizeof record.title - 1);
+        memset(record.cover, 'x', sizeof record.cover - 1);
+        strcpy(record.system, "psp");
         int used =
             snprintf(record.file_name, sizeof record.file_name, "%04llu", (unsigned long long)i);
         memset(record.file_name + used, '"', sizeof record.file_name - 1 - (size_t)used);

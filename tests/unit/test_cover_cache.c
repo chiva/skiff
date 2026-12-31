@@ -333,8 +333,23 @@ static void test_keys_follow_the_server_rom_and_cover_path(void) {
     TEST_ASSERT_EQUAL_HEX32(0, none.cover_path);
 }
 
+static void test_clear_removes_only_skiff_slots(void) {
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_cover_cache_store(&storage.base, &roots, &key, cover));
+    char other[SKIFF_STORAGE_PATH_MAX];
+    TEST_ASSERT_EQUAL_INT(
+        SKIFF_OK,
+        skiff_storage_resolve(&roots, SKIFF_COVER_CACHE_FOLDER "/keep.txt", other, sizeof other));
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_storage_replace_whole(&storage.base, other, "keep", 4));
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_cover_cache_clear(&storage.base, &roots));
+    TEST_ASSERT_EQUAL_INT(SKIFF_ERR_STORAGE_NOT_FOUND, load(&key));
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_cover_cache_clear(&storage.base, &roots));
+    uint64_t bytes = 0;
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_storage_size(posix, other, &bytes));
+    TEST_ASSERT_EQUAL_UINT64(4, bytes);
+}
 int main(void) {
     UNITY_BEGIN();
+    RUN_TEST(test_clear_removes_only_skiff_slots);
     RUN_TEST(test_a_stored_cover_comes_back_pixel_for_pixel);
     RUN_TEST(test_an_empty_slot_or_another_cover_is_a_miss);
     RUN_TEST(test_a_cut_or_changed_file_is_damaged_not_drawn);

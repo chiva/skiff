@@ -263,6 +263,7 @@ static int parse_job(const cJSON *object, int stored_only, skiff_job *job) {
         !read_number(object, KEY_ATTEMPTS, JSON_UINT32_LIMIT, &attempts)) {
         return 0;
     }
+    (void)read_text(object, "cover", job->cover, sizeof job->cover, 1);
     job->id = (uint32_t)id;
     job->rom_id = (uint64_t)rom_id;
     job->size = (uint64_t)size;
@@ -423,6 +424,7 @@ static cJSON *job_object(const skiff_job *job) {
     if (object == NULL || cJSON_AddNumberToObject(object, KEY_ID, (double)job->id) == NULL ||
         cJSON_AddNumberToObject(object, KEY_ROM_ID, (double)job->rom_id) == NULL ||
         cJSON_AddStringToObject(object, KEY_TITLE, job->title) == NULL ||
+        (job->cover[0] && !cJSON_AddStringToObject(object, "cover", job->cover)) ||
         cJSON_AddStringToObject(object, KEY_FILE_NAME, job->file_name) == NULL ||
         cJSON_AddStringToObject(object, KEY_TARGET, job->target) == NULL ||
         cJSON_AddNumberToObject(object, KEY_SIZE, (double)job->size) == NULL ||
@@ -448,12 +450,13 @@ static cJSON *job_object(const skiff_job *job) {
     return object;
 }
 
-skiff_err skiff_jobs_format(const skiff_job *jobs, size_t count, uint32_t next_id, char *out,
-                            size_t out_size, size_t *length) {
-    if (jobs == NULL || out == NULL || length == NULL || out_size == 0 || count > SKIFF_JOBS_MAX) {
+/* The save path can write cJSON's string directly instead of reserving a second
+ * 128 KiB buffer while a download is recording its installation. */
+static skiff_err encode_jobs(const skiff_job *jobs, size_t count, uint32_t next_id, size_t capacity,
+                             char **encoded, size_t *length) {
+    if (count > SKIFF_JOBS_MAX) {
         return SKIFF_ERR_INVALID_ARG;
     }
-    out[0] = '\0';
     cJSON *root = cJSON_CreateObject();
     cJSON *list = cJSON_CreateArray();
     int built = root != NULL && list != NULL &&
@@ -475,13 +478,28 @@ skiff_err skiff_jobs_format(const skiff_job *jobs, size_t count, uint32_t next_i
     if (text == NULL) {
         return SKIFF_ERR_NO_MEMORY;
     }
-    const size_t text_length = strlen(text);
-    const skiff_err err = text_length < out_size ? SKIFF_OK : SKIFF_ERR_BUFFER_TOO_SMALL;
-    if (err == SKIFF_OK) {
-        memcpy(out, text, text_length + 1);
-        *length = text_length;
+    const size_t bytes = strlen(text);
+    if (bytes >= capacity) {
+        cJSON_free(text);
+        return SKIFF_ERR_BUFFER_TOO_SMALL;
     }
-    cJSON_free(text);
+    *encoded = text;
+    *length = bytes;
+    return SKIFF_OK;
+}
+
+skiff_err skiff_jobs_format(const skiff_job *jobs, size_t count, uint32_t next_id, char *out,
+                            size_t out_size, size_t *length) {
+    if (jobs == NULL || out == NULL || length == NULL || out_size == 0) {
+        return SKIFF_ERR_INVALID_ARG;
+    }
+    out[0] = '\0';
+    char *text = NULL;
+    const skiff_err err = encode_jobs(jobs, count, next_id, out_size, &text, length);
+    if (err == SKIFF_OK) {
+        memcpy(out, text, *length + 1);
+        cJSON_free(text);
+    }
     return err;
 }
 
@@ -526,18 +544,15 @@ jobs_table *jobs_stage(skiff_jobs *jobs) {
 }
 
 skiff_err jobs_save_staged(skiff_jobs *jobs) {
-    char *text = malloc(SKIFF_JOBS_FILE_MAX);
-    if (text == NULL) {
-        return SKIFF_ERR_NO_MEMORY;
-    }
+    char *text = NULL;
     const jobs_table *staged = &jobs->staged;
     size_t length = 0;
-    skiff_err err = skiff_jobs_format(staged->jobs, staged->count, staged->next_id, text,
-                                      SKIFF_JOBS_FILE_MAX, &length);
+    skiff_err err = encode_jobs(staged->jobs, staged->count, staged->next_id, SKIFF_JOBS_FILE_MAX,
+                                &text, &length);
     if (err == SKIFF_OK) {
         err = skiff_storage_replace_whole(jobs->storage, jobs->path, text, length);
+        cJSON_free(text);
     }
-    free(text);
     if (err != SKIFF_OK) {
         skiff_log_write(jobs->log, SKIFF_LOG_ERROR, JOBS_LOG_TAG,
                         "could not save the queue: %s (%d)", skiff_err_name(err), (int)err);
@@ -769,6 +784,9 @@ static void fill_job(skiff_job *job, uint32_t id, const skiff_job_request *reque
     memset(job, 0, sizeof *job);
     job->id = id;
     job->rom_id = request->rom_id;
+    if (request->cover && strlen(request->cover) < sizeof job->cover) {
+        memcpy(job->cover, request->cover, strlen(request->cover) + 1);
+    }
     if (request->title != NULL) {
         memcpy(job->title, request->title, strlen(request->title) + 1);
     }

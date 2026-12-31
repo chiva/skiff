@@ -67,6 +67,10 @@ Commands run in the order given and stop at the first failure.
 
   psp          Build the debug EBOOTs        -> build/psp/pbp/ (the app's with cacert.pem)
   psp-release  Build the release EBOOTs      -> build/psp-release/pbp/
+  offline      Build and test the standalone hardware demo with synthetic data in PPSSPP
+  ui-hardware  Package optimized Skiff and a separate build with diagnostic logging enabled
+  gallery      Build the gallery and capture 480x272 frames in build/gallery (needs ffmpeg)
+  snapshots    Refresh the README and guide images with scripts/snapshots.sh
   package      Build release and zip it      -> dist/skiff-<version>.zip (checks its contents)
   test         Host unit tests, gcc and clang  -> build/host-{gcc,clang}/
   asan         Host unit tests under ASan + UBSan, gcc and clang
@@ -103,7 +107,7 @@ Commands run in the order given and stop at the first failure.
                SKIFF_LIBRARY_ROMS=<n> seeds the app's hardware library (A1, tests/integration/seed.py)
   romm-check   Check the running test RomM: TLS, client certificates, token, ranged download
   romm-test    Run the host build's transport and resumable downloads against the running test
-               RomM (TLS, mTLS, clock, keep-alive, ranged and resumed downloads)
+               RomM, including Home navigation, mixed installs and save sync
   romm-record  Start a fresh test RomM with a small seeded file, record the fake transport's
                fixtures into tests/fixtures/romm/, and stop it
   romm-down    Stop the test RomM and delete its data
@@ -310,8 +314,8 @@ seed_convert_discs() {
   )
 }
 
-# romm-check asserts what RomM answers before it has converted anything (202 while converting): it
-# starts from an empty conversion cache, so checking a server a second time gives the same answers.
+# Both integration suites expect HTTP 202 on the first request for a slow conversion.
+# Drop previous conversions on this checkout's disposable server before each suite.
 clear_conversion_cache() {
   require_own_romm
   compose exec -T romm rm -rf "$ROMM_CONVERSION_CACHE_DIR"
@@ -335,6 +339,32 @@ run_command() {
   case "$cmd" in
   psp | psp-release)
     run_toolchain "$(psp_build_command "$cmd")"
+    ;;
+  snapshots)
+    "$REPO_ROOT/scripts/snapshots.sh"
+    ;;
+  gallery)
+    run_toolchain "cmake --preset psp >/dev/null && cmake --build --preset psp --target skiff_gallery"
+    ensure_ppsspp_image
+    "$REPO_ROOT/scripts/gallery.sh"
+    ;;
+  offline)
+    run_toolchain "cmake --preset psp-release >/dev/null && cmake --build --preset psp-release --target skiff_offline"
+    run_host "python3 tests/hardware/offline_art.py build/psp-release/pbp/skiff_offline/art"
+    ensure_ppsspp_image
+    "$REPO_ROOT/scripts/offline-check.sh"
+    ;;
+  ui-hardware)
+    local target
+    run_toolchain "cmake --preset psp-release >/dev/null \
+      && cmake --build --preset psp-release --target skiff skiff_diagnostics \
+      && install -m 644 \"\$SKIFF_CA_BUNDLE_DIR/$CA_BUNDLE_NAME\" build/psp-release/pbp/skiff/$CA_BUNDLE_NAME \
+      && scripts/collect-licenses.sh build/psp-release/licenses >/dev/null"
+    for target in skiff skiff_diagnostics; do
+      "$REPO_ROOT/scripts/package.sh" "$REPO_ROOT/build/psp-release/pbp/$target/EBOOT.PBP" \
+        "$REPO_ROOT/build/psp-release/pbp/skiff/$CA_BUNDLE_NAME" \
+        "$REPO_ROOT/build/psp-release/licenses/third-party-licenses"
+    done
     ;;
   package)
     run_toolchain "$(psp_build_command psp-release) \
@@ -421,6 +451,7 @@ run_command() {
     run_host_in_romm_network "tests/integration/check.sh $INTEGRATION_DIR"
     ;;
   romm-test)
+    clear_conversion_cache
     run_host_in_romm_network "tests/integration/transport-test.sh $INTEGRATION_DIR"
     ;;
   romm-record)

@@ -97,6 +97,7 @@ skiff_cover_key skiff_cover_key_of(const char *base_url, uint64_t rom_id, const 
  * changed, from another Skiff version); otherwise the storage's error. out is all zero unless
  * SKIFF_OK.
  */
+skiff_err skiff_cover_cache_clear(skiff_storage *storage, const skiff_storage_roots *roots);
 skiff_err skiff_cover_cache_load(skiff_storage *storage, const skiff_storage_roots *roots,
                                  const skiff_cover_key *key, skiff_cover *out);
 

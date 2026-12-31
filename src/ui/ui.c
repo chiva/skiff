@@ -60,9 +60,9 @@ unsigned skiff_ui_input_update(skiff_ui_input *input, unsigned buttons) {
     unsigned repeated = 0;
     if (moves != 0 && moves == input->held_moves) {
         input->held_frames++;
+        const int interval = input->held_frames >= 60 ? 2 : SKIFF_UI_REPEAT_INTERVAL_FRAMES;
         if (input->held_frames >= SKIFF_UI_REPEAT_DELAY_FRAMES &&
-            (input->held_frames - SKIFF_UI_REPEAT_DELAY_FRAMES) % SKIFF_UI_REPEAT_INTERVAL_FRAMES ==
-                0) {
+            (input->held_frames - SKIFF_UI_REPEAT_DELAY_FRAMES) % interval == 0) {
             repeated = moves;
         }
     } else {

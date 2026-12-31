@@ -318,7 +318,8 @@ static uint64_t collection_total(uint64_t platform_id, skiff_romm_list_filter fi
 static void test_a_collections_games_are_listed_with_roms_read_alone(void) {
     skiff_romm_platform platform;
     TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_romm_find_platform(&client, PLATFORM_SLUG, &platform));
-    TEST_ASSERT_EQUAL_UINT64(shelf_roms,
+    /* Only the payload and extra file belong to PSP on the mixed shelf. */
+    TEST_ASSERT_EQUAL_UINT64(2,
                              collection_total(platform.id, SKIFF_ROMM_LIST_COLLECTION, shelf_id));
     TEST_ASSERT_EQUAL_UINT64(
         0, collection_total(platform.id, SKIFF_ROMM_LIST_COLLECTION, empty_shelf_id));

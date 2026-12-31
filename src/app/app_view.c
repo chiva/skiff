@@ -48,6 +48,17 @@ void app_format_fit_name(const skiff_app *app, skiff_text_id id, const char *nam
     app_fit(app, text, width, out, out_size);
 }
 
+/* FNV-1a of a title: tells whether a label kept was fitted from it. */
+#define TITLE_HASH_START 2166136261U
+#define TITLE_HASH_PRIME 16777619U
+static uint32_t title_hash(const char *title) {
+    uint32_t hash = TITLE_HASH_START;
+    for (; *title != '\0'; title++) {
+        hash = (hash ^ (unsigned char)*title) * TITLE_HASH_PRIME;
+    }
+    return hash;
+}
+
 static int is_continuation(char c) { return ((unsigned char)c & 0xC0U) == 0x80U; }
 
 /* The longest start of text, at most length bytes and ending between UTF-8 characters, whose
@@ -655,6 +666,13 @@ static void library_title(skiff_app *app) {
     }
     const char *list = app_text(app, app->source == SOURCE_FAVOURITES ? SKIFF_TEXT_TITLE_FAVOURITES
                                                                       : SKIFF_TEXT_TITLE_LIBRARY);
+    if (!app->config.classic_navigation) {
+        char title[SKIFF_TEXT_MAX];
+        snprintf(title, sizeof title, "%s  /  %s", app_platform_label(app->listed_platform),
+                 app->source == SOURCE_ALL ? app_words(app, "All games", "Juegos") : list);
+        set_title(app, app->browser.mixed ? list : title);
+        return;
+    }
     if (!app_platforms_several(app)) {
         set_title(app, list);
         return;
@@ -726,12 +744,7 @@ static void library_view(skiff_app *app) {
              i++) {
             const size_t index = app->library.first + i;
             skiff_app_row *row = &view->rows[view->row_count++];
-            const app_page *page = NULL;
-            for (size_t p = 0; p < SKIFF_APP_CACHED_PAGES; p++) {
-                if (app->pages[p].valid && app->pages[p].index == index / SKIFF_ROMM_PAGE_SIZE) {
-                    page = &app->pages[p];
-                }
-            }
+            const app_page *page = app_visible_page(app, index);
             const size_t at = index % SKIFF_ROMM_PAGE_SIZE;
             if (page == NULL || at >= page->page.count) {
                 snprintf(row->label, sizeof row->label, "%s",
@@ -908,8 +921,9 @@ static size_t details_facts(const skiff_app *app, char (*facts)[SKIFF_TEXT_MAX])
 /* A line of the view, text fitted to width; nothing once the view is full. */
 static void add_fitted_line(skiff_app *app, const char *text, float width) {
     skiff_app_view *view = &app->view;
-    if (lines_room(view) > 0) {
-        app_fit(app, text, width, view->lines[view->line_count++], SKIFF_TEXT_MAX);
+    if (view->line_count < SKIFF_APP_LINES_MAX && lines_room(view) > 0) {
+        app_fit(app, text, width, view->lines[view->line_count], SKIFF_TEXT_MAX);
+        view->line_count++;
     }
 }
 
@@ -1039,6 +1053,19 @@ static void details_view(skiff_app *app) {
     view->cover = app_cover_shown(app) ? app->cover : NULL;
     add_name_within(app, rom->name[0] != '\0' ? rom->name : rom->fs_name, width,
                     SKIFF_APP_LINE_HEADING);
+    if (app->browser.local_detail) {
+        add_text_within(app, SKIFF_TEXT_INSTALLED, width);
+        add_wrapped_within(app, app->browser.location, width);
+        char size[32];
+        app_format_bytes(app, rom->size, size, sizeof size);
+        add_fitted_line(app, size, width);
+        add_free_space_within(app, width);
+        add_wrapped_within(app,
+                           app_words(app, "Local copy. Server details unavailable.",
+                                     "Copia local. No hay datos del servidor."),
+                           width);
+        return;
+    }
     if (!app->has_rom) {
         add_text_within(app, SKIFF_TEXT_LIBRARY_LOADING, width);
         add_hint(app, SKIFF_UI_ACTION_BACK, SKIFF_TEXT_BACK);
@@ -1134,6 +1161,9 @@ static void progress_lines(skiff_app *app) {
 static void recovery_line(skiff_app *app, int converting_shown) {
     const skiff_jobs_event *recovery = &app->queue.recovery;
     switch (recovery->step) {
+    case SKIFF_JOBS_WAITING_FOR_STORAGE:
+        add_text(app, SKIFF_TEXT_QUEUE_WAITING_STORAGE);
+        break;
     case SKIFF_JOBS_WAITING_FOR_WIFI:
         add_text(app, SKIFF_TEXT_QUEUE_WAITING_WIFI);
         break;
@@ -1178,6 +1208,14 @@ static void queue_view(skiff_app *app) {
     app_format(app, SKIFF_TEXT_QUEUE_COUNT, count_args, 1, text);
     set_status(app, text);
     const skiff_job *job = &queue->jobs[app->queue_list.selected];
+    if (!app->config.classic_navigation) {
+        app_fit(app, job->title, 237.0f, view->selection, sizeof view->selection);
+        const app_art *art = app_art_find(app, job->rom_id, job->cover);
+        if (art) {
+            view->cover = art->image;
+        }
+        job_detail(app, job, view->facts, sizeof view->facts);
+    }
     if (job->state == SKIFF_JOB_ACTIVE) {
         int converting_shown = 0;
         if (job->id == queue->progress_job) {
@@ -1211,8 +1249,15 @@ static void queue_view(skiff_app *app) {
          i < app->queue_list.rows && app->queue_list.first + i < app->queue_list.count; i++) {
         const size_t index = app->queue_list.first + i;
         skiff_app_row *row = &view->rows[view->row_count++];
+        const uint32_t title = title_hash(queue->jobs[index].title);
+        if (queue->label_titles[index] != title) {
+            app_fit(app, queue->jobs[index].title, SKIFF_APP_LABEL_WIDTH, app->queue.labels[index],
+                    sizeof app->queue.labels[index]);
+            app->queue.label_titles[index] = title;
+        }
         snprintf(row->label, sizeof row->label, "%s", queue->labels[index]);
         job_detail(app, &queue->jobs[index], row->detail, sizeof row->detail);
+        row->attention = queue->jobs[index].state == SKIFF_JOB_FAILED;
     }
     if (job->state == SKIFF_JOB_FAILED || job->state == SKIFF_JOB_CANCELLED) {
         add_hint(app, SKIFF_UI_ACTION_CONFIRM, SKIFF_TEXT_RETRY);
@@ -1241,7 +1286,8 @@ static void settings_view(skiff_app *app) {
         add_formatted(app, SKIFF_TEXT_SETTINGS_ROMM, romm, 1);
     }
     add_free_space(app);
-    skiff_ui_list_set_count(&app->settings_list, APP_SETTINGS_ROW_COUNT);
+    skiff_ui_list_set_count(&app->settings_list,
+                            APP_SETTINGS_ROW_COUNT + (app->config.classic_navigation ? 0U : 5U));
     view->has_list = 1;
     view->list = app->settings_list;
     char text[SKIFF_TEXT_MAX];
@@ -1334,6 +1380,7 @@ void app_view_build(skiff_app *app) {
     skiff_app_view *view = &app->view;
     memset(view, 0, sizeof *view);
     view->screen = app->screen;
+    view->redraw = 1;
     switch (app->screen) {
     case SKIFF_APP_SCREEN_STARTING:
         set_title(app, APP_TITLE);
@@ -1349,7 +1396,9 @@ void app_view_build(skiff_app *app) {
         pair_view(app);
         break;
     case SKIFF_APP_SCREEN_LIBRARY:
-        library_view(app);
+        if (!app->browser.installed && !(app->browser.home && app->browser.shelf == SYSTEMS)) {
+            library_view(app);
+        }
         break;
     case SKIFF_APP_SCREEN_DETAILS:
         details_view(app);
@@ -1375,6 +1424,9 @@ void app_view_build(skiff_app *app) {
     case SKIFF_APP_SCREEN_SAVE_CHOICE:
         app_saves_choice_view(app);
         break;
+    }
+    if (!app->config.classic_navigation) {
+        app_browser_view(app);
     }
     /* "Checking saves...", "Syncing ...": in the header while the browsing screens show. */
     const int browsing =

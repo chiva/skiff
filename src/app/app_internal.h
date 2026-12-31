@@ -134,6 +134,8 @@ typedef enum app_call_kind {
     CALL_PAIRING_POLL,
     /* The details screen's cover, from the Memory Stick cache or RomM (decoded and cached). */
     CALL_COVER,
+    CALL_CLEAR_ART,
+    CALL_PREVIEW,
     /* "Download all" (app_batch.c): a page of the list's games with their files, the Memory
      * Stick's free space, then planning and queueing the chosen games with one save. */
     CALL_BATCH_PAGE,
@@ -156,6 +158,8 @@ typedef enum app_call_kind {
     /* The Memory Stick's free space at startup: its first count reads the whole FAT (3 s on a
      * PSP-1000, S1), so it runs off the screen while the Wi-Fi joins. */
     CALL_FREE_SPACE,
+    CALL_STARTUP,
+    CALL_QUEUE_EDIT,
 } app_call_kind;
 
 /* The most games one "Download all" queues: the queue holds no more unfinished ones. */
@@ -221,6 +225,7 @@ typedef struct app_batch {
     int free_known;
     app_batch_step step;
     skiff_romm_rom_summary games[APP_BATCH_MAX];
+    char covers[APP_BATCH_MAX][96];
     /* What each game will take of the free space (skiff_install_expected_bytes()). */
     uint64_t game_bytes[APP_BATCH_MAX];
     /* Out of the queue call: each game's plan (planned[i] when it has one, else why not in
@@ -294,7 +299,68 @@ typedef struct app_sends {
 /* The first of them, which the library lists until RomM says which it has. */
 #define APP_PLATFORM_FIRST 0
 
+typedef enum app_shelf { RECENT, SYSTEMS, FAVOURITES, COLLECTIONS, SHELF_COUNT } app_shelf;
+typedef enum app_panel {
+    PANEL_NONE,
+    PANEL_QUICK,
+    PANEL_BROWSER,
+    PANEL_GAME,
+    PANEL_CLEAR
+} app_panel;
+#define APP_ART_SLOTS 7
+typedef struct app_art {
+    skiff_cover *image;
+    skiff_cover_key key;
+    uint64_t used;
+    unsigned tint;
+} app_art;
+typedef struct app_browser {
+    app_art art[APP_ART_SLOTS];
+    size_t slots;
+    uint64_t clock;
+    skiff_cover_key failed[APP_ART_SLOTS];
+    int local_failure[APP_ART_SLOTS];
+    size_t fail_next;
+    unsigned loads, evictions, disk_hits;
+    int64_t moved, opened, shelf_ms, tinted_ms;
+    unsigned tint, previous_tint;
+    int preloaded;
+    char previews[5][24];
+    int direction, home_pan, started, home, installed, mixed, local_detail;
+    int return_details, direct_saves, collection_from_home;
+    app_shelf shelf;
+    app_panel panel;
+    size_t choice;
+    size_t position[SHELF_COUNT], system_pos[APP_PLATFORM_COUNT];
+    size_t resume;
+    uint16_t order[SKIFF_INSTALL_RECORDS_MAX];
+    size_t installed_count;
+    int index_valid, idle_done;
+    skiff_err shelf_error;
+    uint64_t missed_page;
+    int missed;
+    /* The list shown came from the pages kept: RomM is asked for its first page once the player
+     * rests on it, as games may have joined or left it since. */
+    int refresh;
+    char location[SKIFF_STORAGE_PATH_MAX];
+} app_browser;
+typedef enum app_edit {
+    EDIT_NONE,
+    EDIT_DOWNLOAD,
+    EDIT_RETRY,
+    EDIT_CANCEL,
+    EDIT_CLEAR,
+} app_edit;
+
 typedef struct app_call {
+    skiff_config_issue startup_issue;
+    skiff_err startup_recovery;
+    uint64_t systems[APP_PLATFORM_COUNT];
+    size_t system_count;
+    int speculative;
+    /* A speculative first page that also brings the list shown up to date (app_refresh_list()). */
+    int refresh;
+    int cache_only;
     skiff_romm_client *romm;
     /* In: the platform, list and page to list (with each ROM's files), the ROM to fetch. */
     uint64_t platform_id;
@@ -364,6 +430,8 @@ typedef struct app_message {
 } app_message;
 
 typedef struct app_page {
+    uint64_t platform_id, collection_id;
+    skiff_romm_list_filter filter;
     int valid;
     uint64_t index;
     /* Bumped on use; the oldest is replaced. */
@@ -404,6 +472,9 @@ typedef struct app_queue_view {
     size_t count;
     skiff_job jobs[SKIFF_JOBS_MAX];
     char labels[SKIFF_JOBS_MAX][SKIFF_APP_LABEL_MAX];
+    /* The hash of the title each label was fitted from (a job's title can change: a finished game
+     * downloaded again keeps its id). */
+    uint32_t label_titles[SKIFF_JOBS_MAX];
     uint32_t progress_job;
     skiff_ui_progress progress;
     int has_recovery;
@@ -417,6 +488,7 @@ struct skiff_app {
     skiff_app_config config;
     skiff_app_env env;
     skiff_app_view view;
+    app_browser browser;
     int64_t last_refresh_ms;
 
     /* config.ini: its text as on the Memory Stick, and parsed. */
@@ -478,11 +550,14 @@ struct skiff_app {
     skiff_cover_key cover_key;
     /* Free space on the Memory Stick, read when a screen showing it opens. */
     uint64_t free_bytes;
-    /* The first count runs on the browsing thread (CALL_FREE_SPACE): the screens show the free
-     * space once it is known, and ask again only then. */
+    /* CALL_FREE_SPACE in flight, or requested once the caller is free. */
     int free_pending;
+    int free_wanted;
 
     app_queue_view queue;
+    /* Submitted after the current view has been built. Stable until the caller finishes. */
+    app_edit edit;
+    uint32_t edit_id;
     skiff_ui_list queue_list;
     skiff_ui_list settings_list;
 
@@ -575,6 +650,8 @@ skiff_err app_start_worker(skiff_app *app);
 /* Drops what was loaded from the old server, and the queue, so they are made again. */
 skiff_err app_reset_server(skiff_app *app);
 /* Goes on from the starting screen: the server's address, or connecting. */
+skiff_err app_start_run(skiff_app *app);
+void app_start_done(skiff_app *app);
 void app_start_continue(skiff_app *app);
 
 /* ---- app_connect.c ---- */
@@ -649,6 +726,28 @@ void app_call_update(skiff_app *app);
 /* ---- app_library.c ---- */
 
 void app_library_open(skiff_app *app);
+void app_home(skiff_app *app, app_shelf shelf);
+int app_browser_input(skiff_app *app, unsigned actions);
+void app_browser_view(skiff_app *app);
+void app_browser_idle(skiff_app *app);
+void app_browser_lists(skiff_app *app);
+/* RomM's platforms changed under the list shown: it is listed again, from the row it was on when it
+ * is still the same_list. */
+void app_browser_relist(skiff_app *app, int same_list);
+void app_browser_option(skiff_app *app, size_t choice);
+void app_scope(skiff_app *app);
+void app_select_source(skiff_app *app, app_source source);
+void app_art_init(skiff_app *app);
+void app_art_free(skiff_app *app);
+void app_art_clear(skiff_app *app);
+void app_art_load(skiff_app *app, uint64_t id, const char *path, int cache_only);
+const app_art *app_art_find(skiff_app *app, uint64_t id, const char *path);
+void app_prefetch_page(skiff_app *app);
+/* Asks RomM for the first page of a list shown from the pages kept; a failure changes nothing. */
+void app_refresh_list(skiff_app *app);
+const app_page *app_visible_page(const skiff_app *app, size_t index);
+void app_open_game(skiff_app *app, const skiff_romm_rom_summary *rom, const char *cover);
+const char *app_words(const skiff_app *app, const char *english, const char *spanish);
 void app_library_update(skiff_app *app, unsigned actions);
 void app_library_refresh_markers(skiff_app *app);
 /* The library lists other games from here on: those loaded for it go, and it starts at its top. */
@@ -744,6 +843,10 @@ void app_batch_queued(skiff_app *app);
 
 /* ---- app_queue.c ---- */
 
+skiff_err app_download_run(skiff_app *app);
+void app_queue_edit(skiff_app *app, app_edit edit, uint32_t id);
+skiff_err app_edit_run(skiff_app *app);
+void app_edit_done(skiff_app *app);
 void app_queue_refresh(skiff_app *app);
 void app_queue_event(skiff_app *app, const skiff_jobs_event *event);
 void app_queue_update(skiff_app *app, unsigned actions);

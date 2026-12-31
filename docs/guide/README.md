@@ -5,6 +5,8 @@ and syncing their saves.
 It assumes no technical background: every step says what to do, how to know it worked, and what to
 do if it did not.
 
+For a quick look around, [take the screenshot tour](screenshots.md).
+
 1. [What you need](01-what-you-need.md)
 2. [Wi-Fi](02-wifi.md): getting an old PSP online safely
 3. [Install Skiff](03-install-skiff.md)

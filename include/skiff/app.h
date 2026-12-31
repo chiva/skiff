@@ -351,11 +351,12 @@ typedef struct skiff_app_env {
     skiff_err (*net_poll)(void *ctx, int *joined);
     /* 1 when the Wi-Fi is joined now by a join made after the last suspend, whoever made it (the
      * download worker rejoins on its own); 0 otherwise, or while the network is busy (a join under
-     * way). Never joins, never waits. */
+     * way). It may read 1 over a connection a request just failed on (net_failed()): RomM may have
+     * been out of reach, or the router may have dropped the PSP. Never joins, never waits. */
     int (*net_online)(void *ctx);
     /* A request failed with a network error: the connection is not to be trusted, though the
      * access point may still read as joined (a router that dropped an idle PSP). Until a join
-     * succeeds, net_online() reads 0 and net_start() drops it and joins again from scratch. */
+     * succeeds, net_start() drops it and joins again from scratch. */
     void (*net_failed)(void *ctx);
     /* After the network picker connected: the connection it joined, for config.ini. */
     skiff_err (*net_profile)(void *ctx, int *profile);

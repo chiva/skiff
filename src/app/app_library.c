@@ -639,7 +639,7 @@ void app_rom_detail(skiff_app *app, const skiff_romm_rom_summary *rom, char *out
 /* The games listed go: the next list starts from its first page, at its top. A page still loading
  * for the list left behind finishes and is dropped (app_page_done()), rather than cancelled with
  * its connection. */
-static void forget_games(skiff_app *app) {
+void app_library_forget_games(skiff_app *app) {
     if (app->config.classic_navigation) {
         memset(app->pages, 0, sizeof app->pages);
     }
@@ -671,7 +671,7 @@ static void log_list(skiff_app *app) {
 void app_select_source(skiff_app *app, app_source source) {
     app->source = source;
     app->collection_open = 0;
-    forget_games(app);
+    app_library_forget_games(app);
     if (source == SOURCE_COLLECTIONS) {
         app_collections_enter(app);
     } else if (!app->config.classic_navigation && !app->browser.shelf_error) {
@@ -725,7 +725,7 @@ static app_source next_source(app_source source) {
 static void open_collection(skiff_app *app) {
     app->collection = app->collections.items[app->collections_list.selected];
     app->collection_open = 1;
-    forget_games(app);
+    app_library_forget_games(app);
     log_list(app);
     (void)request_missing_page(app);
 }
@@ -733,7 +733,7 @@ static void open_collection(skiff_app *app) {
 /* Back from a collection's games: the collections list, at the row it was opened from. */
 static void close_collection(skiff_app *app) {
     app->collection_open = 0;
-    forget_games(app);
+    app_library_forget_games(app);
     log_list(app);
 }
 

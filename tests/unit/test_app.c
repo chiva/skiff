@@ -7117,17 +7117,21 @@ static void test_a_game_sent_from_romm_is_added_right_after_connecting(void) {
     TEST_ASSERT_NULL(strstr(log_text, TOKEN));
 }
 
-/* A RomM with a PS1 platform beside the PSP one, which converts downloads and takes sends. */
 #define PS1_PLATFORM 7U
+static void serve_psp_and_ps1_platforms(void) {
+    serve_raw("/api/platforms",
+              JSON_OK "[{\"id\":1,\"slug\":\"psp\",\"display_name\":\"PlayStation Portable\","
+                      "\"rom_count\":3},{\"id\":7,\"slug\":\"psx\",\"display_name\":"
+                      "\"PlayStation\",\"rom_count\":2}]");
+}
+
+/* A RomM with a PS1 platform beside the PSP one, which converts downloads and takes sends. */
 static void open_sends_library_with_ps1(void) {
     write_sends_config(SENDS_SCOPES, "");
     serve_raw("/api/heartbeat",
               JSON_OK "{\"SYSTEM\":{\"VERSION\":\"" SAVES_ROMM "\"},\"DEVICE_INSTALL\":{"
                       "\"ENABLED\":true},\"CONVERTO\":{\"ENABLED\":true}}");
-    serve_raw("/api/platforms",
-              JSON_OK "[{\"id\":1,\"slug\":\"psp\",\"display_name\":\"PlayStation Portable\","
-                      "\"rom_count\":3},{\"id\":7,\"slug\":\"psx\",\"display_name\":"
-                      "\"PlayStation\",\"rom_count\":2}]");
+    serve_psp_and_ps1_platforms();
     serve_page(0, 3, 3);
     create_app();
     run_until(SKIFF_APP_SCREEN_LIBRARY);
@@ -7399,6 +7403,66 @@ static void test_every_platform_the_app_lists_has_an_installer_psp_first(void) {
     TEST_ASSERT_EQUAL_STRING("", app_platform_label(APP_PLATFORM_COUNT));
     TEST_ASSERT_EQUAL_INT(-1, app_platform_index("windows"));
     TEST_ASSERT_EQUAL_INT(-1, app_platform_index(NULL));
+}
+
+/* The answers to path so far are not repeated: routes added from here on give the next ones. */
+static void retire_routes(const char *path) {
+    for (size_t i = 0; i < transport.route_count; i++) {
+        if (strcmp(transport.routes[i].path, path) == 0) {
+            transport.routes[i].max_uses = transport.routes[i].uses;
+        }
+    }
+}
+
+/* The library lists PS1 games, then a suspend takes the connection: the next request asks RomM
+ * for its platforms again, which the routes added after this answer. */
+static void suspend_on_the_ps1_library(void) {
+    serve_register(1);
+    serve_empty_claim();
+    serve_ps1_page();
+    open_sends_library_with_ps1();
+    frame(SKIFF_UI_ACTION_RIGHT);
+    run_until(SKIFF_APP_SCREEN_LIBRARY);
+    wait_ms(200);
+    finish_call();
+    TEST_ASSERT_TRUE(shows("Disc 71"));
+    serve_sent_rom(71, PS1_PLATFORM, "Disc 71.pbp", BODY_BYTES, 1);
+    retire_routes("/api/platforms");
+    env_state.suspends++;
+}
+
+static void test_a_failed_platform_lookup_keeps_the_platform_listed(void) {
+    suspend_on_the_ps1_library();
+    serve_raw("/api/platforms", "HTTP/1.1 500 Internal Server Error\r\n\r\n")->max_uses = 1;
+    serve_psp_and_ps1_platforms();
+    open_details_failing();
+    TEST_ASSERT_TRUE(shows("[203]"));
+    TEST_ASSERT_EQUAL_UINT64(PS1_PLATFORM, app->platform.id);
+    TEST_PRINTF("Retry: the PS1 game opens, and the library behind it still lists PS1 games");
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    run_until(SKIFF_APP_SCREEN_DETAILS);
+    TEST_ASSERT_EQUAL_INT(SKIFF_TEXT_COUNT, app_details_refusal(app));
+    frame(SKIFF_UI_ACTION_BACK);
+    run_until(SKIFF_APP_SCREEN_LIBRARY);
+    TEST_ASSERT_EQUAL_STRING("< Library (PS1)", view()->title);
+    TEST_ASSERT_TRUE(shows("Disc 71"));
+    TEST_PRINTF("the same platform: its games are not asked for again");
+    TEST_ASSERT_EQUAL_size_t(1, requests_to(PS1_PAGE_PATH));
+}
+
+static void test_a_platform_romm_dropped_takes_its_games_from_the_library(void) {
+    suspend_on_the_ps1_library();
+    TEST_PRINTF("RomM no longer has the PlayStation platform: the library falls back to PSP");
+    serve_raw("/api/platforms", JSON_OK "[{\"id\":1,\"slug\":\"psp\",\"rom_count\":3}]");
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    run_until(SKIFF_APP_SCREEN_DETAILS);
+    frame(SKIFF_UI_ACTION_BACK);
+    run_until(SKIFF_APP_SCREEN_LIBRARY);
+    wait_ms(200);
+    finish_call();
+    TEST_ASSERT_EQUAL_STRING(english(SKIFF_TEXT_TITLE_LIBRARY), view()->title);
+    TEST_ASSERT_TRUE(shows("Game 1"));
+    TEST_ASSERT_FALSE(shows("Disc 71"));
 }
 
 static void test_a_ps1_disc_stored_as_a_cue_sheet_with_tracks_downloads_by_its_sheet(void) {
@@ -7682,6 +7746,25 @@ static void test_an_unreachable_romm_on_a_joined_wifi_keeps_the_claim_interval(v
     TEST_ASSERT_NOT_NULL(first);
     TEST_PRINTF("logged once");
     TEST_ASSERT_NULL(strstr(first + 1, "send: claim: SKIFF_ERR_NET_CONNECT"));
+}
+
+static void test_the_players_request_joins_afresh_while_claims_try_a_failed_connection(void) {
+    serve_register(1);
+    fake_route *lost = serve_empty_claim();
+    lost->fail_before_response = SKIFF_ERR_NET_TIMEOUT;
+    lost->max_uses = 1;
+    serve_empty_claim();
+    TEST_PRINTF("a router dropped the idle PSP: the access point still reads as joined");
+    env_state.online = 1;
+    open_sends_library();
+    TEST_ASSERT_EQUAL_size_t(1, requests_to(CLAIM_PATH));
+    const int joins = env_state.net_starts;
+    wait_ms(APP_SENDS_JOIN_PROBE_MS + 100);
+    TEST_ASSERT_GREATER_THAN_INT(0, env_state.online_asks);
+    TEST_ASSERT_FALSE_MESSAGE(app->net_joined, "no request has got through yet");
+    open_details(1);
+    TEST_ASSERT_EQUAL_INT(joins + 1, env_state.net_starts);
+    TEST_ASSERT_TRUE(app->net_joined);
 }
 
 static void test_claims_go_on_once_something_else_joins_the_wifi_again(void) {
@@ -8627,6 +8710,8 @@ int main(void) {
     RUN_TEST(test_a_game_sent_from_romm_is_added_right_after_connecting);
     RUN_TEST(test_a_ps1_game_sent_from_romm_gets_a_folder_in_psp_game);
     RUN_TEST(test_a_ps1_disc_sent_as_a_cue_sheet_with_tracks_is_queued_by_its_sheet);
+    RUN_TEST(test_a_failed_platform_lookup_keeps_the_platform_listed);
+    RUN_TEST(test_a_platform_romm_dropped_takes_its_games_from_the_library);
     RUN_TEST(test_a_ps1_disc_stored_as_a_cue_sheet_with_tracks_downloads_by_its_sheet);
     RUN_TEST(test_the_dpad_switches_the_library_between_psp_and_ps1_games);
     RUN_TEST(test_every_platform_the_app_lists_has_an_installer_psp_first);
@@ -8652,6 +8737,7 @@ int main(void) {
     RUN_TEST(test_switching_games_from_romm_off_tells_romm_and_stops_claims);
     RUN_TEST(test_a_failed_switch_off_is_tried_again_on_the_next_connection);
     RUN_TEST(test_switched_off_tells_romm_once_per_connection_and_never_claims);
+    RUN_TEST(test_the_players_request_joins_afresh_while_claims_try_a_failed_connection);
     RUN_TEST(test_claims_go_on_once_something_else_joins_the_wifi_again);
     RUN_TEST(test_an_unreachable_romm_on_a_joined_wifi_keeps_the_claim_interval);
     RUN_TEST(test_download_all_waits_for_a_round_that_may_take_its_room);

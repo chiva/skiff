@@ -275,6 +275,9 @@ typedef struct app_sends {
     skiff_err last_error;
     /* When the platform may next be asked whether the Wi-Fi is joined again (app_now()). */
     int64_t next_probe_ms;
+    /* The platform says the Wi-Fi is joined, after a request failed over it: claims try it, while
+     * the player's requests still join afresh (net_joined stays 0) until a claim gets through. */
+    int link_up;
     /* remote_install true was sent on this connection. */
     int registered;
     /* Switched off: remote_install false was sent, or tried, on this connection (once per
@@ -735,6 +738,8 @@ void app_open_game(skiff_app *app, const skiff_romm_rom_summary *rom, const char
 const char *app_words(const skiff_app *app, const char *english, const char *spanish);
 void app_library_update(skiff_app *app, unsigned actions);
 void app_library_refresh_markers(skiff_app *app);
+/* The library lists other games from here on: those loaded for it go, and it starts at its top. */
+void app_library_forget_games(skiff_app *app);
 void app_details_update(skiff_app *app, unsigned actions);
 /* Another game's details: its description is wrapped again and shown from its start. */
 void app_details_forget_description(skiff_app *app);

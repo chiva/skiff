@@ -52,7 +52,7 @@ Skiff is an independent project. It is not made by or affiliated with the RomM t
 | PSP games stored as CHD, converted to CSO by RomM 5.4 as they download (0.7.0) | ✅ | |
 | PS1 games into `PSP/GAME`, stored as `EBOOT.PBP`, or as CHD or `.cue` with its tracks that RomM converts (after 0.7.0; converting needs a RomM that converts PS1 discs) | ✅ | |
 | PS1 games of several discs | | ✅ |
-| NES, SNES, Game Boy, Game Boy Color and GBA games into `ROMS/<system>`, for the PSP emulator of your choice (not yet tested on a PSP) | ✅ | |
+| NES, SNES, Game Boy, Game Boy Color and GBA games into `ROMS/<system>`, for the PSP emulator of your choice ([tested on a PSP-1000](docs/development/hardware-findings.md#emulated-systems-r1); GBA games play slowly there) | ✅ | |
 | More retro systems, and RetroArch playlists | | ✅ |
 
 Saves go to the same RomM slot where RomM clients such as Argosy keep PPSSPP's saves, and a real

@@ -55,7 +55,12 @@ typedef struct unpacker {
 
 static skiff_err damaged(void) { return SKIFF_ERR_ROMM_ARCHIVE_DAMAGED; }
 
-static char ascii_lower(char c) { return c >= 'A' && c <= 'Z' ? (char)(c - 'A' + 'a') : c; }
+static char ascii_lower(char c) {
+    if (c >= 'A' && c <= 'Z') {
+        return (char)(c - 'A' + 'a');
+    }
+    return c;
+}
 
 /* Whether name (length bytes) ends in one of extensions, ignoring case. */
 static int has_extension(const char *name, size_t length, const char *const *extensions) {

@@ -9,7 +9,7 @@
 # base already carries, which apt refuses). A Renovate digest bump therefore moves both together.
 # Packages arrive over plain HTTP because the base image has no CA certificates; apt verifies them
 # against Debian's signing keys, as on any Debian mirror.
-FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS base
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS base
 
 ARG DEBIAN_FRONTEND=noninteractive
 # A snapshot's Release files are past their validity date by design. The grep fails the build if
@@ -20,7 +20,7 @@ RUN f=/etc/apt/sources.list.d/debian.sources \
  && echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99snapshot
 
 FROM base AS build
-ARG PPSSPP_COMMIT=30ac244e064748164c2ea4a135a597761aa1ab63 # v2.0
+ARG PPSSPP_COMMIT=facf1f401c5fe1cf56c66463352c80ec1f2f7419 # v2.0.2
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       build-essential ca-certificates cmake git libgl1-mesa-dev libglu1-mesa-dev ninja-build python3 \

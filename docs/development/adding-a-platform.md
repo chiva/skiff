@@ -17,7 +17,7 @@ it will look. Supporting a new system means describing that once.
 | RomM platform slug | `psp` | `psx` | `nes` |
 | Accepted file extensions | `.iso .cso .zso` | `.pbp` | `.nes` |
 | Archives unpacked on arrival (`archive_extensions`): the largest file is the game | none | none | `.zip` (RomM's CRC-32 of one is its largest file's, which the unpacked game is checked against) |
-| Files RomM converts on download (RomM 5.4 `?format=`), and into what | `.chd` → CSO, else ZSO, else ISO | `.chd` → PBP, and a `.cue` with its tracks (a ROM of several files, the sheet named by its id) → PBP (needs a RomM whose rom-converto builds PS1 EBOOTs) | none |
+| Files RomM converts on download (RomM 5.4 `?format=`), and into what | `.chd` → CSO, else ZSO, else ISO | `.chd` → PBP, a `.cue` with its tracks (a ROM of several files, the sheet named by its id) → PBP, and a folder of discs with its `.m3u` (the playlist named by its id) → one multi-disc PBP (needs a RomM whose rom-converto builds PS1 EBOOTs; playlists need rommapp/romm#5966 and `bios/psx/psp.keys`) | none |
 | Target folder | `games:` (`ms0:/ISO`) | `ps1games:` (`ms0:/PSP/GAME`) | `roms:/nes` (`ms0:/ROMS/nes`) |
 | A folder per game, and the file's name in it | none: `ISO/Game.iso` | `PSP/GAME/Game/EBOOT.PBP` | none |
 | Post-install step | none | none | none |

@@ -7331,6 +7331,60 @@ static void test_a_ps1_disc_sent_as_a_cue_sheet_with_tracks_is_queued_by_its_she
     TEST_ASSERT_EQUAL_STRING("From RomM: 1 added, 1 not added (see RomM)", view()->status);
 }
 
+/* A PS1 game of several discs: RomM's folder of discs CHDs (ids id * 10 + 1 onwards) and their
+ * playlist (id id * 10 + 9). */
+#define PLAYLIST_BYTES 60U
+static void serve_playlist_rom(unsigned id, const char *name, unsigned discs) {
+    char raw[4096];
+    int used = snprintf(raw, sizeof raw,
+                        JSON_OK "{\"id\":%u,\"platform_id\":%u,\"name\":\"%s\",\"fs_name\":"
+                                "\"%s\",\"fs_size_bytes\":%u,\"crc_hash\":\"\","
+                                "\"has_multiple_files\":true,\"files\":[",
+                        id, PS1_PLATFORM, name, name, discs * BODY_BYTES + PLAYLIST_BYTES);
+    for (unsigned d = 0; d < discs; d++) {
+        used += snprintf(raw + used, sizeof raw - (size_t)used,
+                         "{\"id\":%u,\"rom_id\":%u,\"file_name\":\"%s (Disc %u).chd\","
+                         "\"file_size_bytes\":%u,\"crc_hash\":\"%08x\"},",
+                         id * 10 + 1 + d, id, name, d + 1, BODY_BYTES, (unsigned)body_crc);
+    }
+    snprintf(raw + used, sizeof raw - (size_t)used,
+             "{\"id\":%u,\"rom_id\":%u,\"file_name\":\"%s.m3u\",\"file_size_bytes\":%u,"
+             "\"crc_hash\":\"0000abcd\"}]}",
+             id * 10 + 9, id, name, PLAYLIST_BYTES);
+    char path[64];
+    snprintf(path, sizeof path, "/api/roms/%u", id);
+    serve_raw(path, raw);
+}
+
+static void test_a_ps1_game_of_several_discs_sent_with_its_playlist_is_queued_by_it(void) {
+    serve_register(1);
+    const unsigned roms[] = {66, 67};
+    const unsigned files[] = {3, 1};
+    serve_claim(roms, files, 2)->max_uses = 1;
+    serve_empty_claim();
+    TEST_PRINTF("66 a folder of two CHD discs and their playlist; 67 a playlist with its discs "
+                "beside it at the top level, a ROM of its own");
+    serve_playlist_rom(66, "Sent 66", 2);
+    serve_sent_rom(67, PS1_PLATFORM, "Sent 67.m3u", PLAYLIST_BYTES, 1);
+    serve_report(1, "done");
+    open_sends_library_with_ps1();
+    assert_reported(1, "done", NULL);
+    assert_reported(2, "failed", english(SKIFF_TEXT_INSTALL_LONE_PLAYLIST));
+
+    skiff_job jobs[SKIFF_JOBS_MAX];
+    TEST_ASSERT_EQUAL_size_t(1, list_jobs(jobs));
+    TEST_PRINTF("job: %s, file id %llu, %llu bytes", jobs[0].file_name,
+                (unsigned long long)jobs[0].file_id, (unsigned long long)jobs[0].size);
+    assert_job_target(&jobs[0], 66, "PSP/GAME/Sent 66/EBOOT.PBP");
+    TEST_ASSERT_EQUAL_STRING("Sent 66.m3u", jobs[0].file_name);
+    TEST_ASSERT_EQUAL_INT(SKIFF_ROMM_FORMAT_PBP, jobs[0].format);
+    TEST_ASSERT_EQUAL_UINT64(669, jobs[0].file_id);
+    TEST_PRINTF("its size is every disc's, which RomM puts in one EBOOT");
+    TEST_ASSERT_EQUAL_UINT64(2 * BODY_BYTES + PLAYLIST_BYTES, jobs[0].size);
+    TEST_ASSERT_EQUAL_INT(1, jobs[0].own_folder);
+    TEST_ASSERT_EQUAL_STRING("From RomM: 1 added, 1 not added (see RomM)", view()->status);
+}
+
 #define PS1_PAGE_PATH "/api/roms?platform_ids=7&limit=25&offset=0" LIST_QUERY
 /* RomM's PS1 games: 71 a disc stored as CHD, 72 a cue sheet. */
 static void serve_ps1_page(void) {
@@ -8522,6 +8576,155 @@ static void local_app(int supported) {
     TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_app_create(&config, &env, &app));
 }
 
+/* Frozen v0.7.0 wire formats. Using today's serializers here would hide migration bugs. */
+static void test_upgrade_from_070_keeps_installs_jobs_pairing_and_saves(void) {
+    write_sends_config(SENDS_SCOPES, "");
+    char path[SKIFF_STORAGE_PATH_MAX];
+    TEST_ASSERT_TRUE(temp_dir_path(dir, "ISO", path, sizeof path));
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_storage_mkdirs(posix, path));
+    TEST_ASSERT_TRUE(temp_dir_path(dir, "ISO/Legacy.iso", path, sizeof path));
+    static const char iso[36864] = {[32768] = 1, [32769] = 'C', 'D', '0', '0', '1', 1,   0,
+                                    'P',         'S',           'P', ' ', 'G', 'A', 'M', 'E'};
+    write_file(path, iso, sizeof iso);
+    const char manifest[] =
+        "{\"installed\":[{\"rom_id\":1,\"file_name\":\"Legacy.iso\",\"path\":\"games:/Legacy.iso\","
+        "\"size\":36864,\"installed_ms\":1790812800123}],\"version\":1}";
+    app_file(SKIFF_INSTALL_MANIFEST_NAME, path, sizeof path);
+    write_file(path, manifest, sizeof manifest - 1);
+    const char saves[] =
+        "{\"games\":[{\"save_target\":\"SKIF00001\",\"rom_id\":1,\"save_id\":41,"
+        "\"server_hash\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\","
+        "\"local_hash\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"synced_ms\":1790812800123,"
+        "\"files\":2,\"tree\":\"dddddddddddddddddddddddddddddddd\"}],\"roms\":[],\"version\":1}";
+    app_file("saves.json", path, sizeof path);
+    write_file(path, saves, sizeof saves - 1);
+    char queue[2048];
+    int length = snprintf(
+        queue, sizeof queue,
+        "{\"version\":2,\"next_id\":2,\"jobs\":[{\"id\":1,\"rom_id\":2,\"title\":\"Other\","
+        "\"file_name\":\"Other.chd\",\"target\":\"%s/ISO/Other.cso\",\"size\":4096,"
+        "\"crc32\":null,\"state\":\"queued\",\"error\":0,\"attempts\":1,\"replace\":false,"
+        "\"format\":\"cso\"}]}",
+        dir);
+    TEST_ASSERT_TRUE(length > 0 && (size_t)length < sizeof queue);
+    app_file(SKIFF_JOBS_FILE_NAME, path, sizeof path);
+    write_file(path, queue, (size_t)length);
+    env_state.switch_on = 0;
+    local_app(1);
+    run_until(SKIFF_APP_SCREEN_LIBRARY);
+    TEST_ASSERT_TRUE(app->offline);
+    TEST_ASSERT_EQUAL_size_t(1, app->manifest->count);
+    TEST_ASSERT_EQUAL_STRING(TOKEN, app->settings.token);
+    TEST_ASSERT_EQUAL_INT(0, env_state.opens);
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    run_until(SKIFF_APP_SCREEN_DETAILS);
+    TEST_ASSERT_EQUAL_INT(PRIMARY_PLAY, app_primary_action(app));
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    for (int i = 0; i < 12 && !app->launch.ready; i++) {
+        frame(0);
+    }
+    skiff_launch_target target;
+    TEST_ASSERT_TRUE(skiff_app_launch_target(app, &target));
+    TEST_ASSERT_EQUAL_INT(SKIFF_ROMM_FORMAT_ISO, target.format);
+    skiff_app_destroy(app);
+    app = NULL;
+    local_app(1);
+    run_until(SKIFF_APP_SCREEN_LIBRARY);
+    skiff_job jobs[SKIFF_JOBS_MAX];
+    TEST_ASSERT_EQUAL_size_t(1, list_jobs(jobs));
+    TEST_ASSERT_EQUAL_INT(SKIFF_ROMM_FORMAT_CSO, jobs[0].format);
+    TEST_ASSERT_EQUAL_INT(SKIFF_JOB_QUEUED, jobs[0].state);
+    TEST_ASSERT_EQUAL_UINT64(2, jobs[0].rom_id);
+    skiff_saves_baseline *baseline = NULL;
+    read_baseline(&baseline);
+    const skiff_saves_baseline_entry *entry = skiff_saves_baseline_find(baseline, "SKIF00001");
+    TEST_ASSERT_NOT_NULL(entry);
+    TEST_ASSERT_EQUAL_UINT64(41, entry->server_save_id);
+    skiff_saves_baseline_destroy(baseline);
+}
+
+/* Header-only synthetic PBP. Only the portable validator ever reads it. */
+static void test_playlist_details_through_install_and_offline_play(void) {
+    write_config("[server]\nurl = " SERVER "\n[auth]\ntoken = " TOKEN
+                 "\nscopes = " COLLECTIONS_SCOPES "\n[network]\nprofile = 1\n");
+    serve_raw("/api/heartbeat", JSON_OK "{\"SYSTEM\":{\"VERSION\":\"" SAVES_ROMM
+                                        "\"},\"CONVERTO\":{\"ENABLED\":true}}");
+    serve_raw("/api/platforms", JSON_OK
+              "[{\"id\":1,\"slug\":\"psp\",\"display_name\":\"PSP\",\"rom_count\":3},"
+              "{\"id\":7,\"slug\":\"psx\",\"display_name\":\"PlayStation\",\"rom_count\":1},"
+              "{\"id\":9,\"slug\":\"nes\",\"display_name\":\"Nintendo\",\"rom_count\":1}]");
+    serve_raw("/api/roms?platform_ids=1&platform_ids=7&platform_ids=9&limit=25&offset=0" LIST_QUERY
+                  FAVOURITES_FILTER,
+              JSON_OK "{\"items\":[{\"id\":72,\"name\":\"Disc 72\",\"fs_name\":\"Disc 72\","
+                      "\"platform_id\":7,\"has_multiple_files\":true,\"fs_size_bytes\":4096},"
+                      "{\"id\":81,\"name\":\"Cart\",\"fs_name\":\"Cart.zip\",\"platform_id\":9,"
+                      "\"fs_size_bytes\":512}],\"total\":2,\"offset\":0}");
+    serve_playlist_rom(72, "Disc 72", 2);
+    local_app(1);
+    run_until(SKIFF_APP_SCREEN_LIBRARY);
+    TEST_ASSERT_EQUAL_INT(SKIFF_LAYOUT_HOME, view()->layout);
+    frame(SKIFF_UI_ACTION_DOWN);
+    run_until(SKIFF_APP_SCREEN_LIBRARY);
+    TEST_ASSERT_EQUAL_STRING("Favourites", view()->shelf);
+    TEST_ASSERT_EQUAL_STRING("NES", view()->rows[1].badge);
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    run_until(SKIFF_APP_SCREEN_DETAILS);
+    TEST_ASSERT_EQUAL_INT(SKIFF_ROMM_FORMAT_PBP, app_details_format(app));
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    run_until(SKIFF_APP_SCREEN_LIBRARY);
+    unsigned char pbp[164] = {0};
+    memcpy(pbp + 1, "PBP", sizeof "PBP");
+    pbp[6] = 1;
+    pbp[8] = 40;
+    for (size_t offset = 12; offset <= 32; offset += 4) {
+        pbp[offset] = 92;
+    }
+    pbp[36] = 100;
+    /* PARAM.SFO with one string field, CATEGORY = ME. */
+    memcpy(pbp + 41, "PSF\1\1", sizeof "PSF\1\1");
+    pbp[48] = 36;
+    pbp[52] = 48;
+    pbp[56] = 1;
+    pbp[62] = 4;
+    pbp[63] = 2;
+    pbp[64] = 3;
+    pbp[68] = 4;
+    memcpy(pbp + 76, "CATEGORY", sizeof "CATEGORY");
+    memcpy(pbp + 88, "ME", sizeof "ME");
+    memcpy(pbp + 100, "PSTITLEIMG000000", sizeof "PSTITLEIMG000000");
+    static char response[512];
+    int used =
+        snprintf(response, sizeof response,
+                 "HTTP/1.1 200 OK\r\nETag: \"m1\"\r\nContent-Length: %zu\r\n\r\n", sizeof pbp);
+    TEST_ASSERT_TRUE(used > 0 && (size_t)used + sizeof pbp <= sizeof response);
+    memcpy(response + used, pbp, sizeof pbp);
+    TEST_ASSERT_NOT_NULL(fake_transport_add_raw(
+        &transport, "/api/roms/72/content/Disc%2072.m3u?format=pbp&file_ids=729", response,
+        (size_t)used + sizeof pbp));
+    run_worker_once();
+    skiff_job jobs[SKIFF_JOBS_MAX];
+    TEST_ASSERT_EQUAL_size_t(1, list_jobs(jobs));
+    TEST_ASSERT_EQUAL_INT(SKIFF_JOB_DONE, jobs[0].state);
+    skiff_app_destroy(app);
+    app = NULL;
+    env_state.switch_on = 0;
+    local_app(1);
+    run_until(SKIFF_APP_SCREEN_LIBRARY);
+    TEST_ASSERT_TRUE(app->offline);
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    run_until(SKIFF_APP_SCREEN_DETAILS);
+    TEST_ASSERT_EQUAL_INT(PRIMARY_PLAY, app_primary_action(app));
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    for (int i = 0; i < 12 && !app->launch.ready; i++) {
+        frame(0);
+    }
+    skiff_launch_target target;
+    TEST_ASSERT_TRUE(skiff_app_launch_target(app, &target));
+    TEST_ASSERT_EQUAL_INT(SKIFF_ROMM_FORMAT_PBP, target.format);
+    TEST_ASSERT_EQUAL_STRING(jobs[0].target, target.path);
+    TEST_ASSERT_EQUAL_UINT64(sizeof pbp, target.size);
+}
+
 static void open_offline_game(int supported) {
     record_installed(1, body_crc);
     write_config("[ui]\nstart_offline = on\nlibrary_view = detailed\n");
@@ -9345,6 +9548,8 @@ int main(void) {
     RUN_TEST(test_home_navigation_and_preferences);
     RUN_TEST(test_filter_restarts_on_the_first_page_of_the_new_system);
     RUN_TEST(test_home_mixed_shelf_and_artwork);
+    RUN_TEST(test_upgrade_from_070_keeps_installs_jobs_pairing_and_saves);
+    RUN_TEST(test_playlist_details_through_install_and_offline_play);
     RUN_TEST(test_offline_launch_checks_saves_file_and_suspend_then_recovers);
     RUN_TEST(test_offline_shortcut_copies_validated_installation);
     RUN_TEST(test_offline_refuses_unsafe_or_incompatible_paths);
@@ -9539,6 +9744,7 @@ int main(void) {
     RUN_TEST(test_a_game_sent_from_romm_is_added_right_after_connecting);
     RUN_TEST(test_a_ps1_game_sent_from_romm_gets_a_folder_in_psp_game);
     RUN_TEST(test_a_ps1_disc_sent_as_a_cue_sheet_with_tracks_is_queued_by_its_sheet);
+    RUN_TEST(test_a_ps1_game_of_several_discs_sent_with_its_playlist_is_queued_by_it);
     RUN_TEST(test_a_failed_platform_lookup_keeps_the_platform_listed);
     RUN_TEST(test_a_platform_romm_dropped_takes_its_games_from_the_library);
     RUN_TEST(test_a_ps1_disc_stored_as_a_cue_sheet_with_tracks_downloads_by_its_sheet);

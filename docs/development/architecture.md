@@ -938,6 +938,7 @@ typedef struct skiff_installer {
     const char *const *convert_extensions;      /* {".chd", NULL}: RomM converts them */
     const skiff_romm_format *convert_formats;   /* CSO, ZSO, ISO, then STORED: by preference */
     const char *const *sheet_extensions;        /* NULL, or {".cue", NULL}: stands for several files */
+    const char *const *playlist_extensions;     /* NULL, or {".m3u", NULL}: a game's discs */
     const char *const *archive_extensions;      /* NULL, or {".zip", NULL}: unpacked on arrival */
     const char *target_dir;             /* "games:", which is <device>/ISO */
     const char *folder_file_name;       /* NULL, or "EBOOT.PBP": a folder per game */
@@ -991,7 +992,13 @@ request names one of them: `skiff_install_entry_file()` picks the folder's only 
 (`sheet_extensions`), with the whole ROM's size and CRC-32 so the manifest compares like with
 like, and the job carries the sheet's RomM id (`skiff_job.file_id`), which the runner sends as
 `&file_ids=` after the format (`skiff_romm_member_url()`). RomM lists no `download_formats` for
-such a ROM, so the details screen goes by the heartbeat there too. Download all reads lists,
+such a ROM, so the details screen goes by the heartbeat there too. A PS1 game of several discs is
+a folder with an `.m3u` playlist of them (`playlist_extensions`), which RomM converts into one
+multi-disc EBOOT. For a single disc, `skiff_install_entry_file()` prefers the cue sheet
+for compatibility with older servers. Multiple sheets or a sheet alongside a CHD require
+exactly one playlist. A playlist that is a ROM of its own, its discs
+other ROMs beside it, is `SKIFF_INSTALL_LONE_PLAYLIST`: RomM converts one only from its game's
+folder. Download all reads lists,
 which carry a file only for a ROM of one, and leaves these games out. PS1 and the emulated systems are
 table entries; see [Adding a platform](adding-a-platform.md). A ROM that is any other folder of several
 files, a file with another extension, or a name RomM gives in a way Skiff cannot use
@@ -1004,7 +1011,9 @@ earlier copy of the same ROM file:
 1. Skiff's recorded copy keeps its place (the download replaces it), as long as it is a file
    directly in the installer's folder (a record pointing anywhere else, such as a hand-edited one
    naming `config.ini`, is never a target) and still the size Skiff recorded; one of another size was replaced outside Skiff and is not
-   touched. The CRC-32 is not checked, which would mean reading a whole game.
+   touched. The CRC-32 is not checked, which would mean reading a whole game. A PS1 game's folder
+   belongs to the ROM rather than to one of its files: when a second disc and a playlist join a
+   `.cue`, or RomM renames the file, the update replaces the installed game and its record.
 2. Otherwise the file's safe name in the installer's folder, unless a file is there that Skiff did
    not install for this ROM file (copied by hand, or another ROM's file whose name cleans to the
    same safe name, `a/b.iso` and `a:b.iso`, or differs only in case, which FAT ignores), another

@@ -348,6 +348,10 @@ static skiff_err finish(download *d) {
     }
     if (d->spec->check != NULL) {
         err = d->spec->check(d->spec->check_ctx, d->storage, d->part_path, d->size);
+        /* Stopped, not refused: the file is whole, and the next attempt checks it again. */
+        if (err == SKIFF_ERR_CANCELLED) {
+            return err;
+        }
         if (err != SKIFF_OK) {
             return discard_with(d, err);
         }

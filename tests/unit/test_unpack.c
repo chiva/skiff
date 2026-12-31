@@ -326,6 +326,11 @@ static void test_an_end_signature_inside_the_comment_is_not_taken_for_the_end(vo
     skiff_unpack_result result;
     TEST_ASSERT_EQUAL_INT(SKIFF_OK, unpack_zip(size, 1, game_crc(SMALL_GAME_BYTES), &result));
     assert_out_is(game, SMALL_GAME_BYTES);
+    TEST_PRINTF("a whole end record in the comment, which ends with the file too");
+    memset(zip + size - ZIP_END_BYTES, 0, ZIP_END_BYTES);
+    put32(zip + size - ZIP_END_BYTES, ZIP_END_SIGNATURE);
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, unpack_zip(size, 1, game_crc(SMALL_GAME_BYTES), &result));
+    assert_out_is(game, SMALL_GAME_BYTES);
 }
 
 static void test_headers_that_disagree_or_overlap_are_refused(void) {

@@ -459,10 +459,13 @@ static void conclude(run *r, const skiff_job *taken, skiff_job_state state, skif
     /* A cancel's partial files go only once the queue file says cancelled: if it could not be
      * saved, a restart finds the job queued with its progress intact. The commit lock is held until
      * they are gone, so no other job can claim the target meanwhile, while the UI keeps reading the
-     * queue. Files that cannot be deleted fail the job with the Memory Stick's error; a retry
-     * resumes from them. */
-    if (state == SKIFF_JOB_CANCELLED && saved == SKIFF_OK) {
-        const skiff_err err = jobs_discard_download(jobs, taken->target, taken->own_folder);
+     * queue. A cancel that cannot be saved, or files that cannot be deleted, fail the job with the
+     * Memory Stick's error: a retry resumes from them, a second cancel tries again. Left cancelled,
+     * the next save of the queue would make it final with nothing left to delete the files. */
+    if (state == SKIFF_JOB_CANCELLED) {
+        const skiff_err err = saved == SKIFF_OK
+                                  ? jobs_discard_download(jobs, taken->target, taken->own_folder)
+                                  : saved;
         if (err != SKIFF_OK) {
             state = SKIFF_JOB_FAILED;
             error = err;

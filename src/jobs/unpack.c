@@ -102,7 +102,8 @@ static skiff_err read_at(const unpacker *u, uint64_t offset, void *buffer, size_
 }
 
 /* Finds the end record in the zip's last bytes: the one whose comment ends exactly at the end of
- * the file, so a signature inside a comment is never taken for it. */
+ * the file and whose directory ends where it starts, so a signature inside a comment is never taken
+ * for it. */
 static skiff_err read_end(unpacker *u) {
     const size_t tail_bytes =
         u->zip_size < SKIFF_UNPACK_TAIL_MAX ? (size_t)u->zip_size : SKIFF_UNPACK_TAIL_MAX;
@@ -133,7 +134,7 @@ static skiff_err read_end(unpacker *u) {
             entries == 0 || entries > SKIFF_UNPACK_ENTRIES_MAX ||
             u->directory_bytes > DIRECTORY_MAX ||
             (uint64_t)u->directory_offset + u->directory_bytes != end_offset) {
-            return damaged();
+            continue;
         }
         return SKIFF_OK;
     }

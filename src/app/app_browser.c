@@ -125,6 +125,28 @@ static void stop_preview(skiff_app *app) {
         app_call_abandon(app);
     }
 }
+/* Lists what needs no page of RomM's: the systems it has, or the games Skiff installed. */
+static void list_local(skiff_app *app, app_shelf shelf) {
+    size_t count = 0;
+    if (shelf == SYSTEMS) {
+        for (int i = 0; i < APP_PLATFORM_COUNT; i++) {
+            count += (size_t)(app->platforms[i].id != 0);
+        }
+    }
+    skiff_ui_list_init(&app->library, count, 5);
+    app_browser_lists(app);
+    skiff_ui_list_select(&app->library, app->browser.resume);
+}
+void app_browser_relist(skiff_app *app, int same_list) {
+    app_browser *b = &app->browser;
+    const size_t row = same_list ? app->library.selected : 0;
+    app_library_forget_games(app);
+    b->resume = row;
+    if (b->installed || (b->home && b->shelf == SYSTEMS)) {
+        list_local(app, b->shelf);
+        app_browser_lists(app);
+    }
+}
 void app_home(skiff_app *app, app_shelf shelf) {
     app_browser *b = &app->browser;
     installed_index(app);
@@ -143,6 +165,7 @@ void app_home(skiff_app *app, app_shelf shelf) {
     b->mixed = 1;
     b->resume = b->position[shelf];
     b->shelf_error = SKIFF_OK;
+    b->refresh = 0;
     b->panel = PANEL_NONE;
     b->idle_done = 0;
     b->direction = 0;
@@ -155,15 +178,7 @@ void app_home(skiff_app *app, app_shelf shelf) {
         app_select_source(app, shelf == COLLECTIONS ? SOURCE_COLLECTIONS : SOURCE_FAVOURITES);
     } else {
         app->source = SOURCE_ALL;
-        size_t count = 0;
-        if (shelf == SYSTEMS) {
-            for (int i = 0; i < APP_PLATFORM_COUNT; i++) {
-                count += (size_t)(app->platforms[i].id != 0);
-            }
-        }
-        skiff_ui_list_init(&app->library, count, 5);
-        app_browser_lists(app);
-        skiff_ui_list_select(&app->library, b->resume);
+        list_local(app, shelf);
     }
 }
 static void expand(skiff_app *app) {
@@ -363,15 +378,16 @@ static void quick_action(skiff_app *app, size_t i) {
 static void filter_next(skiff_app *app) {
     app_browser *b = &app->browser;
     int next = b->mixed ? system_at(app, 0) : app_platform_beside(app, 1);
+    /* Past the last system: every system again where the list mixes them, else the first. */
+    const int wraps = !b->mixed && next == app->listed_platform;
+    if (wraps) {
+        next = system_at(app, 0);
+    }
+    /* RomM has none of the systems: there is nothing to filter by. */
     if (next < 0) {
         return;
     }
-    if (!b->mixed && next == app->listed_platform) {
-        b->mixed = app->source != SOURCE_ALL;
-        next = system_at(app, 0);
-    } else {
-        b->mixed = 0;
-    }
+    b->mixed = wraps && app->source != SOURCE_ALL;
     app_list_platform(app, next);
     b->resume = 0;
     int collection = app->collection_open;
@@ -676,6 +692,11 @@ void app_browser_idle(skiff_app *app) {
         app->call.page_index = 0;
         app->call.speculative = 1;
         app_call_start(app, CALL_PREVIEW);
+        return;
+    }
+    if (b->refresh && app->net_joined && !app_call_busy(app) && app->request == REQUEST_NONE &&
+        app_games_listed(app) && app->total_known && app_now(app) - b->moved >= 350) {
+        app_refresh_list(app);
         return;
     }
     if (!app->dirty && b->idle_done) {

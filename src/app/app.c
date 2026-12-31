@@ -586,7 +586,7 @@ skiff_err app_reset_server(skiff_app *app) {
     app->batch.step = BATCH_NONE;
     app_sends_reset(app);
     const skiff_err err = start_queue(app);
-    memset(app->queue.label_ids, 0, sizeof app->queue.label_ids);
+    memset(app->queue.label_titles, 0, sizeof app->queue.label_titles);
     app_queue_refresh(app);
     return err;
 }

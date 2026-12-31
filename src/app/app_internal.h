@@ -277,6 +277,9 @@ typedef struct app_sends {
     skiff_err last_error;
     /* When the platform may next be asked whether the Wi-Fi is joined again (app_now()). */
     int64_t next_probe_ms;
+    /* The platform says the Wi-Fi is joined, after a request failed over it: claims try it, while
+     * the player's requests still join afresh (net_joined stays 0) until a claim gets through. */
+    int link_up;
     /* remote_install true was sent on this connection. */
     int registered;
     /* Switched off: remote_install false was sent, or tried, on this connection (once per
@@ -339,6 +342,9 @@ typedef struct app_browser {
     skiff_err shelf_error;
     uint64_t missed_page;
     int missed;
+    /* The list shown came from the pages kept: RomM is asked for its first page once the player
+     * rests on it, as games may have joined or left it since. */
+    int refresh;
     char location[SKIFF_STORAGE_PATH_MAX];
 } app_browser;
 typedef enum app_edit {
@@ -355,6 +361,8 @@ typedef struct app_call {
     uint64_t systems[APP_PLATFORM_COUNT];
     size_t system_count;
     int speculative;
+    /* A speculative first page that also brings the list shown up to date (app_refresh_list()). */
+    int refresh;
     int cache_only;
     skiff_romm_client *romm;
     /* In: the platform, list and page to list (with each ROM's files), the ROM to fetch. */
@@ -472,7 +480,9 @@ typedef struct app_queue_view {
     size_t count;
     skiff_job jobs[SKIFF_JOBS_MAX];
     char labels[SKIFF_JOBS_MAX][SKIFF_APP_LABEL_MAX];
-    uint32_t label_ids[SKIFF_JOBS_MAX];
+    /* The hash of the title each label was fitted from (a job's title can change: a finished game
+     * downloaded again keeps its id). */
+    uint32_t label_titles[SKIFF_JOBS_MAX];
     uint32_t progress_job;
     skiff_ui_progress progress;
     int has_recovery;
@@ -763,6 +773,9 @@ const char *app_primary_label(const skiff_app *app, app_primary action);
 void app_primary_select(skiff_app *app);
 void app_pause_panel(skiff_app *app);
 void app_browser_lists(skiff_app *app);
+/* RomM's platforms changed under the list shown: it is listed again, from the row it was on when it
+ * is still the same_list. */
+void app_browser_relist(skiff_app *app, int same_list);
 void app_browser_option(skiff_app *app, size_t choice);
 void app_scope(skiff_app *app);
 void app_select_source(skiff_app *app, app_source source);
@@ -772,11 +785,15 @@ void app_art_clear(skiff_app *app);
 void app_art_load(skiff_app *app, uint64_t id, const char *path, int cache_only);
 const app_art *app_art_find(skiff_app *app, uint64_t id, const char *path);
 void app_prefetch_page(skiff_app *app);
+/* Asks RomM for the first page of a list shown from the pages kept; a failure changes nothing. */
+void app_refresh_list(skiff_app *app);
 const app_page *app_visible_page(const skiff_app *app, size_t index);
 void app_open_game(skiff_app *app, const skiff_romm_rom_summary *rom, const char *cover);
 const char *app_words(const skiff_app *app, const char *english, const char *spanish);
 void app_library_update(skiff_app *app, unsigned actions);
 void app_library_refresh_markers(skiff_app *app);
+/* The library lists other games from here on: those loaded for it go, and it starts at its top. */
+void app_library_forget_games(skiff_app *app);
 void app_details_update(skiff_app *app, unsigned actions);
 /* Another game's details: its description is wrapped again and shown from its start. */
 void app_details_forget_description(skiff_app *app);

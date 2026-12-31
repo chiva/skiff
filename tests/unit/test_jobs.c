@@ -301,6 +301,10 @@ static void env_sleep(void *ctx, uint32_t ms) {
     }
     if (e->sleeps == e->cancel_after_sleeps) {
         TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_jobs_cancel(jobs, e->cancel_id));
+        if (e->refuse_saves_at_cancel) {
+            storage.fail_suffix = SKIFF_STORAGE_DRAFT_SUFFIX;
+            storage.sync_error = SKIFF_ERR_STORAGE_IO;
+        }
     }
 }
 
@@ -713,6 +717,40 @@ static void test_a_cancel_while_unpacking_installs_nothing(void) {
     TEST_ASSERT_EQUAL_STRING("own copy", text);
     assert_nothing_unpacking();
     TEST_ASSERT_EQUAL_INT(0, handed_over.calls);
+    free(zip);
+}
+
+/* Skiff is told to quit as the game starts to be unpacked. */
+static void quit_on_unpack(void *ctx, const char *call, const char *path) {
+    (void)ctx;
+    if (strcmp(call, "open") == 0 && strstr(path, SKIFF_UNPACK_SUFFIX) != NULL) {
+        skiff_jobs_request_stop(jobs);
+    }
+}
+
+static void test_a_quit_while_unpacking_keeps_the_archive_for_the_next_launch(void) {
+    unsigned char *zip = NULL;
+    const size_t zip_size = serve_zip(&zip);
+    const uint32_t id = add_zip_job(zip_size, body_crc);
+    storage.on_call = quit_on_unpack;
+    run();
+    report(id);
+    TEST_ASSERT_EQUAL_INT(SKIFF_JOB_QUEUED, job_with(id).state);
+    TEST_ASSERT_FALSE(exists(target));
+    TEST_ASSERT_TRUE(exists(part));
+    TEST_ASSERT_TRUE(exists(state_file));
+    TEST_PRINTF("the next launch unpacks what it has, without asking RomM again");
+    storage.on_call = NULL;
+    skiff_jobs_destroy(jobs);
+    create_jobs();
+    const size_t requests = transport.request_count;
+    run();
+    report(id);
+    TEST_ASSERT_EQUAL_INT(SKIFF_JOB_DONE, job_with(id).state);
+    TEST_ASSERT_EQUAL_size_t(requests, transport.request_count);
+    TEST_ASSERT_EQUAL_UINT64(BODY_BYTES, handed_over.file.size);
+    TEST_ASSERT_EQUAL_HEX32(body_crc, handed_over.file.crc32);
+    assert_nothing_unpacking();
     free(zip);
 }
 
@@ -1348,6 +1386,7 @@ static void test_a_queue_save_cut_by_the_suspend_does_not_fail_the_download(void
 
 static void test_missing_media_does_not_consume_the_next_job(void) {
     const uint32_t id = add_job();
+    TEST_PRINTF("no Memory Stick before the job starts: it stays queued, and runs once it is back");
     storage.cut_after_changes = storage.changes;
     int ran = -1;
     TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_jobs_run_one(jobs, &env, &ran));
@@ -1361,6 +1400,9 @@ static void test_missing_media_does_not_consume_the_next_job(void) {
 
 static void test_cancelling_a_job_during_the_resume_wait(void) {
     const uint32_t id = add_job();
+    TEST_PRINTF(
+        "the Memory Stick is gone after a suspend, and the player cancels while Skiff waits "
+        "for it");
     storage.fail_suffix = SKIFF_DOWNLOAD_PART_SUFFIX;
     storage.write_budget = MIB + 10;
     storage.write_error = SKIFF_ERR_STORAGE_NO_MEDIA;
@@ -1369,9 +1411,45 @@ static void test_cancelling_a_job_during_the_resume_wait(void) {
     env_state.cancel_after_sleeps = 2;
     env_state.cancel_id = id;
     run();
+    report(id);
     TEST_ASSERT_EQUAL_INT(2, env_state.sleeps);
     TEST_ASSERT_EQUAL_INT(SKIFF_JOB_CANCELLED, job_with(id).state);
     TEST_ASSERT_EQUAL_INT(0, env_state.rejoins);
+    TEST_ASSERT_FALSE(exists(part));
+    TEST_ASSERT_FALSE(exists(state_file));
+}
+
+static void test_a_cancel_the_stick_cannot_save_never_strands_the_partial_files(void) {
+    const uint32_t id = add_job();
+    TEST_PRINTF("the player cancels during the wait, and the queue file cannot be saved either");
+    storage.fail_suffix = SKIFF_DOWNLOAD_PART_SUFFIX;
+    storage.write_budget = MIB + 10;
+    storage.write_error = SKIFF_ERR_STORAGE_NO_MEDIA;
+    env_state.suspend_on_storage_error = 1;
+    env_state.resume_after_sleeps = 20;
+    env_state.cancel_after_sleeps = 2;
+    env_state.cancel_id = id;
+    env_state.refuse_saves_at_cancel = 1;
+    run();
+    report(id);
+    TEST_ASSERT_TRUE(exists(part));
+    TEST_ASSERT_EQUAL_INT(SKIFF_JOB_FAILED, job_with(id).state);
+    TEST_ASSERT_EQUAL_INT(SKIFF_ERR_STORAGE_IO, job_with(id).error);
+
+    TEST_PRINTF("the stick is back: another change saves the queue, and Clear keeps the job");
+    storage.sync_error = SKIFF_OK;
+    char path[TEMP_DIR_PATH_MAX];
+    const skiff_job_request another = request_named("Next.iso", path, sizeof path);
+    uint32_t second = 0;
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_jobs_add(jobs, &another, &second));
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_jobs_clear_finished(jobs));
+    TEST_ASSERT_EQUAL_INT(SKIFF_JOB_FAILED, job_with(id).state);
+
+    TEST_PRINTF("cancelled again: now its files go");
+    TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_jobs_cancel(jobs, id));
+    TEST_ASSERT_EQUAL_INT(SKIFF_JOB_CANCELLED, job_with(id).state);
+    TEST_ASSERT_FALSE(exists(part));
+    TEST_ASSERT_FALSE(exists(state_file));
 }
 
 static void test_a_memory_stick_error_without_a_suspend_fails_the_job(void) {
@@ -2609,6 +2687,7 @@ int main(void) {
     RUN_TEST(test_a_zip_repacked_since_romm_s_scan_still_installs_its_game);
     RUN_TEST(test_a_zip_holding_another_game_fails_and_leaves_nothing);
     RUN_TEST(test_a_cancel_while_unpacking_installs_nothing);
+    RUN_TEST(test_a_quit_while_unpacking_keeps_the_archive_for_the_next_launch);
     RUN_TEST(test_an_unpack_list_survives_a_restart_and_bad_ones_are_refused);
     RUN_TEST(test_jobs_are_saved_and_survive_a_restart);
     RUN_TEST(test_the_same_file_is_not_queued_twice);
@@ -2643,6 +2722,7 @@ int main(void) {
     RUN_TEST(test_a_queue_save_cut_by_the_suspend_does_not_fail_the_download);
     RUN_TEST(test_missing_media_does_not_consume_the_next_job);
     RUN_TEST(test_cancelling_a_job_during_the_resume_wait);
+    RUN_TEST(test_a_cancel_the_stick_cannot_save_never_strands_the_partial_files);
     RUN_TEST(test_a_memory_stick_error_without_a_suspend_fails_the_job);
     RUN_TEST(test_when_rejoining_fails_the_modules_are_reloaded);
     RUN_TEST(test_a_network_that_never_comes_back_fails_the_job);

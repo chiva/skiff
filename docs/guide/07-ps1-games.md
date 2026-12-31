@@ -59,7 +59,8 @@ and needs no key file on the server.
 3. Use a plain text file with one `name = hex` entry per line. Only this entry is
    needed for multi-disc PS1 conversion. Replace the entire placeholder, including
    the brackets, with **128 consecutive hexadecimal digits** (64 bytes). Use no
-   quotes, spaces within the value or `0x` prefix.
+   quotes, spaces within the value or `0x` prefix. It must be the real table:
+   rom-converto checks the value and skips any other, even one of the right length.
 
    ```text
    psp_pops_multidisc_table = <128 hexadecimal digits>
@@ -68,8 +69,12 @@ and needs no key file on the server.
    For a starting point, see [rom-converto's key file guide](https://github.com/DevYukine/rom-converto/blob/v0.29.0/docs/keys.md)
    and search the upstream project for the entry name in its PS1 PBP code.
 4. Retry the playlist from game details. If error 221 persists, check the path
-   from inside the container, file permissions, the entry length and the playlist's
+   from inside the container, file permissions, the entry's value and the playlist's
    relative paths. Each disc must be in the game's own folder.
+5. If RomM's log says `Running rom-converto from a temp folder instead of` the `bios/psx`
+   folder, a file named `.env` sits in that folder, in `bios` or at the top of the library.
+   RomM then never reads `psp.keys`. Check what uses that `.env` before you move it out of
+   the library.
 
 ## In the library
 

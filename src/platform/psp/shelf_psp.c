@@ -42,7 +42,9 @@ void skiff_psp_background(const skiff_psp_ui *ui, const skiff_app_view *v) {
         return;
     }
     unsigned fade = (unsigned)shift(v, 200, 256, v->tinted_ms);
-    unsigned top = mix(SKIFF_PSP_UI_COLOUR_BACKGROUND, mix(v->tint, v->previous_tint, fade), 65);
+    unsigned strength = v->styled_details && v->details_view == SKIFF_DETAILS_SHOWCASE ? 100U : 65U;
+    unsigned top =
+        mix(SKIFF_PSP_UI_COLOUR_BACKGROUND, mix(v->tint, v->previous_tint, fade), strength);
     for (int i = 0; i < 32; i++) {
         skiff_psp_ui_rect(ui, 0, i * 8, 480, 8, mix(top, INK, (unsigned)i * 8));
     }

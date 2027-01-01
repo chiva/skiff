@@ -230,35 +230,47 @@ void app_browser_option(skiff_app *app, size_t choice) {
     const skiff_config *s = &app->settings;
     const char *key = NULL, *value = NULL;
     switch (choice) {
-    case 0:
+    case PREF_LIBRARY:
         key = "library_view";
         value = modes[((unsigned)s->library_view + 1) % 3];
         break;
-    case 1:
+    case PREF_ART:
         key = "artwork_prefetch";
         value = s->artwork_prefetch ? "off" : "on";
         break;
-    case 2:
+    case PREF_COLOUR:
         key = "dynamic_backgrounds";
         value = s->dynamic_backgrounds ? "off" : "on";
         break;
-    case 5:
+    case PREF_OFFLINE:
         key = "start_offline";
         value = s->start_offline ? "off" : "on";
         break;
-    case 3:
+    case PREF_MOTION:
         key = "reduced_motion";
         value = s->reduced_motion ? "off" : "on";
         break;
-    default:
+    case PREF_DETAILS: {
+        static const char *const layouts[] = {"classic", "showcase", "compact"};
+        key = "details_view";
+        value = layouts[((unsigned)s->details_view + 1) % 3];
+        break;
+    }
+    case PREF_CLEAR:
         panel(app, PANEL_CLEAR);
+        return;
+    default:
         return;
     }
     skiff_config_issue issue;
     if (app_config_set(app, "ui", key, value, &issue) != SKIFF_OK) {
         app_note(app, app_words(app, "Could not save setting", "Error al guardar"));
     }
-    app_browser_lists(app);
+    if (choice == PREF_DETAILS) {
+        app_details_forget_description(app);
+    } else {
+        app_browser_lists(app);
+    }
     app->dirty = 1;
 }
 static void downloads(skiff_app *app) {
@@ -440,8 +452,55 @@ static int shortcut(skiff_app *app, int play) {
 }
 
 /* Does what the row of a game's Options said, or shows the options left when that has gone. */
+static const char *details_name(const skiff_app *app) {
+    switch (app->settings.details_view) {
+    case SKIFF_DETAILS_SHOWCASE:
+        return app_words(app, "Showcase", "Galería");
+    case SKIFF_DETAILS_COMPACT:
+        return app_words(app, "Compact", "Compacta");
+    default:
+        return app_words(app, "Classic", "Clásica");
+    }
+}
+
+static void file_info(skiff_app *app) {
+    const skiff_romm_rom_summary *rom = &app->rom.summary;
+    char path[SKIFF_STORAGE_PATH_MAX] = "";
+    if (app->browser.installed) {
+        snprintf(path, sizeof path, "%s", app->browser.location);
+    } else if (app->manifest) {
+        app_lock_manifest(app);
+        const skiff_install_record *record =
+            skiff_install_manifest_find_rom(app->manifest, rom->id);
+        if (record) {
+            snprintf(path, sizeof path, "%s", record->path);
+        }
+        app_unlock_manifest(app);
+    }
+    const int system = system_of(app, rom->platform_id);
+    if (!path[0] && app->installer && system >= 2) {
+        snprintf(path, sizeof path, "ROMS/%s", app_platform_slug(system));
+    }
+    char space[SKIFF_TEXT_MAX] = "";
+    char size[32];
+    if (app->free_known) {
+        app_format_bytes(app, app->free_bytes, size, sizeof size);
+        const char *args[] = {size};
+        app_format(app, SKIFF_TEXT_FREE_SPACE, args, 1, space);
+    }
+    app_format_bytes(app, rom->size, size, sizeof size);
+    char text[sizeof rom->fs_name + sizeof path + sizeof space + sizeof size + 8];
+    snprintf(text, sizeof text, "%s%s%s%s%s%s%s", rom->fs_name, rom->fs_name[0] ? "\n" : "", path,
+             path[0] ? "\n" : "", size, space[0] ? "\n" : "", space);
+    app_show_text(app, SKIFF_TEXT_TITLE_FILE_INFO, text, MESSAGE_BACK, SKIFF_APP_SCREEN_DETAILS);
+}
+
 static void game_action(skiff_app *app, app_game_choice choice) {
-    if (choice == GAME_CONNECT) {
+    if (choice == GAME_LAYOUT) {
+        app_browser_option(app, PREF_DETAILS);
+    } else if (choice == GAME_FILE_INFO) {
+        file_info(app);
+    } else if (choice == GAME_CONNECT) {
         connect_online(app);
     } else if (choice == GAME_DOWNLOADS) {
         downloads(app);
@@ -781,7 +840,10 @@ static void preference(const skiff_app *app, size_t i, char *out, size_t size) {
                                 enabled(app, app->settings.dynamic_backgrounds),
                                 enabled(app, app->settings.reduced_motion)};
         snprintf(out, size, "%s  /  %s", names[i], values[i]);
-    } else if (i == 5) {
+    } else if (i == PREF_DETAILS) {
+        snprintf(out, size, "%s  /  %s", app_words(app, "Game details", "Detalles del juego"),
+                 details_name(app));
+    } else if (i == PREF_OFFLINE) {
         snprintf(out, size, "%s  /  %s", app_words(app, "Start offline", "Iniciar sin conexión"),
                  enabled(app, app->settings.start_offline));
     } else {
@@ -812,6 +874,11 @@ static void game_menu_view(skiff_app *app) {
         }
         game_option(app, GAME_DOWNLOADS, app_text(app, SKIFF_TEXT_DOWNLOADS));
     }
+    char layout[64];
+    snprintf(layout, sizeof layout, "%s  /  %s", app_words(app, "Layout", "Diseño"),
+             details_name(app));
+    game_option(app, GAME_LAYOUT, layout);
+    game_option(app, GAME_FILE_INFO, app_text(app, SKIFF_TEXT_TITLE_FILE_INFO));
     for (size_t i = 0; had && i < b->game_menu_count; i++) {
         if (b->game_menu[i] == chosen) {
             app->view.menu_selected = b->choice = i;
@@ -1128,18 +1195,24 @@ void app_browser_view(skiff_app *app) {
         snprintf(v->title, sizeof v->title, "%s", app_words(app, "PSP Saves", "Partidas PSP"));
     }
     if (v->screen == SKIFF_APP_SCREEN_SETTINGS) {
-        for (size_t i = 0; i < 6; i++) {
+        for (size_t i = 0; i < PREF_COUNT; i++) {
             skiff_app_row *r = &v->rows[v->row_count++];
             preference(app, i, r->label, sizeof r->label);
-            r->new_group = i == 0 || i == 2 || i == 4;
+            r->new_group =
+                i == PREF_LIBRARY || i == PREF_COLOUR || i == PREF_CLEAR || i == PREF_OFFLINE;
         }
         v->list.count = v->row_count;
-        const char *sections[] = {
-            app_words(app, "Connection", "Conexión"),   "",
-            app_words(app, "Saves", "Partidas"),        app_words(app, "Downloads", "Descargas"),
-            app_words(app, "Library", "Biblioteca"),    "",
-            app_words(app, "Appearance", "Apariencia"), "",
-            app_words(app, "Storage", "Espacio"),       app_words(app, "Startup", "Inicio")};
+        const char *sections[] = {app_words(app, "Connection", "Conexión"),
+                                  "",
+                                  app_words(app, "Saves", "Partidas"),
+                                  app_words(app, "Downloads", "Descargas"),
+                                  app_words(app, "Library", "Biblioteca"),
+                                  "",
+                                  app_words(app, "Appearance", "Apariencia"),
+                                  "",
+                                  "",
+                                  app_words(app, "Storage", "Espacio"),
+                                  app_words(app, "Startup", "Inicio")};
         for (size_t i = 0; i < sizeof sections / sizeof sections[0]; i++) {
             snprintf(v->rows[i].badge, sizeof v->rows[i].badge, "%s", sections[i]);
         }
@@ -1148,12 +1221,6 @@ void app_browser_view(skiff_app *app) {
         const app_art *art = app_art_find(app, app->rom.summary.id, app->rom.cover_path);
         if (art && app->settings.dynamic_backgrounds) {
             v->tint = art->tint;
-        }
-        if (app->has_rom && app->installer && system_of(app, app->rom.summary.platform_id) >= 2 &&
-            !v->has_scroll && v->line_count < SKIFF_APP_LINES_MAX &&
-            skiff_app_lines_height(v) + SKIFF_APP_LINE_HEIGHT <= SKIFF_APP_BODY_HEIGHT - 4) {
-            snprintf(v->lines[v->line_count++], SKIFF_TEXT_MAX, "ROMS/%s",
-                     app_platform_slug(system_of(app, app->rom.summary.platform_id)));
         }
         snprintf(v->status, sizeof v->status, "%s",
                  app_platform_label(app->browser.installed

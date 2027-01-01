@@ -1,0 +1,24 @@
+Skiff Details Test / synthetic data / no network
+CPU 222 MHz, 7 slots, stack order browse/download
+Startup: frames=176 mean_us=16721 max_us=26074 over33ms=0 update_max_us=2951 draw_max_us=18060 suspends=0 resumes=0 power_slot=0
+Startup: heap_peak_KiB=2121 free_KiB=700 largest_KiB=512 stack_free=27100/32368 loads=0 disk_hits=0 evictions=0 draws=47
+1/4   Cards: frames=171 mean_us=16813 max_us=33385 over33ms=2 update_max_us=3055 draw_max_us=19949 suspends=0 resumes=0 power_slot=0
+1/4   Cards: heap_peak_KiB=2188 free_KiB=700 largest_KiB=512 stack_free=27100/32368 loads=4 disk_hits=0 evictions=0 draws=41
+Classic -> Showcase OK, scroll reset, cover retained, id=1
+Classic: frames=185 mean_us=16713 max_us=21083 over33ms=0 update_max_us=2626 draw_max_us=5828 suspends=0 resumes=0 power_slot=0
+Classic: heap_peak_KiB=2121 free_KiB=700 largest_KiB=512 stack_free=27100/32368 loads=4 disk_hits=0 evictions=0 draws=24
+Showcase -> Compact OK, scroll reset, cover retained, id=1
+Showcase: frames=185 mean_us=16636 max_us=20871 over33ms=0 update_max_us=3024 draw_max_us=7664 suspends=0 resumes=0 power_slot=0
+Showcase: heap_peak_KiB=2121 free_KiB=700 largest_KiB=512 stack_free=27100/32368 loads=4 disk_hits=0 evictions=0 draws=24
+Compact -> Classic OK, scroll reset, cover retained, id=1
+Compact: frames=185 mean_us=16704 max_us=20546 over33ms=0 update_max_us=2600 draw_max_us=7023 suspends=0 resumes=0 power_slot=0
+Compact: heap_peak_KiB=2121 free_KiB=700 largest_KiB=512 stack_free=27100/32368 loads=4 disk_hits=0 evictions=0 draws=24
+File information and return OK
+SKIFF DETAILS TEST OK
+Compact: frames=84 mean_us=16553 max_us=16736 over33ms=0 update_max_us=955 draw_max_us=5438 suspends=0 resumes=0 power_slot=0
+Compact: heap_peak_KiB=2121 free_KiB=700 largest_KiB=512 stack_free=27100/32368 loads=4 disk_hits=0 evictions=0 draws=30
+SKIFF OFFLINE OK
+Interactive Home OK
+Interactive: frames=180 mean_us=16665 max_us=16717 over33ms=0 update_max_us=268 draw_max_us=2658 suspends=0 resumes=0 power_slot=0
+Interactive: heap_peak_KiB=2121 free_KiB=700 largest_KiB=512 stack_free=27100/32368 loads=4 disk_hits=0 evictions=0 draws=15
+Teardown OK

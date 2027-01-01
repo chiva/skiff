@@ -232,6 +232,105 @@ static int stable_details_footer(void) {
     return ready == loading && ready != details_footer();
 }
 
+static int layouts(skiff_app *app, const char *scenario) {
+    static const char *const names[] = {"classic", "showcase", "compact"};
+    for (unsigned i = 0; i < 3; i++) {
+        app->settings.details_view = (skiff_details_view)i;
+        app_details_forget_description(app);
+        app_view_build(app);
+        scene = app->view;
+        char name[64];
+        snprintf(name, sizeof name, "details-%s-%s", names[i], scenario);
+        if ((!strcmp(scenario, "long") && !scene.more_below) || !capture(name)) {
+            return 0;
+        }
+        if (!i && !strcmp(scenario, "download") && !capture("details")) {
+            return 0;
+        }
+    }
+    app->settings.details_view = SKIFF_DETAILS_CLASSIC;
+    app_details_forget_description(app);
+    return 1;
+}
+
+static int online_layouts(skiff_app *app) {
+    app_set_screen(app, SKIFF_APP_SCREEN_DETAILS);
+    app->config.language = SKIFF_LANGUAGE_ENGLISH;
+    skiff_romm_rom_metadata *m = &app->rom.metadata;
+    m->release_year = 2006;
+    m->genre_count = 1;
+    strcpy(m->genres[0], "Adventure");
+    strcpy(m->players, "1-2");
+    strcpy(m->developer, "Beacon Studio");
+    strcpy(m->description, "The lighthouse has gone dark. Sail across the bay, follow the old "
+                           "charts and bring the fleet home before the storm arrives.");
+    app->has_server = 1;
+    strcpy(app->settings.scopes, "assets.read,assets.write,devices.read,devices.write");
+    strcpy(app->settings.device_id, "00000000-0000-4000-8000-0000000000aa");
+    app->rom.summary.save_layout = SKIFF_ROMM_SAVE_LAYOUT_FOLDER_PREFIX;
+    strcpy(app->rom.summary.save_target, "SKIF00011");
+    app->saves->shown->count = 1;
+    app_save_game *save = &app->saves->shown->games[0];
+    *save = (app_save_game){.rom_id = app->rom.summary.id, .decided = 1};
+    strcpy(save->save_target, app->rom.summary.save_target);
+    save->decision.action = SKIFF_SAVES_IN_SYNC;
+    char state[SKIFF_TEXT_MAX];
+    if (!app_saves_details_line(app, state)) {
+        return 0;
+    }
+    if (app_primary_action(app) != PRIMARY_PLAY || !layouts(app, "installed")) {
+        return 0;
+    }
+    app->config.language = SKIFF_LANGUAGE_SPANISH;
+    app->browser.panel = PANEL_GAME;
+    app_view_build(app);
+    scene = app->view;
+    if (!capture("details-options-es")) {
+        return 0;
+    }
+    app->browser.panel = PANEL_NONE;
+    strcpy(m->genres[0], "Aventura");
+    strcpy(m->description, "El faro se ha apagado. Cruza la bahía y guía a la flota de regreso "
+                           "antes de que llegue la tormenta.");
+    app->launch.missing = 1;
+    if (app_primary_action(app) != PRIMARY_MISSING || !layouts(app, "es")) {
+        return 0;
+    }
+    app->launch.missing = 0;
+    app->config.language = SKIFF_LANGUAGE_ENGLISH;
+    strcpy(m->genres[0], "Adventure");
+    strcpy(m->description, "The lighthouse has gone dark. Sail across the bay, follow the old "
+                           "charts and bring the fleet home before the storm arrives.");
+    app->browser.installed = 0;
+    app->rom.summary.id = 42;
+    app->rom.summary.size = app->rom.files[0].size = 612U * 1024 * 1024;
+    app->cover_key =
+        skiff_cover_key_of(app->romm.base_url, app->rom.summary.id, app->rom.cover_path);
+    if (app_primary_action(app) != PRIMARY_DOWNLOAD || !layouts(app, "download")) {
+        return 0;
+    }
+    strcpy(app->rom.summary.name,
+           "Harbor Lights: The Mystery of the Last Lighthouse on the Northern Islands");
+    strcpy(m->description,
+           "The lighthouse has gone dark. Sail across the bay, follow the old charts and bring the "
+           "fleet home before the storm arrives. "
+           "Each island has its own harbor, its own weather and a piece of the lost chart. Learn "
+           "to read the tide and find the route through the reefs. "
+           "At night the currents change and the stars are your only guide. Find a safe place to "
+           "anchor before heading out in search of the missing crew. "
+           "The last ship was seen near the old signal tower. Climb the stairs to the lantern "
+           "room, repair the broken lens and turn the beam towards the channel. "
+           "Listen for three short blasts of the foghorn before guiding the fishing boats back to "
+           "the harbor.");
+    if (!layouts(app, "long")) {
+        return 0;
+    }
+    app->has_cover = 0;
+    memset(m, 0, sizeof *m);
+    strcpy(app->rom.summary.name, "Harbor Lights");
+    return layouts(app, "missing");
+}
+
 /* Reuse the resident window and the gallery's original landscape prints. Never
  * create a file or submit Play. Only the firmware capability flags are modelled. */
 static int launcher_frames(skiff_app *app) {
@@ -272,6 +371,11 @@ static int launcher_frames(skiff_app *app) {
     skiff_app_update(app, SKIFF_UI_ACTION_BACK);
     skiff_app_update(app, SKIFF_UI_ACTION_CONFIRM);
     scene = app->view;
+    if (!layouts(app, "offline")) {
+        return 0;
+    }
+    app_view_build(app);
+    scene = app->view;
     if (app_primary_action(app) != PRIMARY_PLAY || !capture("app-play") ||
         !stable_details_footer()) {
         return 0;
@@ -306,7 +410,7 @@ static int launcher_frames(skiff_app *app) {
     app_view_build(app);
     scene = app->view;
     return scene.screen == SKIFF_APP_SCREEN_MESSAGE && scene.line_count == 1 &&
-           strstr(scene.lines[0], "dañado") && capture("app-damaged-es");
+           strstr(scene.lines[0], "dañado") && capture("app-damaged-es") && online_layouts(app);
 }
 
 static int browse(void) {
@@ -599,21 +703,6 @@ int main(void) {
     }
     ok &= capture("collections");
     v->layout = SKIFF_LAYOUT_DEFAULT;
-    v->screen = SKIFF_APP_SCREEN_DETAILS;
-    v->has_cover_box = 1;
-    v->cover = &art[2];
-    strcpy(v->title, "Game details");
-    strcpy(v->status, "NES");
-    v->line_count = 5;
-    v->line_styles[0] = SKIFF_APP_LINE_HEADING;
-    strcpy(v->lines[0], "Solstice");
-    strcpy(v->lines[1], "Adventure   /   1991");
-    strcpy(v->lines[3], "Sail between the islands before sunset.");
-    strcpy(v->lines[4], "256 KB");
-    strcpy(v->hints[0].label, "Download");
-    strcpy(v->hints[1].label, "Options");
-    v->hints[3] = (skiff_app_hint){SKIFF_UI_ACTION_BACK, "Back"};
-    ok &= capture("details");
     v->has_cover_box = 0;
     v->has_progress = 1;
     v->percent = 47;

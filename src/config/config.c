@@ -53,6 +53,7 @@ typedef enum value_kind {
     VALUE_PROFILE,
     /* on or off. */
     VALUE_VIEW,
+    VALUE_DETAILS,
     VALUE_SWITCH,
 } value_kind;
 
@@ -83,6 +84,7 @@ static const known_key KNOWN_KEYS[] = {
     {SECTION_LOG, KEY_LEVEL, VALUE_LOG_LEVEL, 0, 0},
     {SECTION_NETWORK, KEY_PROFILE, VALUE_PROFILE, 0, 0},
     {SECTION_DOWNLOADS, KEY_FROM_ROMM, VALUE_SWITCH, FIELD(from_romm)},
+    {"ui", "details_view", VALUE_DETAILS, 0, 0},
     {"ui", "library_view", VALUE_VIEW, 0, 0},
     {"ui", "start_offline", VALUE_SWITCH, FIELD(start_offline)},
     {"ui", "reduced_motion", VALUE_SWITCH, FIELD(reduced_motion)},
@@ -306,6 +308,16 @@ static int store_value(const known_key *known, span value, skiff_config *config)
         memcpy((char *)config + known->offset, &enabled, sizeof enabled);
         return 1;
     }
+    if (known->kind == VALUE_DETAILS) {
+        if (equals_ignoring_case(value, "showcase")) {
+            config->details_view = SKIFF_DETAILS_SHOWCASE;
+        } else if (equals_ignoring_case(value, "compact")) {
+            config->details_view = SKIFF_DETAILS_COMPACT;
+        } else if (value.length && !equals_ignoring_case(value, "classic")) {
+            return 0;
+        }
+        return 1;
+    }
     if (known->kind == VALUE_VIEW) {
         if (equals_ignoring_case(value, "list")) {
             config->library_view = SKIFF_LIST;
@@ -342,6 +354,7 @@ static int store_value(const known_key *known, span value, skiff_config *config)
     case VALUE_VERSION:
     case VALUE_LOG_LEVEL:
     case VALUE_PROFILE:
+    case VALUE_DETAILS:
     case VALUE_VIEW:
     case VALUE_SWITCH:
         break;

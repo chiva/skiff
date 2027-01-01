@@ -623,33 +623,44 @@ static void draw_qr(const skiff_psp_ui *ui, const skiff_ui_qr *qr) {
                     SKIFF_PSP_UI_CONTENT_TOP + BLOCK_GAP, scale, qr);
 }
 
-/* The details screen's cover box in the body's top right corner: the placeholder, and the cover
- * over it when it is in, centred across the box and at its top. */
-static void draw_cover(const skiff_psp_ui *ui, const skiff_cover *cover) {
-    const int x = SKIFF_PSP_UI_SCREEN_WIDTH - SKIFF_PSP_UI_MARGIN - SKIFF_COVER_WIDTH;
+static void draw_cover(const skiff_psp_ui *ui, const skiff_app_view *view) {
+    const skiff_cover *cover = view->cover;
+    const int compact = view->details_view == SKIFF_DETAILS_COMPACT;
+    const int w = compact ? SKIFF_APP_COMPACT_WIDTH : SKIFF_COVER_WIDTH;
+    const int h = compact ? SKIFF_APP_COMPACT_HEIGHT : SKIFF_COVER_HEIGHT;
+    const int x = view->details_view == SKIFF_DETAILS_SHOWCASE
+                      ? SKIFF_PSP_UI_SCREEN_WIDTH - SKIFF_PSP_UI_MARGIN - w
+                      : SKIFF_PSP_UI_MARGIN;
     const int y = SKIFF_PSP_UI_CONTENT_TOP + BLOCK_GAP;
-    skiff_psp_ui_rect(ui, x, y, SKIFF_COVER_WIDTH, SKIFF_COVER_HEIGHT, 0xff29190cU);
-    if (!cover) {
+    skiff_psp_ui_rect(ui, x, y, w, h, 0xff29190cU);
+    if (!cover || !cover->width || !cover->height) {
         skiff_psp_ui_rect(ui, x + 14, y + 16, 36, 3, 0xff3a83e8U);
         skiff_psp_ui_text(ui, x + 14, y + 48, 0.9f, SKIFF_PSP_UI_COLOUR_DIM_TEXT, "Skiff");
+        return;
     }
-    if (cover != NULL) {
-        skiff_psp_ui_cover(ui, x + (SKIFF_COVER_WIDTH - cover->width) / 2,
-                           y + (SKIFF_COVER_HEIGHT - cover->height) / 2, cover);
+    int cw = cover->width, ch = cover->height;
+    if (cw > w || ch > h) {
+        if (cw * h > ch * w) {
+            ch = 1 + (ch * w - 1) / cw;
+            cw = w;
+        } else {
+            cw = 1 + (cw * h - 1) / ch;
+            ch = h;
+        }
     }
+    skiff_psp_ui_scaled(ui, x + (w - cw) / 2, y + (h - ch) / 2, cw, ch, cover);
 }
 
 /* Line index of a view with a scrolling window, at y: the rule across the empty line before the
  * window, and the arrows at the window's right edge beside its first line (more above) and its
  * last (more below). */
 static void draw_scroll_marks(const skiff_psp_ui *ui, const skiff_app_view *view, size_t index,
-                              int y) {
+                              int x, int y) {
     const int width = (int)view->scroll_width;
     if (index + 1 == view->scroll_line) {
-        skiff_psp_ui_rect(ui, SKIFF_PSP_UI_MARGIN, y + LINE_HEIGHT / 2, width, 1,
-                          SKIFF_PSP_UI_COLOUR_RULE);
+        skiff_psp_ui_rect(ui, x, y + LINE_HEIGHT / 2, width, 1, SKIFF_PSP_UI_COLOUR_RULE);
     }
-    const int mark_x = SKIFF_PSP_UI_MARGIN + width - SKIFF_UI_SYMBOL_SIZE;
+    const int mark_x = x + width - SKIFF_UI_SYMBOL_SIZE;
     if (index == view->scroll_line && view->more_above) {
         skiff_psp_ui_symbol(ui, SKIFF_UI_ACTION_UP, mark_x, y + LINE_BASELINE);
     }
@@ -663,13 +674,40 @@ static void draw_scroll_marks(const skiff_psp_ui *ui, const skiff_app_view *view
 static int draw_details(const skiff_psp_ui *ui, const skiff_app_view *view, int y) {
     for (size_t i = 0; i < view->line_count; i++) {
         const int heading = view->line_styles[i] == SKIFF_APP_LINE_HEADING;
-        skiff_psp_ui_text(ui, SKIFF_PSP_UI_MARGIN, y + (heading ? HEADING_BASELINE : LINE_BASELINE),
-                          heading ? HEADING_SIZE : SKIFF_PSP_UI_TEXT_SIZE, SKIFF_PSP_UI_COLOUR_TEXT,
-                          view->lines[i]);
-        if (view->has_scroll) {
-            draw_scroll_marks(ui, view, i, y);
+        int x = SKIFF_PSP_UI_MARGIN;
+        int line_y = y;
+        unsigned colour = SKIFF_PSP_UI_COLOUR_TEXT;
+        if (view->styled_details) {
+            const int classic = view->details_view == SKIFF_DETAILS_CLASSIC;
+            const int compact = view->details_view == SKIFF_DETAILS_COMPACT;
+            const int status = i >= view->status_start && i < view->status_end;
+            if (classic || (compact && (i < view->status_start || !view->status_start))) {
+                x += (compact ? SKIFF_APP_COMPACT_WIDTH : SKIFF_COVER_WIDTH) +
+                     (int)SKIFF_APP_COVER_GAP;
+            }
+            if (status) {
+                if (classic) {
+                    line_y =
+                        SKIFF_PSP_UI_CONTENT_BOTTOM - (int)(view->status_end - i) * LINE_HEIGHT;
+                }
+                const int width =
+                    compact ? (int)SKIFF_APP_TEXT_WIDTH : (int)SKIFF_APP_COVER_TEXT_WIDTH;
+                skiff_psp_ui_rect(ui, x, line_y, width, LINE_HEIGHT, 0xff483017U);
+                skiff_psp_ui_rect(ui, x, line_y, 2, LINE_HEIGHT, 0xffdce450U);
+                x += 6;
+            } else if (!heading && i < view->status_start) {
+                colour = SKIFF_PSP_UI_COLOUR_DIM_TEXT;
+            }
         }
-        y += skiff_app_line_height(view, i);
+        skiff_psp_ui_text(ui, x, line_y + (heading ? HEADING_BASELINE : LINE_BASELINE),
+                          heading ? HEADING_SIZE : SKIFF_PSP_UI_TEXT_SIZE, colour, view->lines[i]);
+        if (view->has_scroll) {
+            draw_scroll_marks(ui, view, i, x, y);
+        }
+        if (!(view->styled_details && view->details_view == SKIFF_DETAILS_CLASSIC &&
+              i >= view->status_start && i < view->status_end)) {
+            y += skiff_app_line_height(view, i);
+        }
     }
     if (view->has_progress) {
         y += BLOCK_GAP;
@@ -737,7 +775,7 @@ void skiff_psp_draw_view(const skiff_psp_app *platform, const skiff_app_view *vi
         draw_qr(ui, view->qr);
     }
     if (view->has_cover_box) {
-        draw_cover(ui, view->cover);
+        draw_cover(ui, view);
     }
     const int top = SKIFF_PSP_UI_CONTENT_TOP + BLOCK_GAP;
     if (view->has_transfer) {
@@ -756,8 +794,8 @@ void skiff_psp_draw_view(const skiff_psp_app *platform, const skiff_app_view *vi
         skiff_psp_ui_text(ui, 344, 46, 0.56f, SKIFF_PSP_UI_COLOUR_DIM_TEXT, view->facts);
         (void)draw_details(ui, view, 51);
         skiff_psp_ui_rows(ui, &view->list, 118, view_row, (void *)view);
-    } else if (view->screen == SKIFF_APP_SCREEN_SETTINGS && view->row_count == 10 &&
-               view->line_count <= 4) {
+    } else if (view->screen == SKIFF_APP_SCREEN_SETTINGS && view->row_count &&
+               view->rows[0].badge[0] && view->line_count <= 4) {
         int base = draw_details(ui, view, top) + 5;
         for (size_t i = 0; i < view->row_count; i++) {
             const skiff_app_row *r = &view->rows[i];
@@ -819,7 +857,8 @@ void skiff_psp_draw_view(const skiff_psp_app *platform, const skiff_app_view *vi
         hints[i].action = view->hints[i].action;
         hints[i].label = view->hints[i].label;
     }
-    skiff_psp_ui_footer(ui, hints, view->hint_count, view->screen == SKIFF_APP_SCREEN_DETAILS);
+    skiff_psp_ui_footer(ui, hints, view->hint_count, view->screen == SKIFF_APP_SCREEN_DETAILS,
+                        view->styled_details);
     if (view->menu_count) {
         skiff_psp_menu(ui, view);
     }

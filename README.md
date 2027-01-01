@@ -32,7 +32,8 @@ In a library, press **Triangle**, then confirm **View** to switch between Cards,
 | ![Selected cover beside a mixed-platform list](docs/development/home/detailed.png) | ![Transfer progress, waiting games and a failed download](docs/development/home/downloads.png) |
 
 [Take the screenshot tour](docs/guide/screenshots.md) to see pairing, all three library views,
-game details, saves and settings. These PPSSPP captures use synthetic games.
+[the three game details layouts](docs/guide/screenshots.md#choose-a-game-details-layout), saves and settings.
+These PPSSPP captures use synthetic games.
 
 Skiff is an independent project. It is not made by or affiliated with the RomM team or Sony.
 

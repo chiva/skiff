@@ -37,8 +37,9 @@ Skiff is an independent project. It is not made by or affiliated with the RomM t
 
 - [Home](docs/guide/04-connect-to-romm.md#home-and-the-library) with your recently installed games,
   systems, favourites and collections.
-- Three library views (Cards, List and Detailed), with cover art and each game's facts and
-  description from RomM.
+- Three library views (Cards, List and Detailed).
+- Three [game details layouts](docs/guide/screenshots.md#game-details) (Classic, Showcase and
+  Compact) for cover art, facts and descriptions from RomM.
 - English and Spanish, following the console's language.
 
 **Download**

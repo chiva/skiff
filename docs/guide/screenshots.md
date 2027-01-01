@@ -1,6 +1,6 @@
 # A screenshot tour of Skiff
 
-[Setup](#connect-to-romm) · [Home](#explore-home) · [Library](#choose-a-library-view) · [Play](#play-without-wi-fi) · [Downloads](#install-a-game) · [Saves](#compare-saves) · [Settings](#adjust-skiff) · [Spanish](#skiff-in-spanish)
+[Setup](#connect-to-romm) · [Home](#explore-home) · [Library](#choose-a-library-view) · [Play](#play-without-wi-fi) · [Downloads](#install-a-game) · [Saves](#compare-saves) · [Settings](#adjust-skiff) · [Game details](#game-details) · [Spanish](#skiff-in-spanish)
 
 These 480 × 272 screenshots show Skiff in PPSSPP. The gallery uses
 synthetic games, cover art, transfers and saves. The setup, browser and settings examples
@@ -115,6 +115,13 @@ Open **SELECT → Settings**. Turn off **Prefetch** to load only the focused cov
 disable **Dynamic colour** for a steady background or enable **Reduce motion** for
 instant transitions. **Clear artwork cache** removes cached artwork and leaves games
 and saves intact.
+
+### Game details
+
+Under **Appearance → Game details**, press **Confirm** to cycle through the layouts.
+**Classic** (the default) puts the cover on the left. **Showcase** puts it on the right.
+**Compact** uses a smaller cover so the description can span the screen. Skiff remembers
+your choice for all games, even offline, and keeps your library view unchanged.
 
 ## Skiff in Spanish
 

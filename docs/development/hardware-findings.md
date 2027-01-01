@@ -309,6 +309,13 @@ Play was refused once with "Wait for the current operation to finish". The
 claim Skiff makes every 10 s took 3,063 ms beside the download, and Play was
 pressed during it. Play now drops such a claim instead.
 
+The fix (`fd4209e`) ran on the same PSP that day, with the test server holding
+every claim for 25 s. Play was pressed 8 s into a claim, beside the download: no
+notice appeared, Skiff dropped the claim and launched the homebrew ISO 0.7 s
+later. Earlier runs of the fix resumed the download from the byte where Play had
+paused it. Joining the hotspot failed nine times in a row before one of those
+runs.
+
 ## Test setup
 
 | | |

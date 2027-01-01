@@ -943,6 +943,9 @@ int app_sends_busy(const skiff_app *app);
 /* The queue call runs: a single download, "Download all", a cancel, a server change and a new
  * pairing wait for it. */
 int app_sends_queueing(const skiff_app *app);
+/* The round under way only asks RomM or reports to it. Dropping it loses nothing: RomM keeps its
+ * sends for the next claim. */
+int app_sends_droppable(const skiff_app *app);
 /* A round is under way and has not queued its games yet (or queues them): the room in the queue
  * and installed.json counted now may still be theirs. */
 int app_sends_taking_room(const skiff_app *app);

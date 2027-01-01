@@ -10,7 +10,8 @@ most common reason a PSP "can't connect" is a router setting, not the PSP.
 | Band | 2.4 GHz only (no 5 GHz) |
 | Standard | 802.11b only |
 | Security | Open, WEP, WPA-PSK (TKIP and AES on later firmware) |
-| WPA2-only / WPA3 | ❌ The PSP-1000 cannot join them; other models are unreliable |
+| WPA2-only | ❌ with the original firmware. Custom firmware such as ARK-5 can add it with a mod, but it is not fully reliable and some access points may not work |
+| WPA3 | ❌ |
 | Captive portals (hotel / café login pages) | ❌ |
 
 ## The recommended setup: a dedicated network for old devices
@@ -20,7 +21,8 @@ Create a separate Wi-Fi network just for the PSP (and other old gadgets). Most r
 
 - **Band:** 2.4 GHz.
 - **Security:** "WPA/WPA2 Personal" or "WPA/WPA2 mixed" (sometimes shown as "WPA-PSK + WPA2-PSK" or
-  "TKIP+AES"). Not "WPA2 only", not "WPA3".
+  "TKIP+AES"). Not "WPA3", and not "WPA2 only" even if your PSP has the WPA2 mod: mixed mode is the
+  safer choice.
 - **802.11 mode:** a mode that includes **b** (e.g. "b/g/n mixed"). Some routers hide this under
   "legacy rates" or "allow 802.11b".
 - **Password:** long and random. Older security is weaker, so a strong password matters more here.
@@ -51,8 +53,8 @@ home network only, "Internet Connection: Failed" is fine as long as you get an I
 |---|---|---|
 | Network not in the scan list | 5 GHz only, or hidden network | Enable 2.4 GHz; type the name manually |
 | "Connection timed out" during test | Router refuses 802.11b | Enable 802.11b / legacy rates |
-| "The access point cannot be found" or auth failure | WPA2-only or WPA3 | Switch the network to WPA/WPA2 mixed |
+| "The access point cannot be found" or auth failure | WPA2-only or WPA3 | Switch the network to WPA/WPA2 mixed. If you rely on a WPA2 mod, check that it is turned on |
 | Worked yesterday, not today | Router firmware update reset the mode | Re-check the three settings above |
-| Phone hotspot not working | Most phones offer WPA2/WPA3 only | Use a router guest network instead |
+| Phone hotspot not working | Most phones offer WPA2/WPA3 only, some on 5 GHz | Use a router guest network instead. With a WPA2 mod, a 2.4 GHz WPA2 hotspot may work |
 
 Next: [Install Skiff](03-install-skiff.md)

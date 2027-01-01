@@ -195,6 +195,10 @@ int app_sends_busy(const skiff_app *app) { return app->sends.round != NULL || wa
 
 int app_sends_queueing(const skiff_app *app) { return app->call.kind == CALL_SENDS_QUEUE; }
 
+int app_sends_droppable(const skiff_app *app) {
+    return app->call.kind == CALL_SENDS_CLAIM || app->call.kind == CALL_SENDS_REPORT;
+}
+
 int app_sends_taking_room(const skiff_app *app) {
     return app->sends.round != NULL && app->call.kind != CALL_SENDS_REPORT;
 }

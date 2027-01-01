@@ -2,7 +2,7 @@
 
 [Setup](#connect-to-romm) · [Home](#explore-home) · [Library](#choose-a-library-view) · [Play](#play-without-wi-fi) · [Downloads](#install-a-game) · [Saves](#compare-saves) · [Settings](#adjust-skiff) · [Spanish](#skiff-in-spanish)
 
-These 480 × 272 screenshots show the development build in PPSSPP. The gallery uses
+These 480 × 272 screenshots show Skiff in PPSSPP. The gallery uses
 synthetic games, cover art, transfers and saves. The setup, browser and settings examples
 use Skiff's application screens. The illustrated examples use sample data in the same PSP
 renderer. Select an image to inspect it at full size.

@@ -106,7 +106,7 @@ both sides whole, and with the release EBOOT an 8 MB save hashes in 1.6 s and re
 
 ## Games sent from RomM ✅
 
-Built (#103, #105, #108) for the next release.
+Released in 0.5.0 (#103, #105, #108).
 
 A player picks the PSP in RomM 5.4's web UI (**Install on device**), on a phone or computer, and
 Skiff adds the game to Downloads without asking. Skiff holds no socket, so it claims sends right

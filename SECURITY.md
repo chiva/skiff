@@ -35,7 +35,7 @@ Out of scope:
 ## Known limitation: randomness on the PSP
 
 The PSP has no entropy source Mbed TLS can use, so Skiff supplies its own and is built so TLS cannot
-take randomness from anywhere else. Networking is not released yet; when it is, Skiff must refuse to
-connect if it cannot gather enough entropy (`SKIFF_ERR_NET_ENTROPY`). This is a release blocker, not
-an option, and any finding that bypasses it is a high-severity report. See
-[architecture](docs/development/architecture.md#randomness-for-tls).
+take randomness from anywhere else. It reads the PSP's hardware generator through ARK custom
+firmware, and refuses to connect without ARK (`SKIFF_ERR_NET_NEEDS_ARK`) or if it cannot gather
+enough entropy (`SKIFF_ERR_NET_ENTROPY`). Any finding that bypasses this is a high-severity report.
+See [architecture](docs/development/architecture.md#randomness-for-tls).

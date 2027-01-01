@@ -18,12 +18,18 @@
 #define BUTTON(x, y) {x - 2, y - 1, 5, 3, INK}, {x - 1, y - 2, 3, 5, INK}
 #define BOX(x, y, w, h, c) {x + 2, y, w - 4, h, c}, {x, y + 2, w, h - 4, c}
 
+/* Rounded ends, four separate D-pad keys and the analogue nub below them. */
 static const skiff_psp_patch psp[] = {
-    BOX(-31, -14, 62, 28, PSP_BODY), BOX(-17, -11, 34, 22, INK),
-    PAD(-24, 0), DIAMOND(23, 0)
+    {-24, -14, 48, 28, PSP_BODY}, {-27, -13, 54, 26, PSP_BODY},
+    {-29, -11, 58, 22, PSP_BODY}, {-30, -9, 60, 18, PSP_BODY},
+    {-31, -6, 62, 12, PSP_BODY}, BOX(-17, -11, 34, 22, INK),
+    DIAMOND(-24, -2),
+    {-24, -4, 1, 1, INK}, {-24, 0, 1, 1, INK},
+    {-26, -2, 1, 1, INK}, {-22, -2, 1, 1, INK},
+    BUTTON(-23, 8), DIAMOND(23, -2)
 };
 
-/* Projecting shoulder keys, tapered grips and twin sticks. */
+/* Original digital pad with tapered grips and a triangular Start button. */
 static const skiff_psp_patch playstation[] = {
     {-24, -16, 11, 4, PS1_BODY}, {13, -16, 11, 4, PS1_BODY},
     {-25, -13, 50, 19, PS1_BODY}, {-28, -11, 56, 16, PS1_BODY},
@@ -32,9 +38,8 @@ static const skiff_psp_patch playstation[] = {
     {-31, 8, 13, 5, PS1_BODY}, {18, 8, 13, 5, PS1_BODY},
     {-31, 13, 11, 3, PS1_BODY}, {20, 13, 11, 3, PS1_BODY},
     {-29, 16, 7, 2, PS1_BODY}, {22, 16, 7, 2, PS1_BODY},
-    BOX(-16, 0, 12, 12, PS1_BODY), BOX(4, 0, 12, 12, PS1_BODY),
-    PAD(-19, -4), DIAMOND(19, -4), BUTTON(-10, 6), BUTTON(10, 6),
-    {-6, -4, 4, 2, INK}, {2, -4, 4, 2, INK}
+    PAD(-19, -4), DIAMOND(18, -4),
+    {-7, -4, 5, 3, INK}, {2, -5, 2, 5, INK}, {4, -4, 2, 3, INK}, {6, -3, 1, 1, INK}
 };
 
 /* Flat rectangular face, centre stripes and horizontal B/A buttons. */

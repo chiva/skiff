@@ -226,9 +226,12 @@ void app_launch_begin(skiff_app *app, int pause) {
         return;
     }
     const app_call_kind kind = app->call.kind;
-    if (app->sends.round || app->edit != EDIT_NONE || app->batch.step != BATCH_NONE ||
-        (kind != CALL_NONE && kind != CALL_COVER && kind != CALL_ROM && kind != CALL_FREE_SPACE &&
-         kind != CALL_PAGE && kind != CALL_PREVIEW)) {
+    /* Claims run every few seconds without the player asking: Play drops one rather than wait. */
+    const int sends_droppable = app_sends_droppable(app);
+    if ((app->sends.round && !sends_droppable) || app->edit != EDIT_NONE ||
+        app->batch.step != BATCH_NONE ||
+        (!sends_droppable && kind != CALL_NONE && kind != CALL_COVER && kind != CALL_ROM &&
+         kind != CALL_FREE_SPACE && kind != CALL_PAGE && kind != CALL_PREVIEW)) {
         notice(app, app_words(app, "Wait for the current operation to finish.",
                               "Espera a que termine la operación actual."));
         return;

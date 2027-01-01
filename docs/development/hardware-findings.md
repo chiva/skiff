@@ -290,6 +290,32 @@ it through POPS on the PSP-1000. The sailboat animated and the HOME menu
 listed both discs. The demo never requests a disc change, so this run could
 not verify continued play after switching discs.
 
+On 1 January 2027 the tester ran Field Test from `a95a1a5` (`main` with the
+whole 0.8.0 feature set) on the PSP-1000 with firmware 6.61 and ARK-5, over a
+phone hotspot the Mac reported as WPA2, with the WPA2 mod turned on. Connecting
+took three tries (error 103 twice and one refused join), then held:
+
+- **Sleep during a 64 MiB download:** the connection was lost after 13,782,661
+  bytes. After waking, the Memory Stick was ready after 10 polls, the Wi-Fi
+  joined again and the download resumed from that byte with HTTP 206.
+- **Play during the same download:** the download paused at 22,191,330 bytes,
+  the homebrew ISO launched, and reopening Skiff resumed from there. The
+  finished file matched RomM's size and CRC-32.
+- **RomM out of reach for 65 s with Downloads open:** claims failed with 102
+  and 103, then a game sent after the server came back was claimed within
+  15 s and downloaded without restarting Skiff. It matched its original.
+
+Play was refused once with "Wait for the current operation to finish". The
+claim Skiff makes every 10 s took 3,063 ms beside the download, and Play was
+pressed during it. Play now drops such a claim instead.
+
+The fix (`fd4209e`) ran on the same PSP that day, with the test server holding
+every claim for 25 s. Play was pressed 8 s into a claim, beside the download: no
+notice appeared, Skiff dropped the claim and launched the homebrew ISO 0.7 s
+later. Earlier runs of the fix resumed the download from the byte where Play had
+paused it. Joining the hotspot failed nine times in a row before one of those
+runs.
+
 ## Test setup
 
 | | |

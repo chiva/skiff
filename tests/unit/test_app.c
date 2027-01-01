@@ -9107,6 +9107,101 @@ static void test_launch_queue_panel_defaults_to_cancel_and_preserves_job(void) {
     TEST_ASSERT_EQUAL_UINT64(2, job.rom_id);
 }
 
+/* Installed game 1's details, with game 2 sent from RomM and the round's call of kind held. */
+static void play_while_a_send_runs(app_call_kind kind) {
+    record_installed(1, body_crc);
+    write_sends_config(SENDS_SCOPES, "");
+    serve_sends_heartbeat(SAVES_ROMM, "true");
+    serve_platforms();
+    serve_page(0, 3, 3);
+    serve_register(1);
+    serve_empty_claim()->max_uses = 1;
+    const unsigned roms[] = {2};
+    serve_claim(roms, NULL, 1);
+    serve_rom(2);
+    if (kind == CALL_SENDS_REPORT) {
+        /* The report Play drops never reaches RomM. */
+        fake_route *dropped = serve_report(1, "done");
+        dropped->fail_before_response = SKIFF_ERR_CANCELLED;
+        dropped->max_uses = 1;
+    }
+    serve_report(1, "done");
+    local_app(1);
+    run_until(SKIFF_APP_SCREEN_LIBRARY);
+    open_details(1);
+    TEST_ASSERT_EQUAL_INT(PRIMARY_PLAY, app_primary_action(app));
+    for (int i = 0; i < 2 * FRAMES_MAX && !env_state.hold_calls; i++) {
+        frame(0);
+        env_state.hold_calls = app->call.kind == kind && requests_to(CLAIM_PATH) > 0;
+    }
+    TEST_ASSERT_EQUAL_INT(kind, app->call.kind);
+    TEST_PRINTF("Play while call %d of a send is under way", (int)kind);
+    frame(SKIFF_UI_ACTION_CONFIRM);
+}
+
+static void assert_send_queued_once_and_reported(void) {
+    assert_reported(1, "done", NULL);
+    skiff_job jobs[SKIFF_JOBS_MAX];
+    TEST_ASSERT_EQUAL_size_t(1, list_jobs(jobs));
+    TEST_ASSERT_EQUAL_UINT64(2, jobs[0].rom_id);
+}
+
+/* The launch goes back to the details, and the send ends queued once and reported. */
+static void assert_send_returns_after_the_launch(void) {
+    frame(SKIFF_UI_ACTION_BACK);
+    env_state.hold_calls = 0;
+    for (int i = 0; i < 4 * FRAMES_MAX && report_of(1)[0] == '\0'; i++) {
+        frame(0);
+    }
+    run_sends();
+    assert_send_queued_once_and_reported();
+}
+
+static void test_play_drops_a_claim_under_way_and_its_send_comes_back(void) {
+    play_while_a_send_runs(CALL_SENDS_CLAIM);
+    TEST_ASSERT_EQUAL_INT(SKIFF_APP_SCREEN_DETAILS, view()->screen);
+    TEST_ASSERT_TRUE(app->launch.pending);
+    TEST_ASSERT_TRUE(app->call.abandoned);
+    TEST_ASSERT_EQUAL_INT(1, env_state.cancels);
+    TEST_ASSERT_EQUAL_size_t(0, app->queue.count);
+    TEST_PRINTF("the launch check starts once the claim has stopped");
+    env_state.hold_calls = 0;
+    frame(0);
+    TEST_ASSERT_EQUAL_INT(CALL_LAUNCH, app->call.kind);
+    TEST_ASSERT_NULL(app->sends.round);
+    assert_send_returns_after_the_launch();
+}
+
+static void test_play_drops_a_report_under_way_and_queues_its_game_once(void) {
+    play_while_a_send_runs(CALL_SENDS_REPORT);
+    TEST_PRINTF("the sent game waits in Downloads: Play asks to pause it");
+    TEST_ASSERT_EQUAL_INT(SKIFF_APP_SCREEN_DETAILS, view()->screen);
+    TEST_ASSERT_EQUAL_INT(PANEL_PAUSE, app->browser.panel);
+    frame(SKIFF_UI_ACTION_DOWN);
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    TEST_ASSERT_TRUE(app->launch.pending);
+    TEST_ASSERT_TRUE(app->call.abandoned);
+    frame(SKIFF_UI_ACTION_BACK);
+    env_state.hold_calls = 0;
+    run_sends();
+    char path[REPORT_PATH_MAX];
+    report_path(1, path);
+    TEST_ASSERT_EQUAL_size_t(1, requests_to(path));
+    TEST_PRINTF("RomM never got the report: the next claim brings the send back");
+    wait_for_claim();
+    TEST_ASSERT_EQUAL_size_t(2, requests_to(path));
+    assert_send_queued_once_and_reported();
+}
+
+static void test_play_waits_while_sends_are_saved_in_downloads(void) {
+    play_while_a_send_runs(CALL_SENDS_QUEUE);
+    TEST_ASSERT_EQUAL_INT(SKIFF_APP_SCREEN_MESSAGE, view()->screen);
+    TEST_ASSERT_TRUE(shows("Wait for the current operation to finish."));
+    TEST_ASSERT_FALSE(app->launch.pending);
+    TEST_ASSERT_FALSE(app->call.abandoned);
+    assert_send_returns_after_the_launch();
+}
+
 static void test_details_loading_does_not_accept_new_actions_on_completion(void) {
     open_home(10, 0);
     frame(SKIFF_UI_ACTION_CONFIRM);
@@ -9576,6 +9671,9 @@ int main(void) {
     RUN_TEST(test_a_download_that_ends_under_options_keeps_the_row_chosen);
     RUN_TEST(test_a_filtered_restore_romm_did_not_hear_of_is_no_conflict);
     RUN_TEST(test_details_loading_does_not_accept_new_actions_on_completion);
+    RUN_TEST(test_play_drops_a_claim_under_way_and_its_send_comes_back);
+    RUN_TEST(test_play_drops_a_report_under_way_and_queues_its_game_once);
+    RUN_TEST(test_play_waits_while_sends_are_saved_in_downloads);
     RUN_TEST(test_online_details_require_a_fresh_confirm_after_play_appears);
     RUN_TEST(test_online_update_keeps_play_and_replacement_confirmation);
     RUN_TEST(test_home_recent_local_and_bounded_art);

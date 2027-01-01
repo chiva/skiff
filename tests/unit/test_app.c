@@ -9119,6 +9119,12 @@ static void play_while_a_send_runs(app_call_kind kind) {
     const unsigned roms[] = {2};
     serve_claim(roms, NULL, 1);
     serve_rom(2);
+    if (kind == CALL_SENDS_REPORT) {
+        /* The report Play drops never reaches RomM. */
+        fake_route *dropped = serve_report(1, "done");
+        dropped->fail_before_response = SKIFF_ERR_CANCELLED;
+        dropped->max_uses = 1;
+    }
     serve_report(1, "done");
     local_app(1);
     run_until(SKIFF_APP_SCREEN_LIBRARY);
@@ -9133,7 +9139,14 @@ static void play_while_a_send_runs(app_call_kind kind) {
     frame(SKIFF_UI_ACTION_CONFIRM);
 }
 
-/* The launch goes back to the details, and the dropped send comes back: queued once, reported. */
+static void assert_send_queued_once_and_reported(void) {
+    assert_reported(1, "done", NULL);
+    skiff_job jobs[SKIFF_JOBS_MAX];
+    TEST_ASSERT_EQUAL_size_t(1, list_jobs(jobs));
+    TEST_ASSERT_EQUAL_UINT64(2, jobs[0].rom_id);
+}
+
+/* The launch goes back to the details, and the send ends queued once and reported. */
 static void assert_send_returns_after_the_launch(void) {
     frame(SKIFF_UI_ACTION_BACK);
     env_state.hold_calls = 0;
@@ -9141,10 +9154,7 @@ static void assert_send_returns_after_the_launch(void) {
         frame(0);
     }
     run_sends();
-    assert_reported(1, "done", NULL);
-    skiff_job jobs[SKIFF_JOBS_MAX];
-    TEST_ASSERT_EQUAL_size_t(1, list_jobs(jobs));
-    TEST_ASSERT_EQUAL_UINT64(2, jobs[0].rom_id);
+    assert_send_queued_once_and_reported();
 }
 
 static void test_play_drops_a_claim_under_way_and_its_send_comes_back(void) {
@@ -9171,7 +9181,16 @@ static void test_play_drops_a_report_under_way_and_queues_its_game_once(void) {
     frame(SKIFF_UI_ACTION_CONFIRM);
     TEST_ASSERT_TRUE(app->launch.pending);
     TEST_ASSERT_TRUE(app->call.abandoned);
-    assert_send_returns_after_the_launch();
+    frame(SKIFF_UI_ACTION_BACK);
+    env_state.hold_calls = 0;
+    run_sends();
+    char path[REPORT_PATH_MAX];
+    report_path(1, path);
+    TEST_ASSERT_EQUAL_size_t(1, requests_to(path));
+    TEST_PRINTF("RomM never got the report: the next claim brings the send back");
+    wait_for_claim();
+    TEST_ASSERT_EQUAL_size_t(2, requests_to(path));
+    assert_send_queued_once_and_reported();
 }
 
 static void test_play_waits_while_sends_are_saved_in_downloads(void) {

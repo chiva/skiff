@@ -187,7 +187,7 @@ typedef enum skiff_language {
       "Skiff can't download this file: RomM names it in a way the PSP can't use",                  \
       "Skiff no puede descargar este archivo: RomM le da un nombre que la PSP no admite")          \
     X(SKIFF_TEXT_FREE_SPACE, 1, "Free space: {1}", "Espacio libre: {1}")                           \
-    X(SKIFF_TEXT_INSTALL_CHANGED, 0, "Changed in RomM", "Cambiado en RomM")                        \
+    X(SKIFF_TEXT_INSTALL_CHANGED, 0, "Changed in RomM", "Actualizable")                            \
     X(SKIFF_TEXT_INSTALL_MULTIPLE_FILES, 0,                                                        \
       "Skiff can't download this game: it is a folder of several files",                           \
       "Skiff no puede descargar este juego: es una carpeta con varios archivos")                   \

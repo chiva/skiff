@@ -16,7 +16,7 @@ Today, getting a game onto a PSP means downloading it on a computer, plugging in
 copying the file to the right folder and unplugging again. Skiff does it from the PSP itself:
 pick a game from your RomM library and it lands on the Memory Stick, ready to play.
 
-Skiff opens on [Home](docs/guide/04-connect-to-romm.md#home-and-the-library).
+This guide covers Skiff 0.8.0. Skiff opens on [Home](docs/guide/04-connect-to-romm.md#home-and-the-library).
 Press **START** for Systems, **SELECT** for the menu and **Square** for Downloads.
 In a library, press **Triangle**, then confirm **View** to switch between Cards, List and Detailed.
 
@@ -44,9 +44,12 @@ Skiff is an independent project. It is not made by or affiliated with the RomM t
 
 **Download**
 
-- A [queue](docs/guide/04-connect-to-romm.md#download-games) that runs while you browse and carries
-  on after a Wi-Fi drop, sleep or a restart. A download RomM converts starts over instead.
-- All your favourites, or a whole collection, in one go.
+- The [queue](docs/guide/04-connect-to-romm.md#download-games) runs while you browse and resumes
+  after sleep or a restart. Downloads that RomM converts start over. Skiff retries after a Wi-Fi
+  drop. If it gives up, select the failed transfer in **Downloads** to retry.
+- **Download all** queues eligible games from Favourites or a collection, up to 64 unfinished
+  downloads in total. For PS1 games in folders with a CUE sheet or M3U playlist, open the
+  game's details to download it individually.
 - Games [sent from RomM's web UI](docs/guide/04-connect-to-romm.md#games-sent-from-romm), from your
   phone or computer, with **Install on device**.
 

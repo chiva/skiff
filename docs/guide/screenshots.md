@@ -72,6 +72,17 @@ to cycle through the presentations. Skiff remembers the view across launches.
 scroll faster or use **L** and **R** to move by a page. A title and system illustration
 keep each card identifiable while artwork loads or when a cover is missing.
 
+## Choose a game details layout
+
+| Classic | Showcase | Compact |
+| --- | --- | --- |
+| ![Cover on the left, status at the bottom](../development/home/details-classic-installed.png) | ![Cover on the right, status above the summary](../development/home/details-showcase-installed.png) | ![Small cover above a full-width summary](../development/home/details-compact-installed.png) |
+
+Press **Triangle → Layout** on a game or use **Settings → Appearance → Game details**.
+Press **Confirm** to cycle through all three. Classic is the default. The choice applies
+to every game, independently of your library view.
+[Compare all six examples](../development/home.md#game-details-layouts).
+
 ## Play without Wi-Fi
 
 | Installed offline | Game details |

@@ -41,6 +41,7 @@ typedef enum skiff_language {
     X(SKIFF_TEXT_TITLE_LIBRARY, 0, "Library", "Biblioteca")                                        \
     X(SKIFF_TEXT_TITLE_FAVOURITES, 0, "Favourites", "Favoritos")                                   \
     X(SKIFF_TEXT_TITLE_COLLECTIONS, 0, "Collections", "Colecciones")                               \
+    X(SKIFF_TEXT_TITLE_FILE_INFO, 0, "File information", "Información del archivo")                \
     X(SKIFF_TEXT_TITLE_DETAILS, 0, "Details", "Detalles")                                          \
     X(SKIFF_TEXT_TITLE_QUEUE, 0, "Downloads", "Descargas")                                         \
     X(SKIFF_TEXT_TITLE_SETTINGS, 0, "Settings", "Ajustes")                                         \

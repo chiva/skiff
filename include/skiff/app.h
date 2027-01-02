@@ -98,7 +98,9 @@
 #define SKIFF_APP_QR_GAP 8.0f
 #define SKIFF_APP_QR_TEXT_WIDTH (SKIFF_APP_TEXT_WIDTH - SKIFF_APP_QR_WIDTH - SKIFF_APP_QR_GAP)
 
-/* The details screen's cover takes a box this wide on the right of the body, as tall as
+#define SKIFF_APP_COMPACT_WIDTH 76
+#define SKIFF_APP_COMPACT_HEIGHT 104
+/* Full-size details artwork reserves a column on either side, as tall as
  * SKIFF_COVER_HEIGHT under the gap above the first block, and the body's text wraps to what is
  * left, cover or not, so nothing moves when it arrives. */
 #define SKIFF_APP_COVER_WIDTH ((float)SKIFF_COVER_WIDTH)
@@ -273,10 +275,14 @@ typedef struct skiff_app_view {
     /* A QR code to draw in the body's top right corner, within SKIFF_APP_QR_WIDTH (the pairing
      * address); NULL for none. Points into the app, valid until its next update. */
     const skiff_ui_qr *qr;
-    /* The details screen's cover box (SKIFF_APP_COVER_WIDTH wide, in the body's top right): the
+    /* The details screen's cover box follows details_view. Draw the
      * cover when it is in, otherwise a placeholder (loading, or the game has none). cover points
      * into the app, valid until its next update. */
     int has_cover_box;
+    int styled_details;
+    skiff_details_view details_view;
+    /* Lines between the facts and the description, drawn at the bottom in Classic. */
+    size_t status_start, status_end;
     const skiff_cover *cover;
     /* A window on a longer text at the end of the lines (the details screen's description), from
      * line scroll_line on, within scroll_width: the empty line just before it is drawn as a rule

@@ -911,6 +911,9 @@ static size_t details_facts(const skiff_app *app, char (*facts)[SKIFF_TEXT_MAX])
     count += facts[count][0] != '\0';
     join_list(m->languages, m->language_count, 1, facts[count]);
     count += facts[count][0] != '\0';
+    if (!app->config.classic_navigation) {
+        return count;
+    }
     char size[SKIFF_APP_DETAIL_MAX];
     app_format_bytes(app, app->rom.summary.size, size, sizeof size);
     const char *args[] = {size};
@@ -962,7 +965,9 @@ static void add_facts(skiff_app *app, float width) {
             memcpy(line, joined, sizeof line);
         }
     }
-    add_fitted_line(app, line, width);
+    if (line[0]) {
+        add_fitted_line(app, line, width);
+    }
 }
 
 /* The game's description under a rule, as much of it as the body has room for from the line the
@@ -972,10 +977,14 @@ static void add_description(skiff_app *app) {
     app_description *description = &app->description;
     const char *text = app->rom.metadata.description;
     description->window = 0;
+    view->scroll_width = view->styled_details && view->details_view == SKIFF_DETAILS_COMPACT
+                             ? SKIFF_APP_TEXT_WIDTH
+                             : SKIFF_APP_COVER_TEXT_WIDTH;
+    const float width = view->scroll_width - (float)SKIFF_APP_SYMBOL_WIDTH;
     if (!description->wrapped) {
         description->line_count =
-            skiff_app_wrap_spans(text, APP_DESCRIPTION_WIDTH, app->env.measure, app->env.ctx,
-                                 description->lines, APP_DESCRIPTION_LINES_MAX, &description->cut);
+            skiff_app_wrap_spans(text, width, app->env.measure, app->env.ctx, description->lines,
+                                 APP_DESCRIPTION_LINES_MAX, &description->cut);
         description->wrapped = 1;
     }
     /* The rule's line and at least one of text, in what the lines above (the name a heading) left
@@ -994,7 +1003,6 @@ static void add_description(skiff_app *app) {
     description->window = window;
     view->has_scroll = 1;
     view->scroll_line = view->line_count;
-    view->scroll_width = SKIFF_APP_COVER_TEXT_WIDTH;
     view->more_above = description->first > 0;
     view->more_below = description->first + window < description->line_count;
     for (size_t i = 0; i < window; i++) {
@@ -1006,7 +1014,7 @@ static void add_description(skiff_app *app) {
         if (description->cut && index + 1 == description->line_count) {
             char ended[SKIFF_TEXT_MAX + sizeof SKIFF_UI_ELLIPSIS];
             snprintf(ended, sizeof ended, "%s" SKIFF_UI_ELLIPSIS, line);
-            app_fit(app, ended, APP_DESCRIPTION_WIDTH, line, SKIFF_TEXT_MAX);
+            app_fit(app, ended, width, line, SKIFF_TEXT_MAX);
         }
     }
 }
@@ -1043,32 +1051,72 @@ static int conversion_line(const skiff_app *app, char *out) {
     return 1;
 }
 
+/* Reserve the height of the small cover before starting full-width rows. */
+static void begin_status(skiff_app_view *view) {
+    if (view->details_view == SKIFF_DETAILS_COMPACT) {
+        while (skiff_app_lines_height(view) < SKIFF_APP_COMPACT_HEIGHT && lines_room(view)) {
+            view->lines[view->line_count++][0] = 0;
+        }
+    }
+    if (view->details_view == SKIFF_DETAILS_SHOWCASE && lines_room(view)) {
+        view->lines[view->line_count++][0] = 0;
+    }
+    view->status_start = view->line_count;
+}
+
+/* Short status fields share a row in Compact. Keep already wrapped messages intact. */
+static void end_status(skiff_app *app, float width) {
+    skiff_app_view *view = &app->view;
+    if (view->details_view == SKIFF_DETAILS_COMPACT && view->line_count > view->status_start + 1) {
+        char row[SKIFF_TEXT_MAX] = "";
+        size_t used = 0;
+        for (size_t i = view->status_start; i < view->line_count; i++) {
+            int n = snprintf(row + used, sizeof row - used, "%s%s",
+                             used ? APP_DETAILS_FACT_SEPARATOR : "", view->lines[i]);
+            if (n < 0 || (size_t)n >= sizeof row - used) {
+                used = 0;
+                break;
+            }
+            used += (size_t)n;
+        }
+        if (used && app->env.measure(app->env.ctx, row) <= width) {
+            memcpy(view->lines[view->status_start], row, used + 1);
+            view->line_count = view->status_start + 1;
+        }
+    }
+    view->status_end = view->line_count;
+}
+
 static void details_view(skiff_app *app) {
     skiff_app_view *view = &app->view;
     set_title(app, app_text(app, SKIFF_TEXT_TITLE_DETAILS));
     const skiff_romm_rom_summary *rom = &app->rom.summary;
     /* The cover box is there from the first frame, so the text never re-wraps when it arrives. */
-    const float width = SKIFF_APP_COVER_TEXT_WIDTH;
+    view->styled_details = !app->config.classic_navigation;
+    view->details_view = view->styled_details ? app->settings.details_view : SKIFF_DETAILS_SHOWCASE;
+    const int compact = view->details_view == SKIFF_DETAILS_COMPACT;
+    float width = compact ? SKIFF_APP_TEXT_WIDTH - SKIFF_APP_COMPACT_WIDTH - SKIFF_APP_COVER_GAP
+                          : SKIFF_APP_COVER_TEXT_WIDTH;
     view->has_cover_box = 1;
     view->cover = app_cover_shown(app) ? app->cover : NULL;
     add_name_within(app, rom->name[0] != '\0' ? rom->name : rom->fs_name, width,
                     SKIFF_APP_LINE_HEADING);
     if (app->browser.local_detail) {
-        if (app->launch.missing) {
-            add_wrapped_within(app, app_words(app, "File missing", "Falta el archivo"), width);
-        } else {
-            add_text_within(app, SKIFF_TEXT_INSTALLED, width);
-        }
-        add_wrapped_within(app, app->browser.location, width);
+        begin_status(view);
+        width = (compact ? SKIFF_APP_TEXT_WIDTH : width) - 8;
+        add_fitted_line(app,
+                        app->launch.missing ? app_words(app, "File missing", "Falta el archivo")
+                                            : app_text(app, SKIFF_TEXT_INSTALLED),
+                        width);
         char size[32];
         app_format_bytes(app, rom->size, size, sizeof size);
         add_fitted_line(app, size, width);
-        add_free_space_within(app, width);
         add_wrapped_within(app,
                            app->offline ? app_words(app, "Offline", "Sin conexión")
                                         : app_words(app, "Local copy. Server details unavailable.",
                                                     "Copia local. No hay datos del servidor."),
                            width);
+        end_status(app, width);
         return;
     }
     if (!app->has_rom) {
@@ -1076,16 +1124,26 @@ static void details_view(skiff_app *app) {
         add_hint(app, SKIFF_UI_ACTION_BACK, SKIFF_TEXT_BACK);
         return;
     }
-    if (rom->name[0] != '\0' && strcmp(rom->name, rom->fs_name) != 0) {
+    if (!view->styled_details && rom->name[0] && strcmp(rom->name, rom->fs_name) != 0) {
         add_name_within(app, rom->fs_name, width, SKIFF_APP_LINE_TEXT);
     }
     add_facts(app, width);
+    if (view->styled_details) {
+        begin_status(view);
+        width = (compact ? SKIFF_APP_TEXT_WIDTH : width) - 8;
+        char size[32];
+        app_format_bytes(app, rom->size, size, sizeof size);
+        const char *args[] = {size};
+        add_formatted_within(app, SKIFF_TEXT_DETAILS_SIZE, args, 1, width);
+    }
     const skiff_text_id refusal = app_details_refusal(app);
     char detail[SKIFF_APP_DETAIL_MAX];
     app_rom_detail(app, rom, detail, sizeof detail);
     char converted[SKIFF_TEXT_MAX];
     if (refusal != SKIFF_TEXT_COUNT) {
         add_text_within(app, refusal, width);
+    } else if (view->styled_details && app->launch.missing) {
+        add_wrapped_within(app, app_words(app, "File missing", "Falta el archivo"), width);
     } else if (detail[0] != '\0') {
         add_wrapped_within(app, detail, width);
     } else if (conversion_line(app, converted)) {
@@ -1095,7 +1153,12 @@ static void details_view(skiff_app *app) {
     if (app_saves_details_line(app, save)) {
         add_wrapped_within(app, save, width);
     }
-    add_free_space_within(app, width);
+    if (!view->styled_details ||
+        (app->free_known && app->free_bytes < rom->size &&
+         (app->launch.missing || app_primary_action(app) == PRIMARY_DOWNLOAD))) {
+        add_free_space_within(app, width);
+    }
+    end_status(app, width);
     add_description(app);
     if (refusal == SKIFF_TEXT_COUNT) {
         add_hint(app, SKIFF_UI_ACTION_CONFIRM, SKIFF_TEXT_DOWNLOAD);
@@ -1295,7 +1358,8 @@ static void settings_view(skiff_app *app) {
     }
     add_free_space(app);
     skiff_ui_list_set_count(&app->settings_list,
-                            APP_SETTINGS_ROW_COUNT + (app->config.classic_navigation ? 0U : 6U));
+                            APP_SETTINGS_ROW_COUNT +
+                                (app->config.classic_navigation ? 0U : PREF_COUNT));
     view->has_list = 1;
     view->list = app->settings_list;
     char text[SKIFF_TEXT_MAX];

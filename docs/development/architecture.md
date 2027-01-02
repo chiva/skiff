@@ -182,27 +182,24 @@ dialogs and the network, and reaches it through `skiff_app_env`.
   when RomM answers 403, the screen says to pair again and offers Pair again (the same pairing as
   Settings', which keeps the address, the queue and the installs). A list that cannot load (214
   below, or a lost connection) is said on the screen with Retry, and SELECT still leaves it.
-- **A game's details** (`details_view()` in `src/app/app_view.c`) fill the body beside the
-  160×220 cover box (288 pixels of text, 224 pixels high under the gap above the first line): the
-  name, a heading (size 0.75 against body text's 0.6, on lines of 16 pixels with 4 more under its
-  last, so it stands out from the text under it), and the file name (3 lines each at most), the
-  facts RomM has (year, genres, players, rating, developer / publisher, regions,
-  languages as RomM's two-letter codes, and the size, which every game has) joined with ` | ` and
-  packed into at most 3 lines without splitting one (the last is cut with `...`), then the
-  download state or the refusal, the save line and the free space, as before. Under a rule comes
-  the description, the only part that scrolls: Up and Down move it a line, L and R a window, and
-  the fixed part above it keeps the state and the free space in view. An arrow at the window's
-  right edge marks more above or below, the text leaving it room, and Scroll (the d-pad's arrows)
-  joins the hints only when the description overflows. A game RomM knows nothing about shows only
-  its name, file name, size, state and free space, line for line as before 0.6.0. The description
-  is wrapped once per game into spans of its text (`skiff_app_wrap_spans()`, at most 128 lines;
-  past that the last one shown ends with `...`), so a rebuild of the view (a note, a download's
-  progress, a scroll) measures only the fixed part; wrapping breaks at `\n`, which only the
-  description carries. Body lines carry a style (`skiff_app_view.line_styles`) that the view sets
-  and the renderer draws: the name's lines are wrapped with the measure scaled to the heading's
-  size (`SKIFF_APP_HEADING_SCALE`), and the room left for the description is counted in pixels
-  (`skiff_app_lines_height()`, which the renderer also steps its lines by), so the window has one
-  line fewer than with the name as body text (9 of 13 under a one-line name and the full facts).
+- **A game's details** (`details_view()` in `src/app/app_view.c`) use the layout saved in
+  `[ui] details_view`, independently of the library view. Classic (the default) puts the cover
+  on the left and pins the status below the description. Showcase puts the cover on the right
+  and the status above the description. Compact puts a smaller cover beside the heading and
+  facts, then uses the full width for the status and description.
+  The title and facts each take up to three lines. The facts include the year, genres, players,
+  rating, developer, publisher, regions and languages when available. The status shows the size,
+  installation or download state, any reason the game cannot download and save information
+  when available. A game without metadata still shows its title and size.
+  **Triangle → File information** shows the file name, size, installation path when available
+  and known free space. On the main details screen, free space appears only when it is known
+  to be less than the game size and the file is missing or the primary action is Download.
+  Only the description scrolls. Up and Down move one line, L and R move one window, and arrows
+  mark more text above or below. `skiff_app_lines_height()` accounts for the taller heading
+  when sizing the window. `skiff_app_wrap_spans()` caches up to 128 lines per game and layout,
+  ending the last with `...` if truncated. Changing layout clears the cached spans and resets
+  the scroll position while keeping the cover. The legacy `classic_navigation` frontend keeps
+  its original fixed layout and footer hints.
 - **Startup order**: heartbeat first (205 below RomM 5.3; a newer release line gets a notice once,
   remembered as `[skiff] romm_notice`), then pairing when there is no token, then the `psp`
   platform. The worker starts once RomM answered, with its own copies of the server address, token
@@ -418,8 +415,8 @@ The UI is split along the platform line:
   Cross elsewhere. A held d-pad direction or shoulder button repeats after 20 frames, then every 4.
   It also holds a scrolling list (up and down wrap, L and R page and stop at the ends), and text cut
   to a width between UTF-8 characters with `...`, since the Latin firmware font has no `…`. The
-  face buttons' symbols and the d-pad's up and down arrows (the Scroll hint, and the marks of a
-  scrolling text) are pixel patterns tested here and drawn one sprite a pixel.
+  face button symbols and the arrows beside scrolling text are pixel patterns tested here and
+  drawn one sprite per pixel. The legacy frontend also uses the arrows in its Scroll hint.
   Measuring text costs time on the PSP, so labels are cut once, when they change, not every frame.
   The rest is download progress (percent, a rate smoothed over 2-second windows, time left) and
   sizes and durations as the player reads them (`1,5 GB` in Spanish, `2 h 05 min`).
@@ -916,13 +913,12 @@ decoded picture (about 70 KB) is what the Memory Stick cache will keep.
   are one write without a sync (a lost cover is fetched again), and whatever a slot file grows by
   needs 16 MB free beyond the 8 MB margin, so covers never take the last of the Memory Stick from
   downloads.
-- **Shown on the details screen**, in a 160×220 box on the right with the text wrapped beside it
-  from the first frame, so nothing moves when the cover arrives. Once the game's details are in
-  (they decide whether it downloads), the browsing thread reads its slot, or fetches the cover from
-  RomM, decodes and caches it; the app swaps it in. A cover is best effort: missing, in another
-  format, damaged or lost with the connection, the box keeps its placeholder and `skiff.log` gets a
-  line, never an error screen. Back stops a cover still loading, and a lost connection is only
-  joined again for a request that needs it, never for a cover.
+- **Shown on the details screen** in a 160×220 box in Classic and Showcase or a 76×104 box
+  in Compact. The renderer reserves the box from the first frame so the text stays in place
+  when the cover arrives. Once the game's details arrive, the browsing thread reads the cached
+  cover or fetches it from RomM, decodes it and caches it. If the cover is missing, unsupported,
+  damaged or lost in transit, the placeholder stays visible and Skiff logs the failure in
+  `skiff.log`. Back cancels a pending cover request. Skiff never reconnects just to load a cover.
 - **Tested** with PNGs written in memory by libpng's writer (every colour type and bit depth,
   interlaced, transparent, cut, and thousands of corrupted copies, some with their CRCs repaired so
   the damage reaches the decoder) under ASan and UBSan; the self-test decodes a 2×2 PNG on the PSP.

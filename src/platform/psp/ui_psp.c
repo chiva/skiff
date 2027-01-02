@@ -488,7 +488,7 @@ void skiff_psp_ui_symbol(const skiff_psp_ui *ui, unsigned action, int x, int y) 
 #define SCROLL_ACTIONS (SKIFF_UI_ACTION_UP | SKIFF_UI_ACTION_DOWN)
 
 void skiff_psp_ui_footer(const skiff_psp_ui *ui, const skiff_psp_ui_hint *hints, size_t count,
-                         int details) {
+                         int details, int highlight_confirm) {
     skiff_psp_ui_rect(ui, 0, FOOTER_RULE_Y, SKIFF_PSP_UI_SCREEN_WIDTH, 1, SKIFF_PSP_UI_COLOUR_RULE);
     float x = (float)SKIFF_PSP_UI_MARGIN;
     for (size_t i = 0; hints != NULL && i < count; i++) {
@@ -508,6 +508,10 @@ void skiff_psp_ui_footer(const skiff_psp_ui *ui, const skiff_psp_ui_hint *hints,
             default:
                 break;
             }
+        }
+        if (highlight_confirm && hints[i].action == SKIFF_UI_ACTION_CONFIRM) {
+            skiff_psp_ui_rect(ui, 8, FOOTER_RULE_Y + 1, 136, 17, SKIFF_PSP_UI_COLOUR_SELECTION);
+            skiff_psp_ui_rect(ui, 8, FOOTER_RULE_Y + 1, 2, 17, 0xffdce450U);
         }
         if (hints[i].action == SCROLL_ACTIONS) {
             skiff_psp_ui_symbol(ui, SKIFF_UI_ACTION_UP, (int)x, FOOTER_BASELINE);

@@ -41,6 +41,47 @@ The artwork, counts, button examples and transfer states below are fixtures.
 | ![Detailed](home/detailed.png) | ![PSP and server copies](home/saves.png) |
 | ![Game details](home/details.png) | ![Menu overlay](home/menu.png) |
 
+### Game details layouts
+
+Select a frame to inspect the native 480 × 272 capture.
+
+| Scenario | Classic | Showcase | Compact |
+| --- | --- | --- | --- |
+| Download | [![Download, classic](home/details-classic-download.png)](home/details-classic-download.png) | [![Download, showcase](home/details-showcase-download.png)](home/details-showcase-download.png) | [![Download, compact](home/details-compact-download.png)](home/details-compact-download.png) |
+| Play and synced save | [![Play and synced save, classic](home/details-classic-installed.png)](home/details-classic-installed.png) | [![Play and synced save, showcase](home/details-showcase-installed.png)](home/details-showcase-installed.png) | [![Play and synced save, compact](home/details-compact-installed.png)](home/details-compact-installed.png) |
+| Offline | [![Offline, classic](home/details-classic-offline.png)](home/details-classic-offline.png) | [![Offline, showcase](home/details-showcase-offline.png)](home/details-showcase-offline.png) | [![Offline, compact](home/details-compact-offline.png)](home/details-compact-offline.png) |
+| Long description | [![Long description, classic](home/details-classic-long.png)](home/details-classic-long.png) | [![Long description, showcase](home/details-showcase-long.png)](home/details-showcase-long.png) | [![Long description, compact](home/details-compact-long.png)](home/details-compact-long.png) |
+| Missing artwork and metadata | [![Missing artwork and metadata, classic](home/details-classic-missing.png)](home/details-classic-missing.png) | [![Missing artwork and metadata, showcase](home/details-showcase-missing.png)](home/details-showcase-missing.png) | [![Missing artwork and metadata, compact](home/details-compact-missing.png)](home/details-compact-missing.png) |
+| Spanish | [![Spanish, classic](home/details-classic-es.png)](home/details-classic-es.png) | [![Spanish, showcase](home/details-showcase-es.png)](home/details-showcase-es.png) | [![Spanish, compact](home/details-compact-es.png)](home/details-compact-es.png) |
+
+[Spanish game options](home/details-options-es.png)
+
+### Game details on a physical PSP, 2 January 2027
+
+A single 222 MHz run of a dedicated release-mode Skiff Offline test build used
+synthetic data and the PSP's Spanish controls. These 480 × 272 captures come
+from the console's framebuffer. The description is English fixture text.
+
+| Classic | Showcase | Compact |
+| --- | --- | --- |
+| ![Classic on PSP](details-hardware/Classic.png) | ![Showcase on PSP](details-hardware/Showcase.png) | ![Compact on PSP](details-hardware/Compact.png) |
+
+The test scrolled each description and changed layouts through Triangle → Layout.
+All three transitions kept the selected game and cover, reset the scroll position
+and closed the menu. The artwork load count stayed at four. File information
+returned to the same game and the saved preference ended on Classic.
+
+| Starting layout | Frames including menu and switch | Peak draw time | Longest frame |
+| --- | ---: | ---: | ---: |
+| Classic | 185 | 5.83 ms | 21.08 ms |
+| Showcase | 185 | 7.66 ms | 20.87 ms |
+| Compact | 185 | 7.02 ms | 20.55 ms |
+
+The [hardware report](details-hardware/result.txt) recorded zero frames over
+33 ms in these three phases. The preceding Cards phase had two, peaking at
+33.39 ms. Timing excludes the separate framebuffer exports. This run did
+not exercise a live server, launch a game or verify persistence across a reboot.
+
 ### Application captures
 
 The following frames use the real browser controller, the PSP browsing thread and an
@@ -53,7 +94,7 @@ selected through all three presentations.
 | ![Systems from the application](home/app-systems.png) | ![Spanish settings](home/app-settings-es.png) |
 | ![Game 101 of 10,000](home/app-library.png) | ![Cards in Spanish](home/app-cards-es.png) |
 | ![Menu over the game library](home/app-menu.png) | ![Detailed in Spanish](home/app-detailed-es.png) |
-| [First launch, native PPSSPP 2.0.1 at 960 × 544](home/welcome.png) | ![15 rows in Spanish](home/app-list-es.png) |
+| ![First launch, native PPSSPP 2.0.1 at 960 × 544](home/welcome.png) | ![15 rows in Spanish](home/app-list-es.png) |
 
 ## Reproduce
 

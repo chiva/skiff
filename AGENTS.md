@@ -148,6 +148,13 @@ existing ones.
 - Never log tokens, keys or full request headers.
 - Paths built from RomM data must be sanitised before touching the Memory Stick.
 
+## Documentation
+
+When changing a screen, controls or behaviour, check the relevant player guide and screenshots
+in `docs/guide/`, the design in `docs/development/architecture.md` and the hardware checks in
+`docs/development/testing.md`. Update affected instructions and expected results in the same PR.
+Keep historical measurements tied to the build that produced them.
+
 ## Tests and data
 
 Fixtures must be homebrew, public domain or synthetic. Never add commercial ROMs, BIOS files,

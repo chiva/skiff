@@ -37,6 +37,16 @@ typedef struct app_header_text {
 #define APP_SETTINGS_ROWS SKIFF_APP_ROWS_FIT(APP_SETTINGS_LINES, 0)
 /* Settings' rows: the server, Pair again, Saves, Games from RomM. */
 #define APP_SETTINGS_ROW_COUNT 4
+enum {
+    PREF_LIBRARY,
+    PREF_ART,
+    PREF_COLOUR,
+    PREF_MOTION,
+    PREF_DETAILS,
+    PREF_CLEAR,
+    PREF_OFFLINE,
+    PREF_COUNT
+};
 /* Lines a game's title and its file name each take at most on the details screen, beside the
  * cover: the size, the download state and the free space always fit under them. */
 #define APP_DETAILS_NAME_LINES 3
@@ -316,6 +326,8 @@ typedef enum app_game_choice {
     GAME_REPLACE,
     GAME_SYNC_SAVE,
     GAME_DOWNLOADS,
+    GAME_LAYOUT,
+    GAME_FILE_INFO,
     GAME_CHOICE_COUNT
 } app_game_choice;
 #define APP_ART_SLOTS 7

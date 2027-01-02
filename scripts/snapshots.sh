@@ -22,9 +22,14 @@ dest=docs/development/home
 frames=(
   app-offline app-shortcut app-play app-play-es app-damaged-es app-save-wait-es
   app-welcome app-pair home systems favourites collections menu
-  cards list detailed app-options details downloads saves app-settings
+  cards list detailed app-options details details-options-es downloads saves app-settings
   app-systems app-handhelds app-library app-menu app-cards-es app-list-es app-detailed-es app-settings-es
 )
+for layout in classic showcase compact; do
+  for scenario in download installed offline long missing es; do
+    frames+=("details-$layout-$scenario")
+  done
+done
 # Never publish a stale frame from a previous build or a partial emulator run.
 mkdir -p build
 work="$(mktemp -d "$PWD/build/snapshots.XXXXXXXX")"

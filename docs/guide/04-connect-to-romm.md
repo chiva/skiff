@@ -138,19 +138,40 @@ If the file disappears while Skiff is open, it checks again before launching. Re
 necessary. If ARK returns an error after Skiff closes, record its code and press **START**
 when offered to reopen Installed, or use **HOME** to quit.
 
+## Choose a game details layout
+
+Open a game, press **Triangle**, highlight **Layout** and press **Confirm** to switch.
+The menu closes so you can see the new layout. You can also cycle through the same
+choices under **Settings → Appearance → Game details**.
+
+- **Classic** keeps the cover on the left and the game status at the bottom.
+- **Showcase** puts the cover on the right and uses a stronger tint when dynamic colour is on.
+- **Compact** uses a smaller cover so the description can span the screen.
+
+Skiff remembers one choice for all games, including offline play. The library view
+has its own setting. [Compare the layouts](screenshots.md#choose-a-game-details-layout).
+
+For manual configuration, set `details_view` in the existing `[ui]` section of
+`PSP/GAME/Skiff/config.ini`. The values are `classic` (default), `showcase` and `compact`.
+
+```ini
+[ui]
+details_view = classic
+```
+
 ## Download games
 
 - **Installed** marks a game already installed by Skiff. **Changed in RomM** means RomM now
   has a different file for that game.
-- Select a game to see its size and the free space on the Memory Stick, then choose **Download**.
+- Select a game to see its size, then choose **Download**. Open **Triangle → File information**
+  for the file name, installation path when available and free space on the Memory Stick.
   For an installed game, **Triangle → Update** or **Triangle → Replace** asks before
   replacing your copy. **Play** still starts the installed version when RomM has an update.
 - From Skiff 0.6.0, a game's details also show what RomM knows about it, when it knows it: the
   year, genres, number of players, rating (RomM's average of its metadata providers' scores, out
   of 100), developer and publisher, regions and languages, and under a line its description. A
   long description scrolls with **Up** and **Down** (**L** and **R** a screen at a time); arrows
-  beside it show there is more, and **Scroll** appears among the buttons. A game RomM has not
-  identified with a metadata provider shows only its name, file, size and state, as before. Skiff
+  beside it show there is more. Games without metadata still show the title, size and state. Skiff
   writes curly quotes, dashes and "…" as plain `'`, `"`, `-` and `...`, and shows at most about 2
   KB of a description (its end then reads `...`). The PSP's font has no Japanese, Chinese or Korean
   characters: they show as placeholders.

@@ -309,7 +309,7 @@ static void draw_screen(ui_state *ui, const proto_results *results, const char *
     skiff_psp_ui_progress_bar(&ui->gu, PROGRESS_LEFT, PROGRESS_TOP, PROGRESS_WIDTH, PROGRESS_HEIGHT,
                               (unsigned)(ui->frame % PROGRESS_FRAMES) * PERCENT_FULL /
                                   PROGRESS_FRAMES);
-    skiff_psp_ui_footer(&ui->gu, hints, sizeof hints / sizeof hints[0], 0);
+    skiff_psp_ui_footer(&ui->gu, hints, sizeof hints / sizeof hints[0], 0, 0);
 }
 
 /* Pixels in rows [top, bottom) of the frame just rendered whose colour is not the background's. */

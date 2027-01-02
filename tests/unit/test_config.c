@@ -900,6 +900,16 @@ static void test_ui_options_and_legacy_defaults(void) {
     skiff_config settings;
     TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_config_parse("", 0, &settings, NULL));
     TEST_ASSERT_EQUAL_INT(SKIFF_CARDS, settings.library_view);
+    TEST_ASSERT_EQUAL_INT(SKIFF_DETAILS_CLASSIC, settings.details_view);
+    const char *samples[] = {"[ui]\ndetails_view=\n", "[ui]\ndetails_view=classic\n",
+                             "[ui]\ndetails_view=Showcase\n", "[ui]\ndetails_view=compact\n"};
+    for (size_t i = 0; i < 4; i++) {
+        TEST_ASSERT_EQUAL_INT(SKIFF_OK,
+                              skiff_config_parse(samples[i], strlen(samples[i]), &settings, NULL));
+        TEST_ASSERT_EQUAL_INT(i ? i - 1 : 0, settings.details_view);
+    }
+    assert_refused("[ui]\ndetails_view=list\n", SKIFF_ERR_CONFIG_INVALID_VALUE, 2, "ui",
+                   "details_view");
     TEST_ASSERT_TRUE(settings.artwork_prefetch && settings.dynamic_backgrounds);
     TEST_ASSERT_FALSE(settings.reduced_motion);
     const char text[] = "[ui]\nlibrary_view=detailed\nartwork_prefetch=off\ndynamic_backgrounds="

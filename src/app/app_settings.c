@@ -15,7 +15,7 @@ static void open_keyboard(skiff_app *app, skiff_app_screen from) {
 
 void app_settings_update(skiff_app *app, unsigned actions) {
     skiff_ui_list_set_count(&app->settings_list,
-                            SETTINGS_ROWS + (app->config.classic_navigation ? 0U : 6U));
+                            SETTINGS_ROWS + (app->config.classic_navigation ? 0U : PREF_COUNT));
     if (actions & SKIFF_UI_ACTION_BACK) {
         if (app->offline || app->connect == CONNECT_DONE) {
             app_set_screen(app, SKIFF_APP_SCREEN_LIBRARY);

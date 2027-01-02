@@ -8938,6 +8938,84 @@ static void test_quit_before_the_caller_starts_saves_the_last_preference(void) {
     TEST_ASSERT_NOT_NULL(strstr(text, "library_view = cards"));
 }
 
+static void test_details_layout_is_shared_and_persistent(void) {
+    open_offline_game(1);
+    TEST_ASSERT_EQUAL_INT(SKIFF_DETAILS_CLASSIC, view()->details_view);
+    TEST_ASSERT_FALSE(shows("games:/"));
+    frame(SKIFF_UI_ACTION_MENU);
+    frame(SKIFF_UI_ACTION_DOWN);
+    TEST_ASSERT_NOT_NULL(strstr(view()->menu[1], "Classic"));
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    TEST_ASSERT_EQUAL_size_t(0, view()->menu_count);
+    TEST_ASSERT_EQUAL_INT(SKIFF_DETAILS_SHOWCASE, view()->details_view);
+    finish_call();
+    frame(SKIFF_UI_ACTION_MENU);
+    frame(SKIFF_UI_ACTION_DOWN);
+    frame(SKIFF_UI_ACTION_DOWN);
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    TEST_ASSERT_EQUAL_INT(SKIFF_APP_SCREEN_MESSAGE, view()->screen);
+    TEST_ASSERT_TRUE(shows("games:/Game 1.iso"));
+    frame(SKIFF_UI_ACTION_BACK);
+    frame(SKIFF_UI_ACTION_SELECT);
+    frame(SKIFF_UI_ACTION_DOWN);
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    TEST_ASSERT_EQUAL_INT(SKIFF_APP_SCREEN_SETTINGS, view()->screen);
+    for (int i = 0; i < 3; i++) {
+        frame(SKIFF_UI_ACTION_UP);
+    }
+    TEST_ASSERT_NOT_NULL(strstr(view()->rows[view()->list.selected].label, "Showcase"));
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    finish_call();
+    frame(SKIFF_UI_ACTION_BACK);
+    TEST_ASSERT_EQUAL_INT(SKIFF_DETAILS_COMPACT, view()->details_view);
+    TEST_ASSERT_EQUAL_size_t(view()->status_start + 1, view()->status_end);
+    TEST_ASSERT_TRUE(shows("Installed | 2 KB | Offline"));
+    finish_call();
+    TEST_ASSERT_FALSE(app->launch.pending);
+    TEST_ASSERT_EQUAL_INT(0, env_state.opens);
+    skiff_app_destroy(app);
+    local_app(1);
+    run_until(SKIFF_APP_SCREEN_LIBRARY);
+    TEST_ASSERT_EQUAL_INT(SKIFF_LAYOUT_DETAILED, view()->layout);
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    run_until(SKIFF_APP_SCREEN_DETAILS);
+    TEST_ASSERT_EQUAL_INT(SKIFF_DETAILS_COMPACT, view()->details_view);
+    frame(SKIFF_UI_ACTION_MENU);
+    frame(SKIFF_UI_ACTION_DOWN);
+    frame(SKIFF_UI_ACTION_CONFIRM);
+    TEST_ASSERT_EQUAL_INT(SKIFF_DETAILS_CLASSIC, view()->details_view);
+    finish_call();
+}
+
+static void test_details_layout_changes_rewrap_long_descriptions(void) {
+    record_installed(1, body_crc);
+    open_home(10, 0);
+    open_details(1);
+    memset(app->rom.metadata.description, 'a', 1000);
+    app->rom.metadata.description[1000] = 0;
+    app_details_forget_description(app);
+    app_view_build(app);
+    const size_t narrow = app->description.line_count;
+    const int opens = env_state.opens;
+    for (int i = 0; i < 2; i++) {
+        frame(SKIFF_UI_ACTION_DOWN);
+        TEST_ASSERT_TRUE(app->description.first > 0);
+        frame(SKIFF_UI_ACTION_MENU);
+        while (!strstr(view()->menu[view()->menu_selected], "Layout")) {
+            TEST_ASSERT_TRUE(view()->menu_selected + 1 < view()->menu_count);
+            frame(SKIFF_UI_ACTION_DOWN);
+        }
+        frame(SKIFF_UI_ACTION_CONFIRM);
+        TEST_ASSERT_EQUAL_size_t(0, app->description.first);
+        TEST_ASSERT_TRUE(view()->more_below);
+        finish_call();
+    }
+    TEST_ASSERT_EQUAL_INT(SKIFF_DETAILS_COMPACT, view()->details_view);
+    TEST_ASSERT_TRUE(app->description.line_count < narrow);
+    TEST_ASSERT_EQUAL_INT(opens, env_state.opens);
+    TEST_ASSERT_FALSE(app->launch.pending);
+}
+
 static void test_offline_settings_persist_and_connect(void) {
     local_app(1);
     run_until(SKIFF_APP_SCREEN_SERVER);
@@ -8950,7 +9028,7 @@ static void test_offline_settings_persist_and_connect(void) {
     frame(SKIFF_UI_ACTION_CONFIRM);
     TEST_ASSERT_EQUAL_INT(SKIFF_APP_SCREEN_SETTINGS, view()->screen);
     frame(SKIFF_UI_ACTION_UP);
-    TEST_ASSERT_EQUAL_size_t(9, view()->list.selected);
+    TEST_ASSERT_EQUAL_size_t(10, view()->list.selected);
     frame(SKIFF_UI_ACTION_CONFIRM);
     TEST_ASSERT_TRUE(app->settings.start_offline);
     finish_call();
@@ -9065,7 +9143,7 @@ static void test_a_download_that_ends_under_options_keeps_the_row_chosen(void) {
     open_home(10, 0);
     open_details(1);
     frame(SKIFF_UI_ACTION_MENU);
-    TEST_ASSERT_EQUAL_size_t(1, view()->menu_count);
+    TEST_ASSERT_EQUAL_size_t(3, view()->menu_count);
     TEST_ASSERT_EQUAL_STRING("Downloads", view()->menu[0]);
     TEST_PRINTF("the job ends on the frame Downloads is confirmed: Downloads opens, not Replace");
     TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_jobs_cancel(app->jobs, 1));
@@ -9076,10 +9154,10 @@ static void test_a_download_that_ends_under_options_keeps_the_row_chosen(void) {
     TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_jobs_retry(app->jobs, 1));
     frame(SKIFF_UI_ACTION_BACK);
     frame(SKIFF_UI_ACTION_MENU);
-    TEST_ASSERT_EQUAL_size_t(1, view()->menu_count);
+    TEST_ASSERT_EQUAL_size_t(3, view()->menu_count);
     TEST_ASSERT_EQUAL_INT(SKIFF_OK, skiff_jobs_cancel(app->jobs, 1));
     frame(0);
-    TEST_ASSERT_EQUAL_size_t(2, view()->menu_count);
+    TEST_ASSERT_EQUAL_size_t(4, view()->menu_count);
     TEST_ASSERT_EQUAL_STRING("Replace", view()->menu[0]);
     TEST_ASSERT_EQUAL_size_t(1, view()->menu_selected);
 }
@@ -9661,6 +9739,8 @@ int main(void) {
     RUN_TEST(test_preferences_keep_navigation_live_and_coalesce_without_borrowing_edits);
     RUN_TEST(test_preference_failure_keeps_previous_file_and_reports_the_error);
     RUN_TEST(test_quit_before_the_caller_starts_saves_the_last_preference);
+    RUN_TEST(test_details_layout_is_shared_and_persistent);
+    RUN_TEST(test_details_layout_changes_rewrap_long_descriptions);
     RUN_TEST(test_offline_settings_persist_and_connect);
     RUN_TEST(test_failed_manifest_write_and_timeout_release_launch_hold);
     RUN_TEST(test_missing_online_game_can_be_downloaded_again);

@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.8.0](https://github.com/chiva/skiff/compare/v0.7.0...v0.8.0) (2027-01-02)
+
+
+### Features
+
+* download PS1 games as EBOOTs RomM converts ([#133](https://github.com/chiva/skiff/issues/133)) ([7afc9d7](https://github.com/chiva/skiff/commit/7afc9d7ab4fd32b49f5c7a5de8dc3adc14f82094))
+* **install:** download a PS1 game of several discs by its .m3u playlist ([#135](https://github.com/chiva/skiff/issues/135)) ([09b1f6f](https://github.com/chiva/skiff/commit/09b1f6f53f6f65056f4204f50d289f0fa18b1117))
+* **launcher:** play installed PSP and PS1 games, online and offline ([#151](https://github.com/chiva/skiff/issues/151)) ([69017f2](https://github.com/chiva/skiff/commit/69017f2ebce1f65179cbb1f1352e2829919abd64))
+* NES, SNES and Game Boy games through PSP emulators ([#134](https://github.com/chiva/skiff/issues/134)) ([df2b3d1](https://github.com/chiva/skiff/commit/df2b3d1cc0957548809f56eae0d1fc1a985eef3b))
+* **romm:** support RomM 5.6 and document multi-disc setup ([#152](https://github.com/chiva/skiff/issues/152)) ([a95a1a5](https://github.com/chiva/skiff/commit/a95a1a5425c513f9f6ca74e83c0c20c8ee3aecbb))
+* **ui:** add Home, cross-system browsing and three library views ([#150](https://github.com/chiva/skiff/issues/150)) ([4e0b38b](https://github.com/chiva/skiff/commit/4e0b38b0386b3691d6c1152b1074cf6748596ed3))
+* **ui:** add three selectable game details layouts ([#156](https://github.com/chiva/skiff/issues/156)) ([93855ea](https://github.com/chiva/skiff/commit/93855eaa38aebfd4ba33f271d9a4007064ea885e))
+
+
+### Bug Fixes
+
+* **app:** join Wi-Fi afresh and ask again once when browsing loses the network ([df2b3d1](https://github.com/chiva/skiff/commit/df2b3d1cc0957548809f56eae0d1fc1a985eef3b))
+* **i18n:** shorten the Spanish label for a game changed in RomM ([5e80018](https://github.com/chiva/skiff/commit/5e80018abdc4c46328079fd0e47ee8209289be6f))
+* **jobs:** wait for the Memory Stick after a suspend instead of failing the queued downloads ([4e0b38b](https://github.com/chiva/skiff/commit/4e0b38b0386b3691d6c1152b1074cf6748596ed3))
+* **launcher:** let Play drop a check for sent games instead of refusing ([#155](https://github.com/chiva/skiff/issues/155)) ([5e80018](https://github.com/chiva/skiff/commit/5e80018abdc4c46328079fd0e47ee8209289be6f))
+* **net:** need ARK's sctrlKernelRand(), not just a SystemCtrl, for TLS entropy ([#143](https://github.com/chiva/skiff/issues/143)) ([9af886e](https://github.com/chiva/skiff/commit/9af886e5e67b54c98d1e99f9afea2107a87af8b1))
+* **probe:** take malloc's alignment from newlib when it defines one ([#137](https://github.com/chiva/skiff/issues/137)) ([dbcc263](https://github.com/chiva/skiff/commit/dbcc2636bc1ec9d36f4cc7784a495c834255f80b))
+* **romm:** leave provider metadata out of game lists, which passed the response limit on RomM 5.5 ([df2b3d1](https://github.com/chiva/skiff/commit/df2b3d1cc0957548809f56eae0d1fc1a985eef3b))
+* **saves:** leave macOS metadata files out of a restore, whose names the PSP truncates ([69017f2](https://github.com/chiva/skiff/commit/69017f2ebce1f65179cbb1f1352e2829919abd64))
+* **ui:** refine the PSP and original PlayStation icons ([#153](https://github.com/chiva/skiff/issues/153)) ([01c57f1](https://github.com/chiva/skiff/commit/01c57f16b55c910647d7b127295dd2acec5df902))
+
 ## [0.7.0](https://github.com/chiva/skiff/compare/v0.6.0...v0.7.0) (2026-10-14)
 
 

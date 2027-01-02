@@ -66,7 +66,7 @@ as `.iso` or `.cso` files.
 
 ## Can Skiff install PS1 games?
 
-Yes, from the release after Skiff 0.7.0. The PSP plays PS1 games packaged as `EBOOT.PBP`: Skiff
+Yes, from Skiff 0.8.0. The PSP plays PS1 games packaged as `EBOOT.PBP`: Skiff
 downloads a game RomM stores that way as it is, and asks RomM to convert one stored as `.chd` or as
 a `.cue` with its `.bin` tracks, which needs a RomM that can convert PS1 discs for the PSP. A game
 of several discs, in a folder with its `.m3u` playlist, downloads as one `EBOOT.PBP` once RomM can
@@ -78,7 +78,7 @@ On the PSP, as the game's memory cards in `PSP/SAVEDATA/<disc ID>`. Skiff syncs 
 
 ## Can it install NES, SNES or Game Boy games?
 
-Yes, from the release after the one that adds PS1 games: NES, SNES, Game Boy, Game Boy Color and
+Yes, from Skiff 0.8.0: NES, SNES, Game Boy, Game Boy Color and
 Game Boy Advance games go into `ROMS/<system>` on the Memory Stick, for the emulator of your choice.
 See [NES, SNES and Game Boy games](08-retro-games.md). For another system, you can
 [request a platform](https://github.com/chiva/skiff/issues/new?template=new_platform.yml).

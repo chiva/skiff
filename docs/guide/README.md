@@ -19,7 +19,5 @@ For a quick look around, [take the screenshot tour](screenshots.md).
 When something goes wrong: [Troubleshooting](troubleshooting.md) · [FAQ](faq.md)
 
 > [!NOTE]
-> Skiff is in early development. Connecting to RomM (pages 4 and 5) needs Skiff 0.2.0 or newer;
-> syncing saves (page 6) needs Skiff 0.4.0 and RomM 5.4 or newer; getting games sent from RomM's
-> web UI (page 4) needs Skiff 0.5.0 and RomM 5.4 or newer; PS1 games (page 7) and
-> NES, SNES and Game Boy games (page 8) need the release after Skiff 0.7.0.
+> This guide describes Skiff 0.8.0. Syncing saves (page 6) and getting games sent from RomM's web UI
+> (page 4) need RomM 5.4 or newer.

@@ -12,16 +12,11 @@
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/github/license/chiva/skiff"></a>
 </p>
 
-> [!WARNING]
-> **Early development.** Skiff browses and downloads your RomM library on a real PSP, but expect
-> rough edges, and copy `PSP/SAVEDATA/` to your computer before you try save sync. Follow the
-> [roadmap](docs/development/roadmap.md) or watch releases.
-
 Today, getting a game onto a PSP means downloading it on a computer, plugging in a USB cable,
 copying the file to the right folder and unplugging again. Skiff does it from the PSP itself:
 pick a game from your RomM library and it lands on the Memory Stick, ready to play.
 
-The development build opens on [Home](docs/guide/04-connect-to-romm.md#home-and-the-library).
+This guide covers Skiff 0.8.0. Skiff opens on [Home](docs/guide/04-connect-to-romm.md#home-and-the-library).
 Press **START** for Systems, **SELECT** for the menu and **Square** for Downloads.
 In a library, press **Triangle**, then confirm **View** to switch between Cards, List and Detailed.
 
@@ -37,35 +32,67 @@ These PPSSPP captures use synthetic games.
 
 Skiff is an independent project. It is not made by or affiliated with the RomM team or Sony.
 
-## What it will do
+## Features
 
-| | Now | Later |
-|---|---|---|
-| Browse your RomM PSP library with installed / not installed status | ✅ | |
-| Download PSP games (ISO, CSO, ZSO) to `ms0:/ISO/`, resuming broken downloads | ✅ | |
-| Pair with RomM by approving a code in the web UI (no typing tokens) | ✅ | |
-| HTTPS, your own certificate authority, and client certificates (mTLS) | ✅ | |
-| Cover art beside each game's details, kept on the Memory Stick (0.3.0) | ✅ | |
-| A game's facts and description from RomM beside its cover, the description scrolling (0.6.0) | ✅ | |
-| Favourites and collections from RomM, and "download all" for either (0.4.0) | ✅ | |
-| Sync PSP saves with RomM: one-sided changes sync on their own, and Skiff asks only when it cannot safely choose (0.4.0) | ✅ | |
-| Get games sent from RomM's web UI (Install on device, RomM 5.4) (0.5.0) | ✅ | |
-| PSP games stored as CHD, converted to CSO by RomM 5.4 as they download (0.7.0) | ✅ | |
-| PS1 games into `PSP/GAME`, stored as `EBOOT.PBP`, or as CHD or `.cue` with its tracks that RomM converts (after 0.7.0; converting needs a RomM that converts PS1 discs) | ✅ | |
-| [Play installed PSP and PS1 games](docs/guide/04-connect-to-romm.md#play-installed-games) directly on compatible ARK firmware, including offline | ✅ | |
-| PS1 games of several discs, from a folder with their `.m3u` playlist, as one `EBOOT.PBP` (after 0.7.0; needs a RomM that converts playlists, and its `psp.keys`) | ✅ | |
-| NES, SNES, Game Boy, Game Boy Color and GBA games into `ROMS/<system>`, for the PSP emulator of your choice ([tested on a PSP-1000](docs/development/hardware-findings.md#emulated-systems-r1); GBA games play slowly there) | ✅ | |
-| More retro systems, and RetroArch playlists | | ✅ |
+**Browse**
 
-Saves go to the same RomM slot where RomM clients such as Argosy keep PPSSPP's saves, and a real
-PSP and PPSSPP 1.20.4 load each other's saves (checked with one game). RomM's in-browser player
-uploads no PSP saves (a game's own save data) to RomM.
-See [Sync saves](docs/guide/06-sync-saves.md).
+- [Home](docs/guide/04-connect-to-romm.md#home-and-the-library) with your recently installed games,
+  systems, favourites and collections.
+- Three library views (Cards, List and Detailed).
+- Three [game details layouts](docs/guide/screenshots.md#game-details) (Classic, Showcase and
+  Compact) for cover art, facts and descriptions from RomM.
+- English and Spanish, following the console's language.
+
+**Download**
+
+- The [queue](docs/guide/04-connect-to-romm.md#download-games) runs while you browse and resumes
+  after sleep or a restart. Downloads that RomM converts start over. Skiff retries after a Wi-Fi
+  drop. If it gives up, select the failed transfer in **Downloads** to retry.
+- **Download all** queues eligible games from Favourites or a collection, up to 64 unfinished
+  downloads in total. For PS1 games in folders with a CUE sheet or M3U playlist, open the
+  game's details to download it individually.
+- Games [sent from RomM's web UI](docs/guide/04-connect-to-romm.md#games-sent-from-romm), from your
+  phone or computer, with **Install on device**.
+
+**Play**
+
+- [Start installed PSP and PS1 games](docs/guide/04-connect-to-romm.md#play-installed-games) from
+  Skiff on compatible ARK firmware, online or offline.
+
+**Sync saves**
+
+- [PSP saves sync with RomM](docs/guide/06-sync-saves.md) when Skiff starts. Skiff asks when it
+  cannot safely choose, and backs up a save on the PSP before replacing it.
+- Saves share the RomM slot that clients such as Argosy use for PPSSPP, so a save can move
+  [to PPSSPP and back](docs/guide/faq.md#do-my-saves-work-with-ppsspp) (checked with one game).
+
+**Connect securely**
+
+- [Pair](docs/guide/04-connect-to-romm.md#pair-the-psp) by scanning a QR code and approving the PSP
+  in RomM. There is no password or token to type.
+- [HTTPS, your own certificate authority and client certificates (mTLS)](docs/guide/05-secure-connections.md).
+
+### Supported games
+
+| System | Stored in RomM as | Goes to | Play from Skiff |
+|---|---|---|---|
+| PSP | ISO, CSO, ZSO, or CHD\* | `ISO/` | Yes |
+| [PS1](docs/guide/07-ps1-games.md) | `EBOOT.PBP`, or CHD, CUE with its tracks, or M3U playlist with its discs\* | `PSP/GAME/` | Yes |
+| [NES, SNES, Game Boy, Game Boy Color, Game Boy Advance](docs/guide/08-retro-games.md) | ROM file or ZIP | `ROMS/<system>/` | No, open them in your own emulator |
+
+\* RomM converts these as they download, once the server's admin
+[turns that on](docs/guide/04-connect-to-romm.md#games-stored-as-chd). Converting PSP games needs
+RomM 5.4 or newer. Converting PS1 games needs RomM 5.6, a prerelease for now, and games of several
+discs also need [a key file on the server](docs/guide/07-ps1-games.md#multi-disc-server-setup).
+
+Game Boy Advance games play slowly on a PSP-1000. Save sync covers PSP games only, not PS1 or
+emulator saves. The [roadmap](docs/development/roadmap.md) has what comes next.
 
 ## What you need
 
-- A PSP (any model) already running **custom firmware**. Skiff is tested on ARK-5 with firmware
-  6.61; installing custom firmware is up to you and not covered here.
+- A PSP (any model) already running **ARK** custom firmware (ARK-4 or ARK-5), which Skiff needs to
+  connect. It is tested on a PSP-1000 with ARK-5 and firmware 6.61. Installing custom firmware is up
+  to you and not covered here.
 - For online features, a Wi-Fi network the PSP can join. The PSP is old: it needs 2.4 GHz, 802.11b and WPA (not
   WPA2-only or WPA3). The [Wi-Fi guide](docs/guide/02-wifi.md) shows how to set up a safe one.
 - A [RomM](https://github.com/rommapp/romm) server, version 5.3 or newer (5.4 or newer to sync
@@ -81,6 +108,7 @@ technical background.
 1. Download `skiff-<version>.zip` from [Releases](https://github.com/chiva/skiff/releases/latest).
 2. Unzip it at the root of the Memory Stick. You should get `PSP/GAME/Skiff/EBOOT.PBP`.
 3. On the PSP: Game → Memory Stick → Skiff.
+4. Enter your RomM address, choose your Wi-Fi connection, then scan the QR code to pair.
 
 ## Documentation
 

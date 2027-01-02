@@ -5,7 +5,7 @@ an `EBOOT.PBP`. Skiff downloads PS1 games from RomM in that form and puts each o
 looks for it: a folder of its own in `PSP/GAME`, which the XMB lists under **Game → Memory Stick**.
 
 > [!NOTE]
-> PS1 games arrive with the release after Skiff 0.7.0. A game stored as an `EBOOT.PBP` works with
+> PS1 games need Skiff 0.8.0 or newer. A game stored as an `EBOOT.PBP` works with
 > RomM 5.4 or newer. [RomM 5.6.0-alpha.1](https://github.com/rommapp/romm/releases/tag/5.6.0-alpha.1)
 > is a prerelease that can convert CHD discs, CUE sheets with tracks and M3U playlists
 > into PSP EBOOTs. Enable download conversion on the server. Multi-disc games also

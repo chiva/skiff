@@ -804,14 +804,24 @@ the wait for the screen, and a `cover:` line for each cover the details screen a
 Memory Stick cache or RomM, its bytes and size, the time to fetch and to decode it, and how the
 cache read and write went.
 
-**Details (A2).** With the same library, open Skiff Test Payload: beside the cover, its facts
-(2010, Puzzle, Simulator, Skiff Test Studio / Skiff Test Publishing, the size) and, under a line,
-the seed's description. Check that it scrolls with Up and Down (L and R a screen), that the arrows
-beside it and the Scroll hint show only while there is more to see, that its quotes, dash and
-ellipsis read as plain ASCII (nothing drawn as a placeholder), and that the name, facts and free
-space stay put while it scrolls. Read back: no `slow frame:` line from opening the details (the
-description is wrapped once, the first time) or from scrolling. A game without metadata (Skiff
-Library 01) shows its name, file, size and free space as before.
+**Details (A2).** In **Settings → Appearance → Game details**, select Classic. Open Skiff Test
+Payload in the same library.
+
+1. Check for the cover on the left and the title and facts beside it (2010, Puzzle, Simulator,
+   Skiff Test Studio / Skiff Test Publishing). The size belongs in the status area at the bottom.
+2. Scroll the description with Up and Down (one line) and L and R (one screen). The title,
+   facts and status stay put. Each arrow appears only when more text lies in that direction.
+   Check that the quotes, dash and ellipsis appear in plain ASCII without placeholder glyphs.
+3. While scrolled down, use **Triangle → Layout** to cycle through Showcase, Compact and back
+   to Classic. Each switch keeps the game and cover and returns to the first line. Check that
+   Showcase puts the cover on the right and Compact wraps the description below the small cover.
+4. Open Skiff Library 01 (no metadata). Check its title and size. Use
+   **Triangle → File information** to verify the file name, size and free space when known.
+   Back returns to the same game. Expect free space on the main screen only when it is known to be less than the
+   game size and the file is missing or the primary action is Download.
+
+Check `skiff.log` for unexpected `slow frame:` entries when opening details or scrolling.
+Changing layouts rewraps the description. Scrolling reuses the wrapped lines.
 
 **Covers (A2).** With the same library: open Skiff Library 01 (a PNG cover) and check it appears
 beside the details without the text moving; Back, open it again (the `cover:` line says `cached`);

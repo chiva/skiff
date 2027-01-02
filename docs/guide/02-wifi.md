@@ -9,8 +9,8 @@ most common reason a PSP "can't connect" is a router setting, not the PSP.
 |---|---|
 | Band | 2.4 GHz only (no 5 GHz) |
 | Standard | 802.11b only |
-| Security | Open, WEP, WPA-PSK (TKIP and AES on later firmware) |
-| WPA2-only | ❌ with the original firmware. Custom firmware such as ARK-5 can add it with a mod, but it is not fully reliable and some access points may not work |
+| Original firmware or WPA2 mod off | Open, WEP, WPA-PSK (TKIP and AES on later firmware) |
+| ARK with the WPA2 mod on | WPA2 Personal, including WPA2-only networks on compatible routers |
 | WPA3 | ❌ |
 | Captive portals (hotel / café login pages) | ❌ |
 
@@ -20,16 +20,17 @@ Create a separate Wi-Fi network just for the PSP (and other old gadgets). Most r
 **guest network** or **IoT network**. Set it to:
 
 - **Band:** 2.4 GHz.
-- **Security:** "WPA/WPA2 Personal" or "WPA/WPA2 mixed" (sometimes shown as "WPA-PSK + WPA2-PSK" or
-  "TKIP+AES"). Not "WPA3", and not "WPA2 only" even if your PSP has the WPA2 mod: mixed mode is the
-  safer choice.
+- **Security with the mod on:** Try **WPA2 Personal** first. ARK-5's
+  [WPA2 Support](https://github.com/PSP-Arkfive/ARK-5/wiki/Custom-Firmware-Settings#wpa2-support)
+  replaces WPA1 with WPA2. Compatibility varies by router.
+- **Security with the mod off:** Use **WPA/WPA2 Personal** (mixed mode) on the dedicated
+  network so the PSP can connect using WPA. Keep your main network's security settings intact.
 - **802.11 mode:** a mode that includes **b** (e.g. "b/g/n mixed"). Some routers hide this under
   "legacy rates" or "allow 802.11b".
 - **Password:** long and random. Older security is weaker, so a strong password matters more here.
 
-Why a separate network? WPA with TKIP is an old, weaker security mode. Keeping it on its own network
-means your laptop and phone stay on modern security, and a weakness in the old mode cannot reach
-them.
+Skiff has been tested on a PSP-1000 with ARK-5 and the mod enabled using a 2.4 GHz phone
+hotspot reported as WPA2. The PSP needed several attempts to connect.
 
 ### Extra safety (optional, for people with a capable router)
 
@@ -38,9 +39,11 @@ server** and the internet, nothing else on your home network.
 
 ## Connect the PSP
 
+For a WPA2-only network, enable ARK's WPA2 mod first.
+
 1. Settings → Network Settings → Infrastructure Mode → New Connection.
-2. Scan, choose your network, and enter the password. On the security screen pick **WPA-PSK
-   (TKIP)** first; if that fails, try **WPA-PSK (AES)**.
+2. Scan and choose your network. Select the security option for your network and enter the
+   password.
 3. Leave address settings on "Easy" unless you know you need otherwise.
 4. Run **Test Connection** at the end.
 
@@ -53,7 +56,7 @@ home network only, "Internet Connection: Failed" is fine as long as you get an I
 |---|---|---|
 | Network not in the scan list | 5 GHz only, or hidden network | Enable 2.4 GHz; type the name manually |
 | "Connection timed out" during test | Router refuses 802.11b | Enable 802.11b / legacy rates |
-| "The access point cannot be found" or auth failure | WPA2-only or WPA3 | Switch the network to WPA/WPA2 mixed. If you rely on a WPA2 mod, check that it is turned on |
+| "The access point cannot be found" or auth failure | Security setting mismatch or incompatible router | For WPA2 Personal, check that the mod is on. If the router still refuses the PSP, try another access point or use a dedicated mixed-mode network with the mod off. WPA3 is unsupported. |
 | Worked yesterday, not today | Router firmware update reset the mode | Re-check the three settings above |
 | Phone hotspot not working | Most phones offer WPA2/WPA3 only, some on 5 GHz | Use a router guest network instead. With a WPA2 mod, a 2.4 GHz WPA2 hotspot may work |
 
